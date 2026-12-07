@@ -122,9 +122,11 @@ test.describe('语言开关', () => {
     const word = await currentHeadword(page);
     const entry = await deckEntry(page, word);
     // 模拟「该词条没有英文数据」：清掉它的英文义项后再作答
-    await page.evaluate((w) => {
-      const deck = eval('DECK') as { w: string; e: unknown[] }[];
-      deck.find((d) => d.w === w)!.e = [];
+    await page.evaluate(async (w) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: { w: string; e: unknown[] }[];
+      };
+      DECK.find((d) => d.w === w)!.e = [];
     }, word);
 
     await submitAnswer(page, entry.a[0]);
@@ -142,9 +144,11 @@ test.describe('语言开关', () => {
     await startRound(page);
     const word = await currentHeadword(page);
     // 用一个既不等于中文词形、也不像日语的标记，区分「读了 ew」与「读了 w」
-    await page.evaluate((w) => {
-      const deck = eval('DECK') as { w: string; ew?: string }[];
-      deck.find((d) => d.w === w)!.ew = 'EW-MARKER';
+    await page.evaluate(async (w) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: { w: string; ew?: string }[];
+      };
+      DECK.find((d) => d.w === w)!.ew = 'EW-MARKER';
     }, word);
 
     await setLanguage(page, 'en');
@@ -164,13 +168,15 @@ test.describe('语言开关', () => {
     const entry = await deckEntry(page, word);
     expect(entry.e?.length, '真实牌组应带有英文义项').toBeTruthy();
 
-    await page.evaluate((w) => {
-      const deck = eval('DECK') as {
-        w: string;
-        r: unknown[][];
-        e?: { sentence: string }[];
-      }[];
-      const found = deck.find((d) => d.w === w)!;
+    await page.evaluate(async (w) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: {
+          w: string;
+          r: unknown[][];
+          e?: { sentence: string }[];
+        }[];
+      };
+      const found = DECK.find((d) => d.w === w)!;
       found.r[0][4] = '中文原句マーカー';
       found.e![0].sentence = '英文例句マーカー';
     }, word);

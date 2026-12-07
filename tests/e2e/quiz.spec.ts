@@ -65,9 +65,11 @@ test.describe('开始一轮与答对', () => {
     // 单条义项
     const firstWord = await currentHeadword(page);
     const firstEntry = await deckEntry(page, firstWord);
-    await page.evaluate((w) => {
-      const deck = eval('DECK') as { w: string; r: unknown[][] }[];
-      const found = deck.find((d) => d.w === w)!;
+    await page.evaluate(async (w) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: { w: string; r: unknown[][] }[];
+      };
+      const found = DECK.find((d) => d.w === w)!;
       found.r = found.r.slice(0, 1);
     }, firstWord);
     await submitAnswer(page, firstEntry.a[0]);
@@ -77,9 +79,11 @@ test.describe('开始一轮与答对', () => {
     // 多条义项
     const secondWord = await currentHeadword(page);
     const secondEntry = await deckEntry(page, secondWord);
-    await page.evaluate((w) => {
-      const deck = eval('DECK') as { w: string; r: unknown[][] }[];
-      const found = deck.find((d) => d.w === w)!;
+    await page.evaluate(async (w) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: { w: string; r: unknown[][] }[];
+      };
+      const found = DECK.find((d) => d.w === w)!;
       found.r = [found.r[0], found.r[0]];
     }, secondWord);
     await submitAnswer(page, secondEntry.a[0]);

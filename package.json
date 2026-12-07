@@ -2,12 +2,15 @@
   "name": "kaishi-reading-quiz-e2e",
   "version": "1.0.0",
   "private": true,
-  "description": "浏览器测试基线（仅开发用）：用 Playwright 加载已生成的 index.html",
+  "description": "浏览器测试基线（仅开发用）：用 Playwright 加载 build/build.py site 生成的 dist/ 站点",
   "scripts": {
+    "site": "python3 build/build.py site",
+    "pretest": "npm run site",
     "test": "playwright test",
+    "pretest:e2e": "npm run site",
     "test:e2e": "playwright test",
     "test:install": "playwright install chromium",
-    "serve": "node tests/e2e/static-server.js"
+    "serve": "node tests/e2e/static-server.js --root dist"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
