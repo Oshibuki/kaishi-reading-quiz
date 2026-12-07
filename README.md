@@ -19,56 +19,77 @@
 
 ### 在线使用（GitHub Pages）
 
-在仓库的 Settings → Pages 中，将分支设为 `main`，目录选 `/ (root)`，保存后访问生成的网址即可。
+站点由 GitHub Actions 发布：推送到 `main` 后，`CI` 工作流先跑 `npm run check`，再用 `python3 build/build.py site` 现场组装 `dist/` 并发布。
+
+仓库需要一次性把 Settings → Pages → Source 设为 **GitHub Actions**。旧的分支目录发布方式会去取分支里的目录，而 `dist/` 不入库，取到的页面是空的。
 
 ### 本地使用
 
-直接用浏览器打开 `index.html`。页面使用系统字体，无需联网加载。
-
-## 重新生成页面
-
-`index.html` 已经内嵌了词条数据和录音。仓库里没有中文卡包，现有中文数据来自已生成的页面，可以在此基础上附加英文义项：
+站点是 ES 模块，样式、脚本和录音都是外置文件，必须通过 HTTP 访问；用浏览器打开本地文件不会工作。先构建再起本地服务器：
 
 ```bash
-python3 build/build.py --zh-html index.html \
-  --en-apkg "/path/to/Kaishi.1.5k.v2.4.3.apkg" -o index.html
+npm run site    # data/ + build/ → dist/（只需要 python3）
+npm run serve   # http://127.0.0.1:4173/（只需要 node）
 ```
 
-也可以用中文卡包重新生成（旧用法）：
+`npm run serve` 是 `tests/e2e/static-server.js`，根目录固定为 `dist/`。不想用 npm 时，用 `python3 -m http.server -d dist`（默认 8000 端口）等价。这两条都不需要 `npm ci`——浏览器测试才要装依赖。页面使用系统字体，无需联网加载。
+
+## 更新数据与构建站点
+
+构建分两段，按改动的东西选跑哪一段：
 
 ```bash
-python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
+# 1. 数据：只在更新卡包时跑。需要 ffmpeg / zstd / .apkg
+python3 build/build.py data \
+  --zh-apkg "Kaishi 1.5k zh-CN.apkg" \
+  --en-apkg "/path/to/Kaishi.1.5k.v2.4.3.apkg"
+
+# 2. 站点：改外壳、样式或脚本后跑。纯 Python，无外部依赖
+python3 build/build.py site
 ```
+
+- `data` 把词条写成 `data/deck.json`（一条一行，更新卡包时 diff 可读），录音写成 `data/audio/<key>.mp3`，并删掉数据里已不存在的旧录音。默认输出到 `data`，可用 `--out` 改。
+- `site` 读 `data/` 与 `build/`，每次整目录重建 `dist/`（`--data` / `--out` 可改）。`dist/` 是生成产物，不入库。
+- `data --from-html <旧页面>` 是一次性迁移路径：从旧版单文件页面里抽出 `DECK` / `AUDIO` 重建 `data/`。仓库里的数据早已迁完，只有再导入一份旧页面时才用得到。
 
 依赖：
 
-- Python 3.8 及以上（只使用标准库）
-- 命令行可用的 [ffmpeg](https://ffmpeg.org/)，用于把录音压缩为 24kbps 单声道 mp3
+- Python 3.8 及以上；`site` 只使用标准库
+- 命令行可用的 [ffmpeg](https://ffmpeg.org/)，`data --zh-apkg` 用它把录音压缩为 24kbps 单声道 mp3
 - 命令行可用的 `zstd`，用于读取新版（`collection.anki21b`）卡包
 
-脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据注入页面。生成的文件约 7 MB，全部内容都在一个 HTML 文件里。
+脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据一起写进 `dist/assets/deck.js`。产出的 `data/` 是 1476 个词条加 1490 段录音，约 5.1 MB。
 
 ## 测试
 
-构建测试：
+一条命令跑完全部检查（CI 跑的就是这条）：
 
 ```bash
-python3 -m unittest discover -s build/tests -v
+npm run check
 ```
 
-浏览器测试（首次需要安装依赖和 Chromium）：
+也可以分开跑：
+
+```bash
+python3 -m unittest discover -s build/tests -v   # 构建脚本测试
+npm test                                          # pretest 先跑 site，再用 Playwright 测 dist/
+npm run serve                                     # 手动预览 dist/，http://127.0.0.1:4173/
+```
+
+浏览器测试首次需要安装依赖和 Chromium：
 
 ```bash
 npm ci
 npx playwright install chromium
-npm test
 ```
 
-默认使用 `http://127.0.0.1:4173`；端口被占用时用 `KAISHI_TEST_PORT=4212 npm test` 换端口。测试用例覆盖中英文切换、轮次练习、统计、词条掌握度、自由挑战、会话隔离和 320 / 768 / 1440 布局。
+`npm test` 的 `pretest` 先执行 `npm run site`，所以测的永远是当前源文件生成的 `dist/`，不会跑在过期产物上。默认使用 `http://127.0.0.1:4173`；端口被占用时直接失败而不是复用那个服务器（复用会让测试静默跑在旧页面上），用 `KAISHI_TEST_PORT=4212 npm test` 换端口。测试用例覆盖中英文切换、轮次练习、统计、词条掌握度、自由挑战、会话隔离和 320 / 768 / 1440 布局；细节见 `tests/e2e/README.md`。
 
 ## 实现说明
 
-- 单个 HTML 文件，使用原生 JavaScript，没有框架和构建依赖。页面源文件分三份：`build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（脚本），数据通过 `build/build.py` 注入并内联回单文件 `index.html`。
+- 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件分三份：`build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（逻辑，ES 模块）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、脚本、数据模块和录音。
+- 数据是 ES 模块：`deck.js` 只 `export const DECK` / `ALIASES`（约 640 KB），页面 `import` 它。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。
+- `data/` 是提交的源数据（`deck.json` 与 `audio/*.mp3`），`dist/` 是生成产物（已 gitignore）。两者都由 `build/build.py` 处理，源文件与数据都靠 HTTP 加载，没有单文件产物，也不支持离线打开。
 - 进度和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
 - 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。
 - 自由挑战状态只保存在内存，不写入 `kaishi-session`；刷新页面即结束，不提供续玩。
@@ -83,22 +104,28 @@ npm test
 ## 目录结构
 
 ```
-index.html              页面（已生成，可直接使用）
 build/
-  build.py              构建入口：读取中英文数据并生成 index.html
+  build.py              构建入口：data / site 两个子命令
+  index.html            页面外壳（构建时换成外置样式与脚本引用）
+  app.css               页面样式
+  app.js                页面逻辑（ES 模块，数据由 import 引入）
   apkg.py               读取新旧格式 .apkg，按字段名映射
   merge.py              中英文义项合并与异形词归一
-  text.py               模板占位符替换与字段清理
-  index.html            页面外壳（构建时内联样式与脚本）
-  app.css               页面样式
-  app.js                页面脚本（含数据占位符）
+  text.py               占位符替换与字段清理
   tests/                构建脚本的行为测试
-tests/e2e/              Playwright 浏览器测试与静态服务器
-package.json            测试依赖与 npm test
+data/                   提交：源数据
+  deck.json             1476 个词条（一条一行）
+  audio/<key>.mp3       1490 段录音
+dist/                   生成：站点产物（gitignore）
+  index.html            页面外壳
+  assets/               app.css / app.js / deck.js / audio/*.mp3
+tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
+.github/workflows/ci.yml  统一检查与 GitHub Pages 发布
+package.json            npm 脚本（site / serve / test / check）与测试依赖
 playwright.config.ts    浏览器测试配置
-docs/adr/               架构决策记录
+docs/adr/               架构决策记录（0004 记录了拆分构建产物）
 docs/agents/            agent 工作约定
-AGENTS.md               agent 入口与文档指针
+AGENTS.md               agent 入口、仓库地图与文档指针
 GLOSSARY.md             领域术语表
 README.md
 ```
