@@ -1,6 +1,6 @@
 # 浏览器测试基线
 
-用 Playwright 在无头 Chromium 里加载 `build/build.py site` 生成的 `dist/` 站点，验证中文首页设置、开始一轮、答对/答错/跳过、结算和继续上一轮。
+用 Playwright 在无头 Chromium 里加载 `build/build.py site` 生成的 `dist/` 站点，验证中文首页设置与「怎么练」说明、页脚仓库链接、开始一轮、答对/答错/跳过、结算和继续上一轮。
 
 ## 一条命令
 
@@ -43,16 +43,20 @@ tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表�
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
-tests/e2e/*.spec.ts         用例：smoke / dist / home / nav / quiz / answers / round /
-                            language / language-default / layout / stats / challenge
+tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
+                            round / language / language-default / layout / stats / challenge
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
 静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存。
 
-`language*.spec.ts` 验证中英文切换：英文模式下各页文案、词头与读音保持日语、状态不丢、选择记忆、
+`language*.spec.ts` 验证中英文切换：英文模式下各页与页脚文案、词头与读音保持日语、状态不丢、选择记忆、
 缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
-`layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本不横向溢出。
+`layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本与页脚不横向溢出。
+`footer.spec.ts` 验证页脚的仓库链接：三个视图都可见、指向仓库根目录、在新标签页打开并带
+`rel="noopener noreferrer"`，以及链接文案与无障碍名称跟随界面语言。
+`home.spec.ts` 验证中文首页设置与「怎么练」引导卡，包括引导卡只出现在设置子页、
+不进入答题/判定/结算与自由挑战。
 `nav.spec.ts` 验证顶部导航：三个导航项的文案与 `aria-current`、点「统计」直达统计视图、
 「自由挑战」独占条件表单、答题中点「练习」回到同一题、来回切视图不丢本轮进度、
 点当前项是 no-op、切视图后内容区回顶部、切语言后导航文案更新而视图与输入都不丢、
@@ -82,6 +86,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / nav / quiz / answers 
 | `settings({...})` | 基线测试设置（10 题、关闭自动朗读） |
 | `setting(page, name, value?)` | 首页选项控件 |
 | `availableCount(page)` / `tally(page)` | 可用词数 / 顶部累计统计行 |
+| `githubLink(page)` | 页脚的 GitHub 仓库链接 |
 | `expectHome` / `expectQuiz` / `expectDone` | 三个界面状态的断言 |
 | `startRound` / `resumeRound` / `goHome` / `reloadApp` | 导航 |
 | `submitAnswer(text)` / `answerCorrectly()` / `dropCurrent()` / `nextCard()` | 答题动作 |

@@ -14,7 +14,13 @@ const I18N = {
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
-    homeLede:'看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。',
+    howTitle:'怎么练',
+    howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
+    howStep2:'回车提交；这个词的任一读音答对就算通过。',
+    howStep3:'答完会列出全部读音、释义和例句；再按一次回车进入下一题。',
+    howTip:'输入 {s} 跳过、{d} 本轮不再出现；进度会自动保存，刷新后可继续。',
+    githubLink:'在 GitHub 上查看源码',
+    githubLabel:'在 GitHub 上查看源码（在新标签页打开）',
     scopeLegend:'词条范围',
     scopeKanji:'只含汉字的词（去掉纯假名词条）',
     scopeRead:'读音不超过 3 个',
@@ -71,7 +77,13 @@ const I18N = {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
-    homeLede:'The page shows a Japanese headword; type its reading. Any accepted reading passes. After each answer it lists every reading, meaning and example sentence, and reads them aloud.',
+    howTitle:'How it works',
+    howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
+    howStep2:'Press Enter. Any accepted reading of the word counts as correct.',
+    howStep3:'After each answer, every reading, meaning and example sentence is listed. Press Enter again for the next word.',
+    howTip:'Type {s} to skip, or {d} to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
+    githubLink:'View source on GitHub',
+    githubLabel:'View source on GitHub (opens in a new tab)',
     scopeLegend:'Deck scope',
     scopeKanji:'Only words that contain kanji (drop kana-only entries)',
     scopeRead:'At most 3 readings',
@@ -164,6 +176,10 @@ function applyLang(){
   $('#sub').textContent = msg('sub');
   $('.lang').setAttribute('aria-label', msg('langGroup'));
   for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+  // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
+  const gh = $('#gh-link'), ghText = $('#gh-text');
+  gh.setAttribute('aria-label', msg('githubLabel'));
+  ghText.textContent = msg('githubLink');
   renderNav();
 }
 
@@ -174,6 +190,9 @@ function setLang(lang){
   const typed = $('#in') ? $('#in').value : null;
   applyLang();
   draw();
+  // live region 里可能还留着上一语言的判定文案，切语言时一起换掉
+  const live = $('#live');
+  if (live && live.textContent) live.textContent = liveText();
   if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
 }
 
@@ -496,7 +515,15 @@ function chReadForm(f){
 function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
-  return `<p class="lede">${msg('homeLede')}</p>
+  return `<section class="card how" aria-labelledby="how-title">
+  <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
+  <ol class="how-steps">
+    <li>${msg('howStep1')}</li>
+    <li>${msg('howStep2')}</li>
+    <li>${msg('howStep3')}</li>
+  </ol>
+  <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
+</section>
 <form id="opts">
   <fieldset>
     <legend>${msg('scopeLegend')}</legend>
@@ -570,7 +597,7 @@ function chDoneHTML(){
   <h2 class="head sm">${msg('chDoneTitle')}</h2>
   <p class="lede" data-chal="reason">${chReasonText()}</p>
   <ul class="cards">${card('total', chal.total, msg('chDoneTotal'))}${card('ok', chal.ok, msg('chDoneOk'))}${card('bad', chal.bad, msg('chDoneBad'))}${card('skip', chal.skip, msg('chDoneSkip'))}${card('accuracy', acc, msg('chDoneAcc'))}${card('elapsed', mmss(chal.elapsed), msg('chDoneElapsed'))}</ul>
-  ${chal.missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : ''}
+  ${chal.missed.length ? `<h3 class="sum-h">${msg('reviewHeading')}</h3><ol class="missed">${list}</ol>` : ''}
   <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${msg('chAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button></div>
 </section>`;
 }
@@ -650,7 +677,7 @@ function doneHTML(){
   return `<section>
   <h2 class="head sm">${msg('doneTitle')}</h2>
   <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
-  ${missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
+  ${missed.length ? `<h3 class="sum-h">${msg('reviewHeading')}</h3><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
   <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button></div>
 </section>`;
 }
@@ -681,7 +708,8 @@ function statsListHTML(){
   const pages = Math.max(1, Math.ceil(rows.length / STATS_PAGE));
   statsPage = Math.min(Math.max(1, statsPage), pages);
   const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
-  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers">${r.n}</td><td class="num" data-mastery="ok">${r.ok}</td><td class="num" data-mastery="bad">${r.bad}</td><td class="last" data-mastery="last">${lastLabel(r.last)}</td><td class="num" data-mastery="streak">${r.streak}</td></tr>`).join('');
+  // data-label 给窄屏堆叠列表用：表头藏起来后每行仍能看出每个数字是什么
+  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers" data-label="${msg('statsAnswered')}">${r.n}</td><td class="num" data-mastery="ok" data-label="${msg('statsOk')}">${r.ok}</td><td class="num" data-mastery="bad" data-label="${msg('statsBad')}">${r.bad}</td><td class="last" data-mastery="last" data-label="${msg('statsLast')}">${lastLabel(r.last)}</td><td class="num" data-mastery="streak" data-label="${msg('statsStreak')}">${r.streak}</td></tr>`).join('');
   const table = shown.length
     ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">${msg('statsWord')}</th><th class="num" scope="col">${msg('statsAnswered')}</th><th class="num" scope="col">${msg('statsOk')}</th><th class="num" scope="col">${msg('statsBad')}</th><th class="last" scope="col">${msg('statsLast')}</th><th class="num" scope="col">${msg('statsStreak')}</th></tr></thead><tbody>${body}</tbody></table></div>`
     : `<p class="hint">${statsQuery.trim() ? msg('statsNoMatch') : msg('statsEmpty')}</p>`;
@@ -715,12 +743,12 @@ function statsHTML(){
   const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
   return `<section id="stats">
   <h2 class="head sm">${msg('statsTitle')}</h2>
-  <p class="sum-h">${msg('statsAllTime')}</p>
+  <h3 class="sum-h">${msg('statsAllTime')}</h3>
   <ul class="cards">${card('total', ST.n, msg('statsTotal'))}${card('correct', ST.ok, msg('statsCorrect'))}${card('accuracy', acc, msg('statsAccuracy'))}</ul>
   ${accChartHTML()}
-  <p class="sum-h">${msg('statsRound')}</p>
+  <h3 class="sum-h">${msg('statsRound')}</h3>
   <ul class="cards">${card('round-total', round.total, msg('statsRoundTotal'))}${card('round-first-ok', round.firstOk, msg('statsRoundFirstOk'))}${card('round-skip', round.skip, msg('statsRoundSkip'))}${card('round-redo', round.redo, msg('statsRoundRedo'))}</ul>
-  <p class="sum-h">${msg('statsWords')}</p>
+  <h3 class="sum-h">${msg('statsWords')}</h3>
   <form class="srch" id="stats-search-form" role="search">
     <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${msg('statsSearch')}" aria-label="${msg('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
   </form>
@@ -817,9 +845,31 @@ const atQuiz = () => (view === 'challenge' ? chPhase === 'quiz' : view === 'prac
 const cardShown = () => (view === 'challenge' && chal ? chal.card : lastCard);
 const resultShown = () => (view === 'challenge' && chal ? chal.res : lastResult);
 
+// 读屏播报：只报当前视图的判定结果与视图切换，避免整块 main 重绘都进 live region
+let announcedKey = null;
+function liveText(){
+  if (view === 'stats') return msg('statsTitle');
+  if (view === 'challenge') {
+    if (chPhase === 'done') return msg('chDoneTitle');
+    if (chPhase !== 'answer' || !chal || !chal.res) return '';
+  } else if (phase === 'done') {
+    return fmt('doneSummary', {n: total, k: firstOk});
+  } else if (phase !== 'answer') {
+    return '';
+  }
+  const res = resultShown(), card = cardShown();
+  if (!res) return '';
+  const verdict = res.kind === 'skip' ? msg('verdictSkip') : res.ok ? msg('verdictOk') : msg('verdictBad');
+  return card ? verdict + '：' + card.a.join('、') : verdict;
+}
+
 function draw(play){
   $('#app').innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
+  const key = view + ':' + (view === 'challenge' ? chPhase : phase);
+  const live = $('#live'), text = liveText();
+  if (live && text && (play || key !== announcedKey)) live.textContent = text;
+  announcedKey = key;
   renderNav();
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战视图不写会话（挑战本身不持久化）；挑战在后台时，练习作答与当前视图仍要落盘，

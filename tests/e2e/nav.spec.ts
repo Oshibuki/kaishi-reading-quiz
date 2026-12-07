@@ -229,6 +229,8 @@ test.describe('导航的交互细节', () => {
     await gotoView(page, 'practice');
     expect(await scrollY(page), '切视图后内容区应回到顶部').toBe(0);
 
+    // 练习设置页在宽屏双列下可能不足一屏，回统计页制造滚动再切走
+    await gotoView(page, 'stats');
     await scrollTo(page, 300);
     await gotoView(page, 'challenge');
     expect(await scrollY(page), '切到自由挑战也应回到顶部').toBe(0);
