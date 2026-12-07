@@ -1,6 +1,7 @@
 ## 仓库地图
 
 - 页面源文件：`build/index.html`（外壳）、`build/app.css`、`build/app.js`（ES 模块）。改页面改这三份，不要读生成产物。
+- `build/vendor/fsrs.esm.js` 是提交入库的 FSRS 调度器单文件 ESM 产物（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`。它由 `build/app.js` 第一行的 `/*__FSRS__*/` 占位符在构建时替换成 import 语句，所以页面脚本同样只能跑构建后的产物。
 - 样式改动先读 `docs/adr/0006-material-design-baseline.md`；新增 CSS 声明只引用角色层令牌（`--primary` / `--surface` / `--outline` / `--outline-variant`），不要用 `--ai` / `--rule` 等旧变量。
 - 构建入口：`build/build.py` 两个子命令——`data` 从卡包或旧页面写出 `data/`，`site` 从 `data/` 与 `build/` 组装 `dist/`。`data/` 提交；`dist/` 是生成产物，已 gitignore。
 - 测试：`npm run check` = 构建脚本测试 + `npm test`；`npm test` 的 `pretest` 先跑 `npm run site`，Playwright 只测 `dist/`。本机装了 ffmpeg 时用 `npm run check:ci` 复现 CI 的工具集；新建 worktree 先 `npm ci`。用例约定与辅助函数见 `tests/e2e/README.md`。

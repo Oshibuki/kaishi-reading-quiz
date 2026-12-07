@@ -1,4 +1,8 @@
+/*__FSRS__*/
 /*__DATA__*/
+// 两个占位符由 build.py site 换成 import 语句：调度器来自本地 vendor 产物，词表来自 deck.js。
+// FSRS 的入口（fsrs / generatorParameters / createEmptyCard / Rating / State）供错词复习用：
+// 首次答错建卡，复习作答按 Good / Again 推进到期时间。
 
 const $ = s => document.querySelector(s);
 const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
