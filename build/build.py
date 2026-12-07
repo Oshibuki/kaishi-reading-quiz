@@ -5,6 +5,9 @@
     # 从已生成的页面抽取可提交的源数据（data/deck.json + data/audio/<key>.mp3）
     python3 build/build.py data --from-html index.html
 
+    # 从 data/ 与 build/ 组装站点：dist/index.html + 外置样式/脚本/数据模块 + 逐段录音
+    python3 build/build.py site
+
     # 从已生成的页面出发，附加英文义项（单文件构建）
     python3 build/build.py --zh-html index.html --en-apkg "Kaishi.1.5k.v2.4.3.apkg" -o index.html
 
@@ -160,6 +163,74 @@ def dump_deck(deck):
     return '[\n' + ',\n'.join(lines) + '\n]\n'
 
 
+# 站点构建：外壳里的样式与脚本改成外置引用，数据改成 ES Module，录音一段一个文件
+CSS_PLACEHOLDER = re.compile(r'<style>\s*/\*__CSS__\*/\s*</style>')
+APP_PLACEHOLDER = re.compile(r'<script>\s*/\*__APP__\*/\s*</script>')
+CSS_LINK = '<link rel="stylesheet" href="assets/app.css">'
+APP_SCRIPT = '<script type="module" src="assets/app.js"></script>'
+# app.js 里数据占位符的位置改放导入语句：DECK/ALIASES 来自 deck.js，录音按需从 assets/audio/ 取
+DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
+
+
+def site_page(shell):
+    """页面外壳 → 站点外壳：结构与文案留在 HTML 里，样式和脚本改成外置引用。"""
+    for pattern, placeholder in ((CSS_PLACEHOLDER, '/*__CSS__*/'),
+                                 (APP_PLACEHOLDER, '/*__APP__*/')):
+        if len(pattern.findall(shell)) != 1:
+            raise ValueError(f'页面外壳中缺少 {placeholder} 占位符')
+    return CSS_PLACEHOLDER.sub(CSS_LINK, APP_PLACEHOLDER.sub(APP_SCRIPT, shell))
+
+
+def deck_js(deck):
+    """数据模块：DECK 与 ALIASES 用 export 暴露，不再有 AUDIO 映射。"""
+    return (f'export const DECK={js_json(deck)};\n'
+            f'export const ALIASES={js_json(ALIASES)};\n')
+
+
+def write_site(data_dir, out_dir):
+    """把源数据与页面源文件组装成站点：dist/index.html + dist/assets/*。
+
+    先把所有输入读齐再动输出目录，任何一步失败都不会留下半成品。
+    """
+    data, out = Path(data_dir), Path(out_dir)
+    shell = (HERE / 'index.html').read_text(encoding='utf-8')
+    css = (HERE / 'app.css').read_text(encoding='utf-8')
+    app = (HERE / 'app.js').read_text(encoding='utf-8')
+    if app.count('/*__DATA__*/') != 1:
+        raise ValueError('脚本中缺少 /*__DATA__*/ 占位符')
+    page = site_page(shell)
+    deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
+    audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
+
+    # 产物不提交，每次整目录重建：旧的资源不会残留
+    if out.exists():
+        shutil.rmtree(out)
+    assets = out / 'assets'
+    (assets / 'audio').mkdir(parents=True)
+
+    (out / 'index.html').write_text(page, encoding='utf-8')
+    (assets / 'app.css').write_text(css, encoding='utf-8')
+    (assets / 'app.js').write_text(app.replace('/*__DATA__*/', DATA_IMPORT), encoding='utf-8')
+    (assets / 'deck.js').write_text(deck_js(deck), encoding='utf-8')
+    for name in audio:
+        shutil.copyfile(data / 'audio' / name, assets / 'audio' / name)
+    return len(deck), len(audio)
+
+
+def run_site(argv):
+    ap = argparse.ArgumentParser(
+        prog='build.py site', description='从 data/ 与 build/ 生成站点（纯 Python，无外部依赖）')
+    ap.add_argument('--data', default='data', help='源数据目录，默认 data')
+    ap.add_argument('--out', default='dist', help='输出目录，默认 dist')
+    args = ap.parse_args(argv)
+
+    try:
+        n_deck, n_audio = write_site(args.data, args.out)
+    except (ValueError, OSError) as e:
+        sys.exit(str(e))
+    print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音')
+
+
 def run_data(argv):
     ap = argparse.ArgumentParser(
         prog='build.py data', description='从已生成的页面抽取可提交的源数据')
@@ -181,6 +252,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == 'data':
         return run_data(argv[1:])
+    if argv and argv[0] == 'site':
+        return run_site(argv[1:])
 
     ap = argparse.ArgumentParser(description='生成 Kaishi 读音练习页面')
     ap.add_argument('apkg', nargs='?', help='中文牌组文件路径（.apkg），旧用法')
