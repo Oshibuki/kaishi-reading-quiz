@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""把 Anki 牌组（.apkg）转换为单个 HTML 读音练习页面。
+"""构建 Kaishi 读音练习的源数据与页面。
 
 用法：
-    # 从已生成的页面出发，附加英文义项
+    # 从已生成的页面抽取可提交的源数据（data/deck.json + data/audio/<key>.mp3）
+    python3 build/build.py data --from-html index.html
+
+    # 从已生成的页面出发，附加英文义项（单文件构建）
     python3 build/build.py --zh-html index.html --en-apkg "Kaishi.1.5k.v2.4.3.apkg" -o index.html
 
     # 只从中文卡包重新生成（旧用法）
@@ -111,7 +114,62 @@ def write_page(deck, audio, output):
     Path(output).write_text(template.replace('/*__DATA__*/', data_js), encoding='utf-8')
 
 
-def main():
+AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
+
+
+def decode_audio(key, url):
+    """把页面里的录音 data URL 还原成 mp3 字节；键同时是文件名，只接受数字。"""
+    if not re.fullmatch(r'\d+', key):
+        raise ValueError(f'录音键「{key}」不是数字，无法用作文件名')
+    if not url.startswith(AUDIO_DATA_URL_PREFIX):
+        raise ValueError(f'录音 {key} 不是 base64 编码的 mp3 data URL')
+    return base64.b64decode(url[len(AUDIO_DATA_URL_PREFIX):])
+
+
+def write_data(deck, audio, out_dir):
+    """把词条与录音写成可提交的源数据：deck.json 与 audio/<key>.mp3。"""
+    out = Path(out_dir)
+    audio_dir = out / 'audio'
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    (out / 'deck.json').write_text(dump_deck(deck), encoding='utf-8')
+    for key, blob in audio.items():
+        (audio_dir / f'{key}.mp3').write_bytes(blob)
+    # 清理不再出现在数据里的旧录音，让 audio/ 与数据一一对应
+    for stale in audio_dir.glob('*.mp3'):
+        if stale.stem not in audio:
+            stale.unlink()
+
+
+def dump_deck(deck):
+    """一条词条一行：源数据要进 git，逐行格式化让更新卡包时的 diff 可读。"""
+    if not deck:
+        return '[]\n'
+    lines = [json.dumps(e, ensure_ascii=False, separators=(',', ':')) for e in deck]
+    return '[\n' + ',\n'.join(lines) + '\n]\n'
+
+
+def run_data(argv):
+    ap = argparse.ArgumentParser(
+        prog='build.py data', description='从已生成的页面抽取可提交的源数据')
+    ap.add_argument('--from-html', required=True, help='已生成的单文件页面')
+    ap.add_argument('--out', default='data', help='输出目录，默认 data')
+    args = ap.parse_args(argv)
+
+    try:
+        deck, audio = read_page_data(Path(args.from_html).read_text(encoding='utf-8'))
+        audio = {key: decode_audio(key, url) for key, url in audio.items()}
+    except (ValueError, OSError) as e:
+        sys.exit(str(e))
+
+    write_data(deck, audio, args.out)
+    print(f'完成：{args.out}，{len(deck)} 个词条，{len(audio)} 段录音')
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == 'data':
+        return run_data(argv[1:])
+
     ap = argparse.ArgumentParser(description='生成 Kaishi 读音练习页面')
     ap.add_argument('apkg', nargs='?', help='中文牌组文件路径（.apkg），旧用法')
     ap.add_argument('--zh-html', help='从已生成的页面读取中文 DECK/AUDIO')
