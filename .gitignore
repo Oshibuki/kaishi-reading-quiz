@@ -4,6 +4,8 @@ __pycache__/
 .codebuddy/
 *.apkg
 .scratch/
+# 站点产物：由 build.py site 现场生成，不入库
+dist/
 node_modules/
 test-results/
 playwright-report/

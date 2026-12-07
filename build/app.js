@@ -303,13 +303,27 @@ function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
 let seq = 0, curAudio = null;
 const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// 录音地址：站点构建按需请求 assets/audio/<key>.mp3；单文件构建仍用注入的 AUDIO 映射
+const audioUrl = r => (typeof AUDIO !== 'undefined' && AUDIO) ? AUDIO[r[6]] : 'assets/audio/' + r[6] + '.mp3';
 function playWord(r){
   return new Promise(res => {
     if (r[6] == null) return res(false);
-    const a = new Audio(AUDIO[r[6]]); curAudio = a;
+    const a = new Audio(audioUrl(r)); curAudio = a;
     a.onended = () => res(true); a.onerror = () => res(false);
     a.play().catch(() => res(false));
   });
+}
+// 预取：新题出现时先把首段录音拉进缓存，揭晓时再播就不用等网络
+const prefetched = new Set();
+function prefetchWord(d){
+  const r = d && d.r && d.r[0];
+  if (!r || r[6] == null) return;
+  const src = audioUrl(r);
+  // 单文件构建的录音是 data URL，已经在内存里，不必预热
+  if (src.startsWith('data:') || prefetched.has(src)) return;
+  prefetched.add(src);
+  // 只是预热缓存：失败不影响揭晓时的播放（那时会再取一次）
+  fetch(src, {cache: 'force-cache'}).catch(() => prefetched.delete(src));
 }
 function say(text){
   return new Promise(res => {
@@ -736,7 +750,7 @@ const VIEWS = {home: homeHTML, quiz: quizHTML, answer: answerHTML, chquiz: chQui
 function draw(play){
   $('#app').innerHTML = (VIEWS[phase] || homeHTML)();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
-  if (phase === 'quiz' || phase === 'chquiz') $('#in').focus();
+  if (phase === 'quiz' || phase === 'chquiz') { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
   if (!chal) saveSession();
   if (S.auto && play && (phase === 'answer' || phase === 'chanswer') && lastCard) playSeq(lastCard);
