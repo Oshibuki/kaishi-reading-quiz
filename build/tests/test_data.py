@@ -11,9 +11,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures import write_legacy_page  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'build.py'
-INDEX = ROOT / 'index.html'
 DATA = ROOT / 'data'
 
 MP3 = b'\xff\xfb\x90\x00fake-mp3-bytes'
@@ -26,15 +28,6 @@ def run_data(*args):
 
 def data_url(blob):
     return 'data:audio/mpeg;base64,' + base64.b64encode(blob).decode()
-
-
-def write_page(path, deck, audio):
-    """写一个只含 DECK/AUDIO 的最小页面，作为 data 子命令的输入。"""
-    data = 'const DECK=%s;\nconst AUDIO=%s;\n' % (
-        json.dumps(deck, ensure_ascii=False, separators=(',', ':')),
-        json.dumps(audio, ensure_ascii=False, separators=(',', ':')),
-    )
-    path.write_text('<html><script>\n' + data + '</script></html>', encoding='utf-8')
 
 
 def entry(word, reading, key):
@@ -50,7 +43,7 @@ class DataCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             page = td / 'page.html'
-            write_page(page, deck, audio)
+            write_legacy_page(page, deck, audio)
             out = td / 'data'
             r = run_data('--from-html', page, '--out', out)
 
@@ -64,8 +57,8 @@ class DataCommandTest(unittest.TestCase):
             td = Path(td)
             page = td / 'page.html'
             out = td / 'data'
-            write_page(page, [entry('私', 'わたし', '1'), entry('あなた', 'あなた', '2')],
-                       {'1': data_url(MP3), '2': data_url(MP3 + b'2')})
+            write_legacy_page(page, [entry('私', 'わたし', '1'), entry('あなた', 'あなた', '2')],
+                              {'1': data_url(MP3), '2': data_url(MP3 + b'2')})
             self.assertEqual(run_data('--from-html', page, '--out', out).returncode, 0)
             first = {p.name: p.read_bytes() for p in out.rglob('*') if p.is_file()}
 
@@ -73,7 +66,7 @@ class DataCommandTest(unittest.TestCase):
             self.assertEqual({p.name: p.read_bytes() for p in out.rglob('*') if p.is_file()},
                              first, '同样的输入重复运行应得到同样的产物')
 
-            write_page(page, [entry('私', 'わたし', '1')], {'1': data_url(MP3)})
+            write_legacy_page(page, [entry('私', 'わたし', '1')], {'1': data_url(MP3)})
             self.assertEqual(run_data('--from-html', page, '--out', out).returncode, 0)
             self.assertEqual(sorted(p.name for p in (out / 'audio').iterdir()), ['1.mp3'],
                              '不再出现在数据里的旧录音应被清理')
@@ -94,13 +87,24 @@ class DataCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             page = td / 'page.html'
-            write_page(page, [entry('私', 'わたし', '7')], {'7': 'https://example.com/7.mp3'})
+            write_legacy_page(page, [entry('私', 'わたし', '7')], {'7': 'https://example.com/7.mp3'})
             out = td / 'data'
             r = run_data('--from-html', page, '--out', out)
 
             self.assertNotEqual(r.returncode, 0)
             self.assertIn('7', r.stderr)
             self.assertFalse((out / 'audio' / '7.mp3').exists())
+
+    def test_no_source_at_all_fails_and_names_the_options(self):
+        """源数据必须来自页面或卡包：两者都没给时应失败并提示可选参数。"""
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / 'data'
+            r = run_data('--out', out)
+
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('--from-html', r.stderr)
+            self.assertIn('--zh-apkg', r.stderr)
+            self.assertFalse((out / 'deck.json').exists(), '失败时不应留下半成品')
 
 
 class CommittedDataTest(unittest.TestCase):
@@ -121,23 +125,6 @@ class CommittedDataTest(unittest.TestCase):
         missing = [s[6] for e in deck for s in e['r']
                    if s[6] is not None and f'{s[6]}.mp3' not in files]
         self.assertEqual(missing, [], '每个义项的录音键都应有对应文件')
-
-
-@unittest.skipUnless(INDEX.exists(), '根 index.html 已删除（见 #14）')
-class RealPageMigrationTest(unittest.TestCase):
-    def test_data_command_reproduces_committed_data_from_the_page(self):
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / 'data'
-            r = run_data('--from-html', INDEX, '--out', out)
-
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(json.loads((out / 'deck.json').read_text(encoding='utf-8')),
-                             json.loads((DATA / 'deck.json').read_text(encoding='utf-8')))
-            self.assertEqual({p.name for p in (out / 'audio').iterdir()},
-                             {p.name for p in (DATA / 'audio').iterdir()})
-            for name in sorted(p.name for p in (DATA / 'audio').iterdir()):
-                self.assertEqual((out / 'audio' / name).read_bytes(),
-                                 (DATA / 'audio' / name).read_bytes(), name)
 
 
 if __name__ == '__main__':

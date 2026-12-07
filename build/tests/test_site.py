@@ -127,6 +127,20 @@ class SiteCommandTest(unittest.TestCase):
                               for p in out.rglob('*') if p.is_file()},
                              first, '重新构建应清掉上一次的产物')
 
+    def test_shipped_page_uses_i18n_table_and_a_single_injected_alias_table(self):
+        """文案表按 ADR-0001 叫 I18N；别名表由构建注入 deck.js，源文件里不再有第二份。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
+            deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+
+            self.assertIn('const I18N', app, '页面文案表应按 ADR-0001 命名为 I18N')
+            self.assertNotIn('STRINGS', app, '不应再有 STRINGS 这份文案表')
+            self.assertIn('"連れて来る":"連れてくる"', deck_js,
+                          '别名表应由构建注入到数据模块里')
+
     def test_missing_deck_data_fails_without_writing_output(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
