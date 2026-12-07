@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openApp, setLanguage, settings, STORAGE } from './helpers/app';
+import { openApp, langButton, setLanguage, settings, STORAGE } from './helpers/app';
 import {
   currentHeadword,
   deckEntry,
@@ -40,6 +40,7 @@ for (const width of WIDTHS) {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
     await setLanguage(page, 'en');
 
+    await expect(langButton(page, 'en'), `语言开关在 ${width}px 下应可见`).toBeInViewport();
     expect(await overflowAt(page), `首页在 ${width}px 下溢出`).toEqual([]);
 
     await startRound(page);
