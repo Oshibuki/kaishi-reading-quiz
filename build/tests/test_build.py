@@ -17,7 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'build.py'
-TEMPLATE = ROOT / 'build' / 'template.html'
+BUILD_DIR = ROOT / 'build'
+# 页面源文件：外壳 HTML、样式、脚本；构建把三者内联回单个 index.html
+SOURCE_FILES = [BUILD_DIR / name for name in ('index.html', 'app.css', 'app.js')]
 INDEX = ROOT / 'index.html'
 # 真实英文卡包不入库：默认取开发者本机路径，可用环境变量覆盖；缺失时跳过真实数据用例
 REAL_EN_APKG = Path(os.environ.get(
@@ -44,13 +46,15 @@ def read_data(html):
 
 
 def write_zh_html(path, deck, audio=None):
-    """用页面模板写一个只含中文数据的页面，作为中文输入。"""
-    data = 'const DECK=%s;\nconst AUDIO=%s;' % (
+    """写一个只含中文数据的页面，作为中文输入。
+
+    中文输入只经过页面公开的数据契约（DECK/AUDIO），与页面模板长什么样无关。
+    """
+    data = 'const DECK=%s;\nconst AUDIO=%s;\n' % (
         json.dumps(deck, ensure_ascii=False, separators=(',', ':')),
         json.dumps(audio or {}, ensure_ascii=False, separators=(',', ':')),
     )
-    path.write_text(TEMPLATE.read_text(encoding='utf-8').replace('/*__DATA__*/', data),
-                    encoding='utf-8')
+    path.write_text('<html><script>\n' + data + '</script></html>', encoding='utf-8')
 
 
 def note(**fields):
@@ -248,6 +252,42 @@ class ChineseNoRegressionTest(unittest.TestCase):
                              '只带中文输入时生成的页面应与现有页面一致')
 
 
+class PageSourceSplitTest(unittest.TestCase):
+    """页面源文件拆成 HTML/CSS/JS 三个文件，构建再把它们内联回单文件页面。"""
+
+    def test_page_source_is_split_into_html_css_and_js(self):
+        self.assertFalse((BUILD_DIR / 'template.html').exists(),
+                         'build/template.html 应被三个源文件取代')
+        for source in SOURCE_FILES:
+            self.assertTrue(source.is_file(), f'缺少页面源文件 build/{source.name}')
+            self.assertTrue(source.read_text(encoding='utf-8').strip(),
+                            f'build/{source.name} 不应为空')
+
+    def test_generated_page_inlines_the_split_sources_into_one_self_contained_file(self):
+        """三个源文件仍被内联回单个页面：数据可用，且不新增任何外部请求。"""
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / 'out.html'
+            r = run_build('--zh-html', INDEX, '-o', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            page = out.read_text(encoding='utf-8')
+
+            css = (BUILD_DIR / 'app.css').read_text(encoding='utf-8')
+            app = (BUILD_DIR / 'app.js').read_text(encoding='utf-8')
+            self.assertIn(css, page, '页面应内联 app.css 的全部样式')
+            self.assertIn(app.split('/*__DATA__*/', 1)[1], page,
+                          '页面应内联 app.js 的全部脚本')
+            self.assertNotIn('/*__DATA__*/', page, '数据占位符应被真实数据替换')
+
+            deck, audio = read_data(page)
+            self.assertEqual(len(deck), 1476)
+            self.assertTrue(audio, '录音仍内联在页面里')
+            self.assertIn('const ALIASES={"連れて来る":"連れてくる"}', page)
+
+            for external in ('<link', '<script src', 'src="http', 'href="http'):
+                self.assertNotIn(external, page,
+                                 f'单文件页面不应出现外部引用：{external}')
+
+
 class PageContractTest(unittest.TestCase):
     def test_page_uses_i18n_table_and_single_injected_alias_table(self):
         """文案表按 ADR-0001 叫 I18N；别名表由构建注入，模板里不再有第二份。"""
@@ -262,9 +302,9 @@ class PageContractTest(unittest.TestCase):
             self.assertIn('const ALIASES={"連れて来る":"連れてくる"}', page,
                           '别名表应由构建注入到页面数据里')
 
-        template = TEMPLATE.read_text(encoding='utf-8')
-        self.assertNotIn('連れて来る', template,
-                         '模板里不应再硬编码别名表，别名只在构建里存一份')
+        for source in SOURCE_FILES:
+            self.assertNotIn('連れて来る', source.read_text(encoding='utf-8'),
+                             f'{source.name} 里不应硬编码别名表，别名只在构建里存一份')
 
 
 class ChineseApkgFieldNameTest(unittest.TestCase):

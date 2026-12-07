@@ -68,7 +68,7 @@ npm test
 
 ## 实现说明
 
-- 单个 HTML 文件，使用原生 JavaScript，没有框架和构建依赖。模板在 `build/template.html`，数据通过 `build/build.py` 注入。
+- 单个 HTML 文件，使用原生 JavaScript，没有框架和构建依赖。页面源文件分三份：`build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（脚本），数据通过 `build/build.py` 注入并内联回单文件 `index.html`。
 - 进度和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
 - 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。
 - 自由挑战状态只保存在内存，不写入 `kaishi-session`；刷新页面即结束，不提供续玩。
@@ -89,7 +89,9 @@ build/
   apkg.py               读取新旧格式 .apkg，按字段名映射
   merge.py              中英文义项合并与异形词归一
   text.py               模板占位符替换与字段清理
-  template.html         页面模板（不含数据）
+  index.html            页面外壳（构建时内联样式与脚本）
+  app.css               页面样式
+  app.js                页面脚本（含数据占位符）
   tests/                构建脚本的行为测试
 tests/e2e/              Playwright 浏览器测试与静态服务器
 package.json            测试依赖与 npm test

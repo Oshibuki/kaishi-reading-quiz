@@ -105,13 +105,25 @@ def load_zh_apkg(apkg_path, bitrate):
 
 
 def write_page(deck, audio, output):
-    """把数据注入模板：DECK/AUDIO 是牌组数据，ALIASES 是唯一的别名表来源。"""
-    template = (HERE / 'template.html').read_text(encoding='utf-8')
-    assert template.count('/*__DATA__*/') == 1, '模板中缺少 /*__DATA__*/ 占位符'
+    """把数据注入页面源文件，内联回单个自包含页面。
+
+    页面源文件分三份：index.html 是外壳，app.css 是样式，app.js 是脚本（含数据占位符）。
+    DECK/AUDIO 是牌组数据，ALIASES 是唯一的别名表来源。
+    """
+    shell = (HERE / 'index.html').read_text(encoding='utf-8')
+    css = (HERE / 'app.css').read_text(encoding='utf-8')
+    app = (HERE / 'app.js').read_text(encoding='utf-8')
+    assert shell.count('/*__CSS__*/') == 1, '页面外壳中缺少 /*__CSS__*/ 占位符'
+    assert shell.count('/*__APP__*/') == 1, '页面外壳中缺少 /*__APP__*/ 占位符'
+    assert app.count('/*__DATA__*/') == 1, '脚本中缺少 /*__DATA__*/ 占位符'
     data_js = (f'const DECK={js_json(deck)};\n'
                f'const AUDIO={js_json(audio)};\n'
                f'const ALIASES={js_json(ALIASES)};')
-    Path(output).write_text(template.replace('/*__DATA__*/', data_js), encoding='utf-8')
+    # 占位符按整行替换（连同其后的换行）：源文件本身以换行结尾，这样拼回去不会多出空行
+    page = (shell
+            .replace('/*__CSS__*/\n', css)
+            .replace('/*__APP__*/\n', app.replace('/*__DATA__*/', data_js)))
+    Path(output).write_text(page, encoding='utf-8')
 
 
 AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
