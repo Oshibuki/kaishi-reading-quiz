@@ -11,6 +11,8 @@ const LS = {
 const I18N = {
   zh: {
     title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言',
+    // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
+    navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
     homeLede:'看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。',
     scopeLegend:'词条范围',
@@ -67,6 +69,7 @@ const I18N = {
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
+    navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     homeLede:'The page shows a Japanese headword; type its reading. Any accepted reading passes. After each answer it lists every reading, meaning and example sentence, and reads them aloud.',
     scopeLegend:'Deck scope',
@@ -138,6 +141,22 @@ const fmt = (k, vars) => {
 const countText = (oneKey, manyKey, n) =>
   fmt(n === 1 && I18N[LANG][oneKey] !== undefined ? oneKey : manyKey, {n});
 
+// 导航项的文案键与视图名的对应关系（与界面语言无关）
+const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
+
+// 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
+// 所以点当前项既不会重绘、也不会把滚动位置带回顶部
+function renderNav(){
+  const nav = $('#nav');
+  if (!nav) return;
+  nav.setAttribute('aria-label', msg('navLabel'));
+  for (const b of nav.querySelectorAll('[data-view]')) {
+    b.textContent = msg(NAV_KEY[b.dataset.view]);
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+}
+
 function applyLang(){
   document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
   document.title = msg('title');
@@ -145,6 +164,7 @@ function applyLang(){
   $('#sub').textContent = msg('sub');
   $('.lang').setAttribute('aria-label', msg('langGroup'));
   for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+  renderNav();
 }
 
 // 切换语言只重绘当前视图：题目、会话、统计、朗读状态都不动
@@ -225,8 +245,17 @@ function pool(){
 }
 
 // 本轮统计：total / firstOk 是本轮题数与首次答对；skip、redo 随本轮清零
-let phase = 'home', Q = [], total = 0, cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
-let roundSkip = 0, roundRedo = 0, statsFrom = 'home';
+let total = 0, Q = [], cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
+let roundSkip = 0, roundRedo = 0, statsFrom = 'practice';
+
+// ---- 顶级视图：练习 / 统计 / 自由挑战
+// view 显式记录当前显示哪个视图，不由 phase 反推：挑战计时在统计视图里到点时，
+// 视图仍是 stats，而挑战已经结算（chPhase 已经是 done）。
+// 练习与自由挑战各自保留自己的子 phase，切视图只换 view，互不覆盖。
+const VIEWS_LIST = ['practice', 'stats', 'challenge'];
+let view = 'practice';
+let phase = 'home';     // 练习视图内的子页：home / quiz / answer / done
+let chPhase = 'form';   // 自由挑战视图内的子页：form / quiz / answer / done
 
 // 某个词头的掌握度记录（按规范词头归并）
 const wordRec = w => ST.w[canon(w)] || emptyRec();
@@ -261,7 +290,7 @@ function recordAnswer(d, ok){
 }
 
 function judge(ok, typed){
-  if (chal) return chJudge(ok, typed);
+  if (view === 'challenge') return chJudge(ok, typed);
   lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
   recordAnswer(cur.d, ok);
   if (ok && !cur.miss) firstOk++;
@@ -272,7 +301,7 @@ function judge(ok, typed){
 
 function resolve(kind){
   // 自由挑战没有「不再出现」：队列是连续的，跳过即可
-  if (chal) return chResolve();
+  if (view === 'challenge') return chResolve();
   stop();
   if (kind === 'drop') { Q.shift(); if (!Q.length) phase = 'done'; else cur = Q[0]; return draw(); }
   lastCard = cur.d; lastResult = {kind:'skip'};
@@ -291,7 +320,7 @@ function answer(){
 }
 
 function next(){
-  if (chal) return chNext();
+  if (view === 'challenge') return chNext();
   stop();
   if (!Q.length) phase = 'done'; else { phase = 'quiz'; cur = Q[0]; }
   draw();
@@ -387,13 +416,13 @@ function chStart(){
   chal = {cq: [], total: 0, ok: 0, bad: 0, skip: 0, missed: [], startedAt: now,
           deadline: CH.timeOn ? now + Math.max(1, CH.timeSec) * 1000 : 0, elapsed: 0, reason: null};
   lastCard = null; lastResult = null;
-  chFill(); phase = 'chquiz'; draw();
+  chFill(); chPhase = 'quiz'; draw();
   chClearTimer();
   if (chal.deadline) chTimer = setInterval(chTick, 500);
 }
 function chClearTimer(){ if (chTimer) { clearInterval(chTimer); chTimer = 0; } }
-// 离开挑战：清掉挑战状态与「返回结算」这个目的地，避免把 chdone 带进普通会话
-function chHome(){ chal = null; chClearTimer(); stop(); statsFrom = 'home'; phase = 'home'; draw(); }
+// 离开挑战：清掉挑战状态，自由挑战视图回到条件表单
+function chHome(){ chal = null; chClearTimer(); stop(); chPhase = 'form'; }
 // 达到任一结束条件即自动结算；正确率条件要等样本够 CH_ACC_MIN 题再判断
 function chDue(){
   if (CH.countOn && chal.total >= Math.max(1, CH.countN)) return 'count';
@@ -415,11 +444,10 @@ function chEnd(reason){
   if (!chal) return;
   if (!chal.reason) { chal.reason = reason; chal.elapsed = Date.now() - chal.startedAt; }
   chClearTimer(); stop();
-  const onStats = phase === 'stats';
-  // 在统计页上到时：不打断当前页面，返回时直接落到结算
-  if (onStats) statsFrom = 'chdone';
-  phase = 'chdone';
-  if (!onStats) draw();
+  chPhase = 'done';
+  // 人不在自由挑战视图（例如停在统计或练习）时不打断当前页面：
+  // 只把挑战结算好，等用户切回来时直接看到结算
+  if (view === 'challenge') draw();
 }
 function chJudge(ok, typed){
   const d = cur.d;
@@ -430,7 +458,7 @@ function chJudge(ok, typed){
   recordAnswer(d, ok);
   const due = chDue();
   if (due) return chEnd(due);
-  phase = 'chanswer'; draw(true);
+  chPhase = 'answer'; draw(true);
 }
 function chResolve(){
   stop();
@@ -440,13 +468,13 @@ function chResolve(){
   if (!chal.missed.includes(d)) chal.missed.push(d);
   const due = chDue();
   if (due) return chEnd(due);
-  phase = 'chanswer'; draw(true);
+  chPhase = 'answer'; draw(true);
 }
 function chNext(){
   stop();
   chal.cq.shift(); chFill();
   lastCard = null; lastResult = null;
-  phase = 'chquiz'; draw();
+  chPhase = 'quiz'; draw();
 }
 function chReasonText(){
   const r = chal.reason;
@@ -484,14 +512,13 @@ function homeHTML(){
   </fieldset>
   ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
 </form>
-${chFormHTML(n)}
 <p class="stats-entry"><button class="link" type="button" data-act="stats">${msg('statsOpen')}</button></p>`;
 }
 
 // 分钟标签：英文 1 分钟用单数，中文只有一份文案
 const chMinText = sec => countText('chMinuteOne', 'chMinutes', Math.round(sec / 60));
 
-// 首页的自由挑战入口：三行结束条件，至少勾一项（且出题池非空）才能开始
+// 自由挑战视图的条件表单：三行结束条件，至少勾一项（且出题池非空）才能开始
 function chFormHTML(available){
   const mins = CH_TIMES.map(s => `<option value="${s}"${CH.timeSec === s ? ' selected' : ''}>${chMinText(s)}</option>`).join('');
   const accs = CH_ACCS.map(p => `<option value="${p}"${CH.accPct === p ? ' selected' : ''}>${p}%</option>`).join('');
@@ -602,11 +629,12 @@ function answerHTML(){
   }).join('');
   const gap = en ? ' ' : '　';
   // 挑战里没有「本轮第几题」的概念：下一题永远存在，另外随时可以结束挑战
-  const nav = chal
+  const inChallenge = view === 'challenge';
+  const nav = inChallenge
     ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${msg('chEnd')}</button></div>`
     : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
-  ${chal ? chTopHTML() : ''}
+  ${inChallenge ? chTopHTML() : ''}
   <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}</div></div>
   <h2 class="head sm" lang="ja">${headText(d)}</h2>
   <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
@@ -712,64 +740,119 @@ function clearStatsNow(){
 }
 
 function saveSession(){
-  LS.s('kaishi-session', {phase, total, firstOk, skip: roundSkip, redo: roundRedo, from: statsFrom,
+  LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo, from: statsFrom,
     Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
 }
-// 刷新后能恢复的页面。自由挑战不持久化，所以挑战的三个页面不在其中
-const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done', 'stats'];
+// 刷新后能恢复的练习子页。自由挑战不持久化，挑战的子页一个都不在其中
+const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done'];
+const isView = v => VIEWS_LIST.includes(v);
+
 function restoreSession(){
   const s = LS.g('kaishi-session', null);
-  if (!s || !Array.isArray(s.Q)) return;
+  if (!s) return;
   const find = w => BY_WORD.get(w);
-  Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
+  if (Array.isArray(s.Q)) {
+    Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
+  } else {
+    Q = [];
+  }
   missed = (s.missed || []).map(find).filter(Boolean);
   total = s.total || Q.length; firstOk = s.firstOk || 0;
   roundSkip = s.skip || 0; roundRedo = s.redo || 0;
-  // 返回目的地只可能是「结算页」；chdone 属于同页内的挑战，刷新后没有挑战可回，明确回首页
-  statsFrom = s.from === 'done' ? 'done' : 'home';
   lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
   cur = Q[0] || null;
-  phase = RESTORABLE_PHASES.includes(s.phase) ? s.phase : 'home';
+  const known = RESTORABLE_PHASES.includes(s.phase);
+  phase = known ? s.phase : 'home';
   if (phase === 'answer' && !lastCard) phase = Q.length ? 'quiz' : 'done';
   if (phase === 'quiz' && !Q.length) phase = 'done';
+  // 视图：新会话显式存了 view；旧会话只有 phase，按 phase 迁移（旧统计页 → 统计视图，
+  // 挑战的子页不持久化，连同「从挑战返回」一起丢弃）
+  if (isView(s.view)) view = s.view;
+  else view = s.phase === 'stats' ? 'stats' : 'practice';
+  if (view === 'challenge') chPhase = 'form';
+  // 连练习子页都不认识的会话没有内容可恢复（例如旧版的 chdone）：回练习视图
+  if (!known && s.phase !== 'stats') view = 'practice';
+  // 统计视图的「返回」目的地：练习视图；刷新后没有别的页面可回
+  statsFrom = 'practice';
 }
 
-// 统计页的入口与返回：记下进来时的页面，返回时回到原处
+// 进入「练习」时按会话状态挑子页：进行中回到当前题，已结算留在结算，否则看设置
+function practiceSubView(){
+  if (phase === 'quiz' || phase === 'answer') return Q.length ? 'quiz' : phase === 'answer' ? 'answer' : 'done';
+  return phase;   // home / done 原样
+}
+
+// 切到某个顶级视图：换 view、把内容区滚回顶部，然后重绘
+function gotoView(target){
+  if (!isView(target) || target === view) return;
+  // 走开的这段时间里挑战可能已经到点：先结算，再决定这一屏显示什么
+  if (target === 'challenge') chEndIfExpired();
+  view = target;
+  if (target === 'practice') {
+    phase = practiceSubView();
+    if (phase === 'quiz') cur = Q[0];
+  }
+  window.scrollTo(0, 0);
+  draw();
+}
+
+// 统计成为可直达视图：进来看最新数字，搜索与分页从头开始
 function openStats(){
   stop();
-  if (phase !== 'stats') statsFrom = phase;
+  if (view !== 'stats') statsFrom = view;
   statsQuery = ''; statsPage = 1; askClear = false;
-  phase = 'stats'; draw();
+  view = 'stats'; draw();
 }
 
-// 页面渲染表：phase → 视图函数；answer 与 chanswer 共用答案视图
-const VIEWS = {home: homeHTML, quiz: quizHTML, answer: answerHTML, chquiz: chQuizHTML,
-               chanswer: answerHTML, chdone: chDoneHTML, done: doneHTML, stats: statsHTML};
+// 页面渲染表：视图 + 子页 → 视图函数；练习与挑战的答案页共用一个
+const PRACTICE_PAGES = {home: homeHTML, quiz: quizHTML, answer: answerHTML, done: doneHTML};
+const CHALLENGE_PAGES = {quiz: chQuizHTML, answer: answerHTML, done: chDoneHTML};
+
+function pageHTML(){
+  if (view === 'stats') return statsHTML();
+  if (view === 'challenge') return (CHALLENGE_PAGES[chPhase] || chFormHTML)(pool().length);
+  return (PRACTICE_PAGES[phase] || homeHTML)();
+}
+
+// 当前显示的是答案页 / 答题页：练习与自由挑战各一份，统计视图上两者都不成立
+const atAnswer = () => (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
+const atQuiz = () => (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
 
 function draw(play){
-  $('#app').innerHTML = (VIEWS[phase] || homeHTML)();
+  $('#app').innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
-  if (phase === 'quiz' || phase === 'chquiz') { $('#in').focus(); prefetchWord(cur && cur.d); }
+  renderNav();
+  if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
   if (!chal) saveSession();
-  if (S.auto && play && (phase === 'answer' || phase === 'chanswer') && lastCard) playSeq(lastCard);
+  if (S.auto && play && atAnswer() && lastCard) playSeq(lastCard);
 }
 
 // ---- events
 document.addEventListener('click', e => {
-  // 时间已到：下一次页面事件先结算，不让挑战继续
-  if (chEndIfExpired()) return;
+  // 时间已到：自由挑战视图里的下一次事件先结算，不让挑战继续；
+  // 人在别的视图时不该被吞掉点击
+  if (view === 'challenge' && chEndIfExpired()) return;
   const lb = e.target.closest('[data-lang]');
   if (lb) return setLang(lb.dataset.lang);
+  // 导航项：点当前项是 no-op（不重绘、不动滚动位置），gotoView 自己判重
+  const vb = e.target.closest('[data-view]');
+  if (vb) return gotoView(vb.dataset.view);
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const a = b.dataset.act, k = +b.dataset.k;
   if (a === 'start') start();
   else if (a === 'ch-start') chStart();
   else if (a === 'ch-end') chEnd('manual');
-  else if (a === 'home') chHome();
+  else if (a === 'home') {
+    // 挑战结算页的「返回设置」结束本次挑战；练习里的「返回设置」只换子页，进度保留
+    if (view === 'challenge') { chHome(); view = 'practice'; }
+    phase = 'home';
+    window.scrollTo(0, 0);
+    draw();
+  }
   else if (a === 'stats') openStats();
-  else if (a === 'stats-back') { phase = statsFrom; draw(); }
+  else if (a === 'stats-back') gotoView(statsFrom);
   else if (a === 'stats-clear') { askClear = true; draw(); }
   else if (a === 'stats-clear-cancel') { askClear = false; draw(); }
   else if (a === 'stats-clear-confirm') clearStatsNow();
@@ -783,12 +866,16 @@ document.addEventListener('click', e => {
   else if (a === 'say') { stop(); say(plain(senseSentence(lastCard, k))); }
 });
 document.addEventListener('submit', e => {
-  if (e.target.id === 'qf') { e.preventDefault(); if (chEndIfExpired()) return; answer(); }
+  if (e.target.id === 'qf') {
+    e.preventDefault();
+    if (view === 'challenge' && chEndIfExpired()) return;
+    answer();
+  }
   else e.preventDefault();
 });
 // 搜索只重绘列表本身，输入框保持焦点
 document.addEventListener('input', e => {
-  if (chEndIfExpired()) return;
+  if (view === 'challenge' && chEndIfExpired()) return;
   if (e.target.id !== 'stats-search') return;
   statsQuery = e.target.value; statsPage = 1; renderStatsList();
 });
@@ -807,8 +894,9 @@ document.addEventListener('change', e => {
   draw();
 });
 document.addEventListener('keydown', e => {
-  if (chEndIfExpired()) { e.preventDefault(); return; }
-  if ((phase === 'answer' || phase === 'chanswer') && e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); next(); }
+  // 只有自由挑战视图里的按键要先做时间检查；练习视图的输入不该被吞掉
+  if (view === 'challenge' && chEndIfExpired()) { e.preventDefault(); return; }
+  if (atAnswer() && e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); next(); }
 });
 // 标签页切回来时补一次时间检查（后台标签页的计时器会被浏览器降频）
 document.addEventListener('visibilitychange', () => { if (!document.hidden) chEndIfExpired(); });

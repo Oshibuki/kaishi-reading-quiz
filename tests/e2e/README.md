@@ -38,11 +38,12 @@ npm run check                     # 构建脚本测试 + npm test，CI 跑的就
 playwright.config.ts        测试配置（无头、超时、静态服务器根目录 dist/）
 tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
+tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与滚动、导航行位置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：进入/返回、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
-tests/e2e/helpers/layout.ts     横向溢出检查（layout 与 challenge 共用）
-tests/e2e/*.spec.ts         用例：smoke / dist / home / quiz / answers / round /
+tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
+tests/e2e/*.spec.ts         用例：smoke / dist / home / nav / quiz / answers / round /
                             language / language-default / layout / stats / challenge
 ```
 
@@ -52,6 +53,11 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / quiz / answers / roun
 `language*.spec.ts` 验证中英文切换：英文模式下各页文案、词头与读音保持日语、状态不丢、选择记忆、
 缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
 `layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本不横向溢出。
+`nav.spec.ts` 验证顶部导航：三个导航项的文案与 `aria-current`、点「统计」直达统计视图、
+「自由挑战」独占条件表单、答题中点「练习」回到同一题、来回切视图不丢本轮进度、
+点当前项是 no-op、切视图后内容区回顶部、切语言后导航文案更新而视图与输入都不丢、
+挑战计时切走后继续走到点切回即见结算、三个宽度下滚动后导航行贴顶（宽屏整条头部固定、
+窄屏只剩导航行）、窄容器下导航项整项折行，以及刷新恢复视图与旧会话（没有 `view` 字段）的迁移。
 `stats.spec.ts` 验证统计页：首页与结算页的入口和返回、累计/本轮数字、旧结构（`w[词]` 为数字）自动迁移、
 异形词归并到规范词头、中英文标签切换、词条列表的 Top 50 与搜索翻页、刷新后仍在；
 以及词条掌握度（答对/答错累计、最近结果、连续答对，跳过不写）、清空统计的二次确认与取消、
@@ -82,21 +88,27 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / quiz / answers / roun
 | `deckEntry(page, word)` | 词条完整数据（含英文义项 `e`），用于断言英文文案来源 |
 | `setLanguage(page, 'en')` / `langButton(page, lang)` | 切换界面语言并等待 `<html lang>` 同步 |
 | `uiStrings(page)` / `cjkStrings(texts)` | 收集界面文案（跳过日语内容与语言开关）/ 找出其中的中日文字符 |
-| `openStats(page)` / `backFromStats(page)` | 进入统计页 / 返回进入前的页面 |
+| `navItem(page, view)` / `navBar(page)` | 某个导航项 / 导航条本身 |
+| `gotoView(page, view)` / `currentView(page)` / `expectCurrentView(page, view)` | 切视图 / 读当前项 / 断言 `aria-current` 落在哪一项 |
+| `navLabels(page)` / `expectNavLabels(page, lang)` | 三个导航项的文案 / 断言它们是某语言的文案 |
+| `boxOf(locator)` / `sameRow(a, b)` | 元素包围盒 / 两个盒子是否在同一行 |
+| `navItemFitsText(page, view)` | 导航项文字是否完整显示（没被截断） |
+| `scrollTo(page, y)` / `scrollY(page)` | 滚动页面 / 读滚动位置 |
+| `openStats(page)` / `backFromStats(page)` | 进入统计页 / 用页内「返回」离开统计页 |
 | `statsNumbers(page)` | 统计页上的累计与本轮数字（按 `data-stat` 名字读取） |
 | `listWords(page)` / `searchWords(page, text)` / `pagerButton` / `pagerStatus` | 词条列表、搜索与翻页 |
 | `masteryRows(page)` / `listHeaders(page)` | 掌握度表格的每行数据（按 `data-mastery` 名字读取）与表头 |
 | `storedMastery(page, word)` | 某个词条在 `kaishi-stats` 里的掌握度记录 |
 | `askClearStats(page)` / `clearCancelButton` / `clearStats(page)` | 清空统计：只弹确认 / 取消 / 确认清空 |
 | `challenge({...})` | 自由挑战的结束条件（预置到 `STORAGE.challenge`） |
-| `challengeEntry(page)` / `challengeForm(page, name)` / `expectChallengeHome(page)` | 首页入口按钮 / 结束条件控件 / 首页有入口 |
+| `challengeEntry(page)` / `challengeForm(page, name)` / `expectChallengeForm(page)` | 开始按钮 / 结束条件控件 / 切到「自由挑战」并看到条件表单 |
 | `startChallenge(page)` / `expectChallengeQuiz(page)` / `expectChallengeDone(page)` | 开始挑战 / 挑战答题中 / 挑战结算页 |
 | `challengeProgress(page)` / `remainingTime(page)` / `secondsOf(text)` | 已答与答对数 / 剩余时间 / mm:ss 转秒 |
 | `challengeNumbers(page)` / `challengeReason(page)` | 结算页的本次统计（`data-chal` 读数）/ 结束原因 |
 | `challengeAnswerCorrectly(page)` / `challengeAnswerWrong(page)` / `challengeSubmit(page, text)` | 挑战里答对 / 答错 / 提交任意输入 |
 | `endChallenge(page)` | 在答题或答案视图里手动结束挑战 |
 | `chartBars(page)` | 统计页条形图的各根条（名字、标签、条宽、百分比） |
-| `overflowAt(page)` / `WIDTHS` | 横向溢出元素列表 / 布局用例统一覆盖的视口宽度 |
+| `overflowAt(page)` / `documentOverflow(page)` / `WIDTHS` | 横向溢出元素列表 / 文档级横向溢出像素 / 布局用例统一覆盖的视口宽度 |
 | `WRONG_READING` | 一定不会与任何读音相同的错误输入，答错用例共用 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
