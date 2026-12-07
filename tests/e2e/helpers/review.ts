@@ -172,3 +172,14 @@ export async function reviewDoneNumbers(
   expect(match, `复习结算文案不符合预期：${text}`).not.toBeNull();
   return { total: Number(match![1]), ok: Number(match![2]), bad: Number(match![3]) };
 }
+
+/**
+ * 读屏播报区 `#live` 的当前文案（视觉上隐藏，只给读屏）。
+ *
+ * 待复习数量的变化、复习开始与复习结束都只改这行文字、不动页面，所以要断言可观察的播报文本。
+ * 用 `textContent` 而不是 `innerText`：`.sr-only` 被裁到 1px，`innerText` 会受渲染状态影响。
+ */
+export async function liveAnnouncement(page: Page): Promise<string> {
+  const text = await page.locator('#live').textContent();
+  return (text ?? '').trim();
+}

@@ -1,18 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 import { cjkStrings, openApp, STORAGE, uiStrings } from './helpers/app';
 import { openStats } from './helpers/stats';
-import { dueBadge, FSRS_STATE, reviewEntry, reviewStartButton } from './helpers/review';
+import { dueBadge, FSRS_STATE, fsrsWith, reviewEntry, reviewStartButton } from './helpers/review';
 import {
   GROUP_EN,
   GROUP_ZH,
   type ReviewGroup,
   REVIEW_GROUPS,
-  fsrsWith,
   reviewGroup,
   reviewGroupCount,
   reviewGroupOrder,
   reviewGroupSummary,
   reviewGroupWords,
+  reviewDueLabel,
   reviewList,
   reviewPlayButton,
   scheduleCard,
@@ -220,6 +220,33 @@ test.describe('待复习清单：按调度状态分组', () => {
     await expect(page.locator('#qf'), '点播放不该进入答题页').toHaveCount(0);
   });
 
+  test('每行带到期标记：过期一整天以上给出天数，不足一天只说「已到期」', async ({ page }) => {
+    const now = Date.now();
+    const threeDays = 3 * 86_400_000;
+    await openApp(page, {
+      storage: {
+        [STORAGE.fsrs]: fsrsWith({
+          // 过期 3 天多一点：天数是向下取整，多出的那一点不该把它算成 4 天
+          [WORDS.Review]: scheduleCard(FSRS_STATE.Review, now - threeDays - 60_000),
+          [WORDS.Learning]: scheduleCard(FSRS_STATE.Learning, now - 1_000),
+        }),
+      },
+    });
+    await openStats(page);
+
+    await expect(
+      reviewDueLabel(page, WORDS.Review),
+      '过期 3 天的词条应标成「已到期 3 天」',
+    ).toHaveText('已到期 3 天');
+    await expect(reviewDueLabel(page, WORDS.Learning), '刚过期的词条应标成「已到期」').toHaveText(
+      '已到期',
+    );
+    // 到期标记是行内的独立元素，不混进词头本身
+    expect(await reviewGroupWords(page, 'Review'), '到期标记不该混进词头文本').toEqual([
+      WORDS.Review,
+    ]);
+  });
+
   test('英文界面下清单标题与四组组名用英文，不混入中文', async ({ page }) => {
     const now = Date.now();
     await openApp(page, {
@@ -267,14 +294,14 @@ test.describe('待复习清单：按调度状态分组', () => {
       expect(playBox!.height, `「${WORDS[group]}」播放按钮高度应 ≥44px`).toBeGreaterThanOrEqual(44);
     }
     const wordFont = await reviewList(page)
-      .locator('.rv-word')
+      .locator('.review-word')
       .first()
       .evaluate((el) => getComputedStyle(el).fontSize);
     expect(wordFont, '词条行字号应是 16px').toBe('16px');
 
     // 组名与计数在 .card 里，会被卡内小字规则命中：组名仍按正文 16px 显示
     const nameFont = await reviewList(page)
-      .locator('.rv-name')
+      .locator('.review-group-name')
       .first()
       .evaluate((el) => getComputedStyle(el).fontSize);
     expect(nameFont, '组名字号应是 16px').toBe('16px');
@@ -283,7 +310,7 @@ test.describe('待复习清单：按调度状态分组', () => {
     const css = await (await page.request.get('/assets/app.css')).text();
     const chunks = css
       .split('}')
-      .filter((chunk) => chunk.includes('.rv') || chunk.includes('review-list-title'));
+      .filter((chunk) => chunk.includes('.review-') || chunk.includes('review-list-title'));
     expect(chunks.length, 'dist/assets/app.css 里应有待复习清单的样式块').toBeGreaterThan(0);
     for (const chunk of chunks) {
       const bad = chunk.match(/--(ai|rule)\b/g);

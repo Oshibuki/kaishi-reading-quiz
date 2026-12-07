@@ -32,6 +32,7 @@ import {
   fsrsWith,
   fsrsCard,
   laterCard,
+  liveAnnouncement,
   reviewBack,
   reviewBackButton,
   reviewDoneNumbers,
@@ -268,6 +269,31 @@ test.describe('错词复习入口与待复习数量', () => {
 
     const cjk = cjkStrings(await uiStrings(page, '#stats [data-review="entry"]'));
     expect(cjk, `英文模式下入口卡不该有中日文，实际：${cjk.join('、')}`).toEqual([]);
+  });
+
+  test('词表里查不到的孤儿卡：不计入数量、不进清单，也不占复习的题位', async ({ page }) => {
+    // 旧版本留下的死键（例如词表改动后不再存在的词头）：卡还在，但出不了这道题
+    await openApp(page, {
+      storage: { [STORAGE.fsrs]: fsrsWith({ ghost: fsrsCard(), 私: fsrsCard() }) },
+    });
+    await openStats(page);
+
+    await expect(dueBadge(page), '孤儿卡不该计入待复习数量').toHaveText('1');
+    await expect(
+      page.locator('#stats [data-review-due="ghost"]'),
+      '孤儿卡不该出现在待复习清单里',
+    ).toHaveCount(0);
+    await expect(
+      page.locator('#stats [data-act="rev-play"][data-w="ghost"]'),
+      '孤儿卡不该有播放按钮',
+    ).toHaveCount(0);
+
+    await startReview(page);
+    expect(await currentHeadword(page), '复习只出词表里那张到期的卡').toBe('私');
+    expect(
+      await reviewProgress(page),
+      '题目池与徽标同一口径：徽标是 1 就只有 1 题',
+    ).toEqual({ done: 0, total: 1 });
   });
 });
 
@@ -776,5 +802,58 @@ test.describe('复习刷新续做', () => {
     await expect(page.locator('#app .verdict'), '没有可用的判定时退回答题页').toHaveCount(0);
     expect(await currentHeadword(page), '退回答题页的是这一题本身').toBe('連れてくる');
     expect(await reviewProgress(page), '已答进度仍然保留').toEqual({ done: 1, total: 2 });
+  });
+});
+
+test.describe('复习的读屏播报', () => {
+  test('待复习数量变化、复习开始与复习结束都进 #live', async ({ page }) => {
+    await openApp(page, {
+      storage: { [STORAGE.settings]: settings({ count: 1 }), [STORAGE.fsrs]: EMPTY_FSRS },
+    });
+    // 首次绘制只记基线：还没有待复习词条，不该先播报一个 0
+    expect(await liveAnnouncement(page), '刚打开页面时不该播报待复习数量').not.toContain('待复习');
+
+    await startRound(page);
+    await submitAnswer(page, WRONG_READING);
+    await expect
+      .poll(() => liveAnnouncement(page), {
+        message: '练习答错建卡后应播报待复习数量变成 1',
+        timeout: 5000,
+      })
+      .toContain('待复习 1 个');
+    expect(
+      await liveAnnouncement(page),
+      '同一次播报里应保留答错的判定文案',
+    ).toContain('不对');
+
+    await openStats(page);
+    await expect(dueBadge(page), '答错后徽标应为 1').toHaveText('1');
+    await startReview(page);
+    await expect
+      .poll(() => liveAnnouncement(page), { message: '开始复习应播报', timeout: 5000 })
+      .toContain('开始复习');
+
+    // 复习答对后这张卡推到将来：判定文案与新的数量合成一次播报，判定反馈不被顶掉
+    await answerCorrectly(page);
+    await expect
+      .poll(() => liveAnnouncement(page), {
+        message: '复习答对后应播报判定结果',
+        timeout: 5000,
+      })
+      .toContain('答对了');
+    expect(
+      await liveAnnouncement(page),
+      '同一次播报里还应带上新的待复习数量，而不是只剩数量',
+    ).toContain('待复习 0 个');
+
+    await nextCard(page);
+    await reviewBack(page);
+    await expect
+      .poll(() => liveAnnouncement(page), {
+        message: '结束复习应播报「复习结束，待复习 0 个」',
+        timeout: 5000,
+      })
+      .toContain('复习结束，待复习 0 个');
+    await expect(dueBadge(page), '复习答对后徽标归零').toHaveText('0');
   });
 });
