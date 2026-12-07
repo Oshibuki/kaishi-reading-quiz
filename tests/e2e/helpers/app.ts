@@ -30,12 +30,13 @@ export async function setLanguage(page: Page, lang: Language): Promise<void> {
  * 收集某个容器里的界面文案，跳过日语内容（`[lang="ja"]`）和语言开关本身。
  *
  * 词头、读音、例句都是日语原文，不属于界面文案；语言开关里的「中文」是语言名，
- * 在英文模式下也应保留。
+ * 在英文模式下也应保留。根元素不存在时抛错，避免错误选择器静默返回空数组、
+ * 让断言空跑。
  */
 export async function uiStrings(page: Page, selector = '#app'): Promise<string[]> {
   return page.evaluate((sel) => {
     const root = document.querySelector(sel);
-    if (!root) return [];
+    if (!root) throw new Error(`uiStrings: 找不到根元素 ${sel}`);
     const out: string[] = [];
     const walk = (node: Node): void => {
       for (const child of Array.from(node.childNodes)) {

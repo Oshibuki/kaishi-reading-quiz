@@ -324,3 +324,10 @@ test.describe('语言选择的记忆', () => {
     await expect(page.getByRole('heading', { name: '读音练习' })).toBeVisible();
   });
 });
+
+test.describe('测试辅助函数', () => {
+  test('uiStrings 对不存在的根选择器抛错，而不是静默返回空数组', async ({ page }) => {
+    await openApp(page);
+    await expect(uiStrings(page, '#missing-root')).rejects.toThrow(/找不到根元素/);
+  });
+});
