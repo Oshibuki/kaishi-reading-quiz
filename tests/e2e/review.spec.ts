@@ -821,6 +821,10 @@ test.describe('复习的读屏播报', () => {
         timeout: 5000,
       })
       .toContain('待复习 1 个');
+    expect(
+      await liveAnnouncement(page),
+      '同一次播报里应保留答错的判定文案',
+    ).toContain('不对');
 
     await openStats(page);
     await expect(dueBadge(page), '答错后徽标应为 1').toHaveText('1');
@@ -829,8 +833,19 @@ test.describe('复习的读屏播报', () => {
       .poll(() => liveAnnouncement(page), { message: '开始复习应播报', timeout: 5000 })
       .toContain('开始复习');
 
-    // 复习答对后这张卡推到将来：返回统计时播报的是新的数量 0
+    // 复习答对后这张卡推到将来：判定文案与新的数量合成一次播报，判定反馈不被顶掉
     await answerCorrectly(page);
+    await expect
+      .poll(() => liveAnnouncement(page), {
+        message: '复习答对后应播报判定结果',
+        timeout: 5000,
+      })
+      .toContain('答对了');
+    expect(
+      await liveAnnouncement(page),
+      '同一次播报里还应带上新的待复习数量，而不是只剩数量',
+    ).toContain('待复习 0 个');
+
     await nextCard(page);
     await reviewBack(page);
     await expect

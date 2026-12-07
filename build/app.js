@@ -57,8 +57,9 @@ const I18N = {
     reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
     reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
     // 读屏播报（#live）：待复习数量的变化、复习开始与复习结束，页面上不显示
+    // reviewDueJoin 把判定文案与数量变化拼成一次播报（「答对了：…。待复习 0 个」）
     reviewDueChanged:'待复习 {n} 个', reviewStartAnnounce:'开始复习',
-    reviewBackAnnounce:'复习结束，待复习 {n} 个',
+    reviewBackAnnounce:'复习结束，待复习 {n} 个', reviewDueJoin:'。',
     // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答
     reviewProgress:'复习 {done}/{total}', reviewNext:'下次复习：{n} 天后',
     reviewDoneTitle:'复习结束', reviewDoneSummary:'本次复习 {n} 题，答对 {k} 题，答错 {b} 题。',
@@ -135,7 +136,7 @@ const I18N = {
     reviewEmpty:'Practice a round first — words you get wrong show up here.',
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
     reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
-    reviewBackAnnounce:'Review finished, {n} due',
+    reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
     // 复习答题页：一天才算一天，1 天用单数，其余用复数
     reviewProgress:'Review {done}/{total}',
     reviewNextOne:'Next review: in {n} day', reviewNext:'Next review: in {n} days',
@@ -1141,23 +1142,34 @@ let announcedKey = null;
 let announcedDue = null;
 // 这一次绘制要强制播报的文案（复习开始/结束）：由动作在 draw() 之前设置，draw() 用完即清
 let liveOverride = null;
-function liveText(){
+
+// 判定/结算的结果文案：只有答案页与结算页有「结果」可说，别的页面返回空串。
+// 它与 liveText() 的页面标题回落分开，是因为数量变化要跟「结果」合并成一次播报——
+// 合并页面标题没有意义（读屏用户要听的是「答对了：…。待复习 0 个」）
+function liveResult(){
   if (inReview()) {
     if (revPhase === 'done') return fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad});
-    if (revPhase !== 'answer' || !rev || !rev.lr) return msg('reviewTitle');
-  } else if (view === 'stats') return msg('statsTitle');
+    if (revPhase !== 'answer' || !rev || !rev.lr) return '';
+  } else if (view === 'stats') return '';
   else if (view === 'challenge') {
-    if (chPhase === 'done') return msg('chDoneTitle');
     if (chPhase !== 'answer' || !chal || !chal.res) return '';
   } else if (phase === 'done') {
     return fmt('doneSummary', {n: total, k: firstOk});
-  } else if (phase !== 'answer') {
-    return '';
-  }
+  } else if (phase !== 'answer') return '';
   const res = resultShown(), card = cardShown();
   if (!res) return '';
   const verdict = res.kind === 'skip' ? msg('verdictSkip') : res.ok ? msg('verdictOk') : msg('verdictBad');
   return card ? verdict + '：' + card.a.join('、') : verdict;
+}
+
+// 整页播报：有结果就报结果，否则报一句当前页（切视图时读「统计」「错词复习」这类标题）
+// result 可由调用方先算好传进来，避免同一帧里把 liveResult() 走两遍
+function liveText(result = liveResult()){
+  if (result) return result;
+  if (inReview()) return msg('reviewTitle');
+  if (view === 'stats') return msg('statsTitle');
+  if (view === 'challenge' && chPhase === 'done') return msg('chDoneTitle');
+  return '';
 }
 
 // 复习的当前题由 rev.i 决定，而 cur 是练习与挑战共用的指针：切走再切回来、
@@ -1173,12 +1185,19 @@ function draw(play){
   $('#app').innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
-  // 播报优先级：这次绘制指定的文案（复习开始/结束）> 待复习数量的变化 > 当前子页的判定文案。
-  // 前两种是「事件」而不是「换了一页」，所以要越过 announcedKey 的「同页不重复」直接写上
+  // 播报优先级：这次绘制指定的文案（复习开始/结束）> 判定/结算结果与待复习数量变化的合并 > 当前子页文案。
+  // 数量变化是「事件」而不是「换了一页」，要越过 announcedKey 的「同页不重复」直接写上；
+  // 但它也不该把刚出现的判定顶掉——两件事同时发生时合成一句「答对了：…。待复习 0 个」，
+  // 只有当前页没有判定文案（例如统计视图）时才单独播报数量
   const due = dueCount();
-  let text = liveText(), forced = false;
+  const result = liveResult();
+  let text = liveText(result), forced = false;
   if (liveOverride) { text = liveOverride; forced = true; }
-  else if (announcedDue !== null && due !== announcedDue) { text = fmt('reviewDueChanged', {n: due}); forced = true; }
+  else if (announcedDue !== null && due !== announcedDue) {
+    const changed = fmt('reviewDueChanged', {n: due});
+    text = result ? result + msg('reviewDueJoin') + changed : changed;
+    forced = true;
+  }
   const live = $('#live');
   if (live && text && (forced || play || key !== announcedKey)) live.textContent = text;
   announcedKey = key;
