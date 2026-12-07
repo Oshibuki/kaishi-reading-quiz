@@ -35,8 +35,13 @@ playwright.config.ts        测试配置（无头、超时、静态服务器）
 tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
-tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round
+tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
+                            language / language-default / layout
 ```
+
+`language*.spec.ts` 验证中英文切换：英文模式下各页文案、词头与读音保持日语、状态不丢、选择记忆、
+缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
+`layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本不横向溢出。
 
 ## 可复用的辅助函数
 
@@ -55,6 +60,9 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round
 | `verdict(page)` | 判定结果（答对了/不对/已跳过、你的答案、读音列表） |
 | `progress(page)` / `missedWords(page)` | 本轮进度 / 结算页错词 |
 | `deckWords(page, n)` / `acceptedReadings(page, word)` | 词表夹具 |
+| `deckEntry(page, word)` | 词条完整数据（含英文义项 `e`），用于断言英文文案来源 |
+| `setLanguage(page, 'en')` / `langButton(page, lang)` | 切换界面语言并等待 `<html lang>` 同步 |
+| `uiStrings(page)` / `cjkStrings(texts)` | 收集界面文案（跳过日语内容与语言开关）/ 找出其中的中日文字符 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 

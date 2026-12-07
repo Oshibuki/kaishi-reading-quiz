@@ -16,6 +16,9 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     headless: true,
+    // 页面首次访问会按浏览器语言选界面语言；固定成中文，避免依赖运行机器的系统语言。
+    // 需要验证浏览器语言的用例在文件内用 test.use({ locale }) 覆盖。
+    locale: 'zh-CN',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

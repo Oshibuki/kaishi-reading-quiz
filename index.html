@@ -17,10 +17,15 @@ html,body{margin:0}
 body{background:var(--paper);color:var(--ink);font-family:var(--font-zh);font-size:16px;line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [lang="ja"]{font-family:var(--font-ja)}
 .wrap{max-width:760px;margin:0 auto;padding:28px 22px 72px}
-.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--rule);padding-bottom:14px}
-h1{font-family:var(--font-zh);font-size:24px;line-height:1.3;font-weight:700;letter-spacing:.04em;margin:0}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding-bottom:14px}
+h1{font-family:var(--font-zh);font-size:24px;line-height:1.3;font-weight:700;letter-spacing:.04em;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--mute);font-size:14px;line-height:1.6;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
+.top-side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
+.lang{display:inline-flex;flex:none;border:1px solid var(--rule);border-radius:2px;overflow:hidden}
+.lang-btn{font:inherit;font-size:14px;line-height:1;padding:7px 11px;background:transparent;border:0;color:var(--mute);cursor:pointer}
+.lang-btn+.lang-btn{border-left:1px solid var(--rule)}
+.lang-btn[aria-pressed=true]{background:var(--ai);color:var(--paper)}
 .lede{font-size:17px;line-height:1.75;margin:24px 0 8px;max-width:34em}
 fieldset{border:0;padding:0;margin:22px 0 0}
 legend{font-weight:700;padding:0;margin-bottom:6px;color:var(--ai)}
@@ -67,16 +72,24 @@ kbd{font:12px/1 system-ui,sans-serif;border:1px solid var(--rule);border-radius:
 .missed{padding-left:22px}
 .missed li{margin:8px 0}
 .sum-h{font-size:17px;line-height:1.4;font-weight:700;color:var(--ai);margin:26px 0 0}
+/* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
+.lede,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,#app{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
     <div>
-      <h1>读音练习</h1>
-      <p class="sub">Kaishi 1.5k · 读音测试卡包</p>
+      <h1 id="title">读音练习</h1>
+      <p class="sub" id="sub">Kaishi 1.5k · 读音测试卡包</p>
     </div>
-    <p class="tally" id="tally"></p>
+    <div class="top-side">
+      <div class="lang" role="group" aria-label="界面语言 / Interface language">
+        <button type="button" class="lang-btn" data-lang="zh" aria-pressed="true">中文</button>
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+      <p class="tally" id="tally"></p>
+    </div>
   </header>
   <main id="app" aria-live="polite"></main>
 </div>
@@ -91,6 +104,108 @@ const LS = {
   g(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e){ return d } },
   s(k, v){ try { localStorage.setItem(k, JSON.stringify(v)) } catch(e){} }
 };
+
+// ---- 界面文案：中文与英文两套，键名与语言无关
+const STRINGS = {
+  zh: {
+    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言',
+    tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
+    homeLede:'看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。',
+    scopeLegend:'词条范围',
+    scopeKanji:'只含汉字的词（去掉纯假名词条）',
+    scopeRead:'读音不超过 3 个',
+    scopeLen:'词长不超过 4 个字',
+    scopeHint:'符合条件 {n} 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致；「收录于大辞林」需要大辞林数据，卡包里没有，因此未启用。',
+    setupLegend:'出题方式',
+    orderFreq:'优先未答对过的词，再按频率', orderRand:'随机',
+    countUnit:'{n} 题', countAll:'全部',
+    autoLabel:'答完自动朗读读音和例句',
+    resume:'继续上一轮 · 已完成 {done} / {total}',
+    restartNew:'放弃进度，开始新一轮 · {n} 题',
+    start:'开始 · {n} 题',
+    progress:'已完成 {done} / {total}，剩余 {left}',
+    quizPrompt:'打出读音（平假名或片假名），回车提交',
+    readingLabel:'读音',
+    submit:'提交',
+    skip:'跳过（输入 s）',
+    drop:'不再出现（输入 d）',
+    backHome:'返回设置（进度会保留）',
+    verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
+    sealOk:'正', sealBad:'误', sealSkip:'跳',
+    yourAnswer:'你的答案：{typed}',
+    readingsLabel:'正确读音：', senseCount:'共 {n} 条释义', senseOne:'共 {n} 条释义',
+    playReading:'播放读音', readSentence:'朗读例句',
+    next:'下一题', seeResults:'查看结果',
+    doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
+    reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
+    practiceAgain:'再练一轮', backToSettings:'返回设置'
+  },
+  en: {
+    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
+    tallyNone:'Not started', tally:'{n} answered · {p}% correct',
+    homeLede:'The page shows a Japanese headword; type its reading. Any accepted reading passes. After each answer it lists every reading, meaning and example sentence, and reads them aloud.',
+    scopeLegend:'Deck scope',
+    scopeKanji:'Only words that contain kanji (drop kana-only entries)',
+    scopeRead:'At most 3 readings',
+    scopeLen:'Of at most 4 characters',
+    scopeHint:'{n} words match. The first three filters mirror the JPDB Daijirin 1000 test; "listed in Daijirin" needs Daijirin data, which this deck does not carry, so it stays off.',
+    setupLegend:'Question set',
+    orderFreq:'Least-answered words first, then by frequency', orderRand:'Random',
+    countUnit:'{n} questions', countAll:'All',
+    autoLabel:'Read the readings and example sentences aloud after answering',
+    resume:'Resume last round · {done} of {total} done',
+    restartNew:'Discard progress and start a new round · {n} questions',
+    start:'Start · {n} questions',
+    progress:'{done} of {total} done, {left} left',
+    quizPrompt:'Type the reading (hiragana or katakana), then press Enter',
+    readingLabel:'Reading',
+    submit:'Submit',
+    skip:'Skip (type s)',
+    drop:'Skip for this round (type d)',
+    backHome:'Back to settings (progress is kept)',
+    verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
+    sealOk:'OK', sealBad:'X', sealSkip:'–',
+    yourAnswer:'Your answer: {typed}',
+    readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
+    playReading:'Play reading', readSentence:'Read the sentence',
+    next:'Next', seeResults:'See results',
+    doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
+    reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
+    practiceAgain:'Practice again', backToSettings:'Back to settings'
+  }
+};
+// 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
+let LANG = (() => {
+  const saved = LS.g('kaishi-lang', null);
+  if (saved === 'zh' || saved === 'en') return saved;
+  return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
+})();
+const t = k => (STRINGS[LANG] && STRINGS[LANG][k] !== undefined) ? STRINGS[LANG][k] : k;
+const T = (k, vars) => {
+  let s = t(k);
+  for (const name in (vars || {})) s = s.split('{' + name + '}').join(String(vars[name]));
+  return s;
+};
+
+function applyLang(){
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+  document.title = t('title');
+  $('#title').textContent = t('h1');
+  $('#sub').textContent = t('sub');
+  $('.lang').setAttribute('aria-label', t('langGroup'));
+  for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+}
+
+// 切换语言只重绘当前视图：题目、会话、统计、朗读状态都不动
+function setLang(lang){
+  if (lang !== 'zh' && lang !== 'en') return;
+  if (lang !== LANG) { LANG = lang; LS.s('kaishi-lang', lang); }
+  const typed = $('#in') ? $('#in').value : null;
+  applyLang();
+  draw();
+  if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
+}
+
 let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
 let ST = Object.assign({n:0, ok:0, w:{}}, LS.g('kaishi-stats', {}));
 const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
@@ -199,67 +314,89 @@ async function playSeq(card){
 function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
-  return `<p class="lede">看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。</p>
+  return `<p class="lede">${t('homeLede')}</p>
 <form id="opts">
   <fieldset>
-    <legend>词条范围</legend>
-    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>只含汉字的词（去掉纯假名词条）</label>
-    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>读音不超过 3 个</label>
-    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>词长不超过 4 个字</label>
-    <p class="hint">符合条件 ${n} 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致；「收录于大辞林」需要大辞林数据，卡包里没有，因此未启用。</p>
+    <legend>${t('scopeLegend')}</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${t('scopeKanji')}</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${t('scopeRead')}</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${t('scopeLen')}</label>
+    <p class="hint">${T('scopeHint', {n})}</p>
   </fieldset>
   <fieldset>
-    <legend>出题方式</legend>
-    <div class="seg">${radio('order','freq','优先未答对过的词，再按频率')}${radio('order','rand','随机')}</div>
-    <div class="seg">${radio('count','10','10 题')}${radio('count','20','20 题')}${radio('count','50','50 题')}${radio('count','0','全部')}</div>
-    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>答完自动朗读读音和例句</label>
+    <legend>${t('setupLegend')}</legend>
+    <div class="seg">${radio('order','freq',t('orderFreq'))}${radio('order','rand',t('orderRand'))}</div>
+    <div class="seg">${radio('count','10',T('countUnit',{n:10}))}${radio('count','20',T('countUnit',{n:20}))}${radio('count','50',T('countUnit',{n:50}))}${radio('count','0',t('countAll'))}</div>
+    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${t('autoLabel')}</label>
   </fieldset>
-  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">继续上一轮 · 已完成 ${total - Q.length} / ${total}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>放弃进度，开始新一轮 · ${n2} 题</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>开始 · ${n2} 题</button>`}
+  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${T('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${T('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${T('start', {n: n2})}</button>`}
 </form>`;
 }
 
 function quizHTML(){
   const done = total - Q.length, pct = Math.round(done * 100 / total);
   return `<div class="bar"><i style="width:${pct}%"></i></div>
-<p class="meta">已完成 ${done} / ${total}，剩余 ${Q.length}</p>
-<p class="prompt">打出读音（平假名或片假名），回车提交</p>
+<p class="meta">${T('progress', {done, total, left: Q.length})}</p>
+<p class="prompt">${t('quizPrompt')}</p>
 <h2 class="head" lang="ja">${cur.d.w}</h2>
 <form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="读音" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
-  <button class="btn primary" type="submit">提交</button>
+  <input id="in" lang="ja" aria-label="${t('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <button class="btn primary" type="submit">${t('submit')}</button>
 </form>
-<p class="keys"><button class="link" type="button" data-act="skip">跳过（输入 s）</button><button class="link" type="button" data-act="drop">不再出现（输入 d）</button><button class="link" type="button" data-act="home">返回设置（进度会保留）</button></p>`;
+<p class="keys"><button class="link" type="button" data-act="skip">${t('skip')}</button><button class="link" type="button" data-act="drop">${t('drop')}</button><button class="link" type="button" data-act="home">${t('backHome')}</button></p>`;
+}
+
+// 英文义项按读音对齐到中文义项；对不上时退回同下标，仍没有就是缺失
+const DASH = '—';
+const normReading = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/\s/g, '');
+function senseEn(d, k){
+  const list = d.e || [];
+  if (!list.length) return null;
+  const key = normReading(d.r[k] && d.r[k][0]);
+  const byReading = key && list.find(s => normReading(s.reading) === key);
+  return byReading || list[k] || null;
 }
 
 function answerHTML(){
-  const d = lastCard, L = lastResult;
+  const d = lastCard, L = lastResult, en = LANG === 'en';
   const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
-  const seal = L.kind === 'skip' ? '跳' : L.ok ? '正' : '误';
-  const title = L.kind === 'skip' ? '已跳过' : L.ok ? '答对了' : '不对';
-  const you = L.kind === 'skip' ? '' : `<p class="readline">你的答案：${esc(L.typed)}</p>`;
-  const rows = d.r.map((r, k) => `<li>
-  <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="播放读音">▶</button></div>
-  <p class="mean">${r[1]}</p>
-  ${r[2] ? `<p class="meta">${r[2]}</p>` : ''}
-  ${r[3] ? `<p class="note">${r[3]}</p>` : ''}
-  ${r[4] ? `<p class="sent" lang="ja">${r[4]}</p><p class="sent-zh">${r[5]}</p><button class="link" type="button" data-act="say" data-k="${k}">朗读例句</button>` : ''}
-</li>`).join('');
+  const seal = L.kind === 'skip' ? t('sealSkip') : L.ok ? t('sealOk') : t('sealBad');
+  const title = L.kind === 'skip' ? t('verdictSkip') : L.ok ? t('verdictOk') : t('verdictBad');
+  const you = L.kind === 'skip' ? '' : `<p class="readline">${T('yourAnswer', {typed: esc(L.typed)})}</p>`;
+  const rows = d.r.map((r, k) => {
+    const e = en ? senseEn(d, k) : null;
+    const mean = en ? ((e && e.meaning) || DASH) : r[1];
+    // 英文牌组不带词性，英文模式不显示中文词性，也不拿中文顶替
+    const pos = en ? '' : r[2];
+    const notes = en ? ((e && e.notes) || '') : r[3];
+    const sentenceMeaning = en ? ((e && e.sentenceMeaning) || DASH) : r[5];
+    return `<li>
+  <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="${t('playReading')}">▶</button></div>
+  <p class="mean">${mean}</p>
+  ${pos ? `<p class="meta">${pos}</p>` : ''}
+  ${notes ? `<p class="note">${notes}</p>` : ''}
+  ${r[4] ? `<p class="sent" lang="ja">${r[4]}</p><p class="sent-zh">${sentenceMeaning}</p><button class="link" type="button" data-act="say" data-k="${k}">${t('readSentence')}</button>` : ''}
+</li>`;
+  }).join('');
+  const gap = en ? ' ' : '　';
   return `<section>
   <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}</div></div>
   <h2 class="head sm" lang="ja">${d.w}</h2>
-  <p class="readline">正确读音：<span lang="ja">${d.a.join('　')}</span>　<span class="meta">共 ${d.r.length} 条释义</span></p>
+  <p class="readline">${t('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${T(d.r.length === 1 ? 'senseOne' : 'senseCount', {n: d.r.length})}</span></p>
   <ol class="rd-list">${rows}</ol>
-  <div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? '下一题' : '查看结果'}<kbd>Enter</kbd></button></div>
+  <div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? t('next') : t('seeResults')}<kbd>Enter</kbd></button></div>
 </section>`;
 }
 
 function doneHTML(){
-  const list = missed.map(d => `<li><span lang="ja">${d.w}</span>　<span lang="ja">${d.a.join('・')}</span>　<span class="meta">${d.r[0][1]}</span></li>`).join('');
+  const en = LANG === 'en', gap = en ? ' · ' : '　';
+  const meaning = d => en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
+  const list = missed.map(d => `<li><span lang="ja">${d.w}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span></li>`).join('');
   return `<section>
-  <h2 class="head sm">本轮结束</h2>
-  <p class="lede">共 ${total} 题，首次答对 ${firstOk} 题。</p>
-  ${missed.length ? `<p class="sum-h">需要再看的词</p><ol class="missed">${list}</ol>` : '<p class="lede">全部首次答对。</p>'}
-  <div class="nav"><button class="btn primary" type="button" data-act="start">再练一轮</button><button class="btn" type="button" data-act="home">返回设置</button></div>
+  <h2 class="head sm">${t('doneTitle')}</h2>
+  <p class="lede">${T('doneSummary', {n: total, k: firstOk})}</p>
+  ${missed.length ? `<p class="sum-h">${t('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${t('allFirstOk')}</p>`}
+  <div class="nav"><button class="btn primary" type="button" data-act="start">${t('practiceAgain')}</button><button class="btn" type="button" data-act="home">${t('backToSettings')}</button></div>
 </section>`;
 }
 
@@ -282,7 +419,7 @@ function restoreSession(){
 
 function draw(play){
   $('#app').innerHTML = phase === 'home' ? homeHTML() : phase === 'quiz' ? quizHTML() : phase === 'answer' ? answerHTML() : doneHTML();
-  $('#tally').textContent = ST.n ? `累计 ${ST.n} 题 · 正确率 ${Math.round(ST.ok * 100 / ST.n)}%` : '尚未开始';
+  $('#tally').textContent = ST.n ? T('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : t('tallyNone');
   if (phase === 'quiz') $('#in').focus();
   saveSession();
   if (phase === 'answer' && S.auto && play) playSeq(lastCard);
@@ -290,6 +427,8 @@ function draw(play){
 
 // ---- events
 document.addEventListener('click', e => {
+  const lb = e.target.closest('[data-lang]');
+  if (lb) return setLang(lb.dataset.lang);
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const a = b.dataset.act, k = +b.dataset.k;
@@ -315,6 +454,7 @@ document.addEventListener('keydown', e => {
   if (phase === 'answer' && e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); next(); }
 });
 restoreSession();
+applyLang();
 draw();
 </script>
 </body>
