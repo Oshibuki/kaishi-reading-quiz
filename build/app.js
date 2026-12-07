@@ -995,13 +995,41 @@ function clearStatsNow(){
   draw();
 }
 
+// 复习进度与会话一起存：只记词头与计数，调度卡本身仍在 kaishi-fsrs 里，不在会话里重复存。
+// 不在复习时这两个字段写 null，恢复时按「旧会话」对待。
 function saveSession(){
   LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
-    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
+    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult,
+    rev: rev && {keys: rev.keys.slice(), i: rev.i, ok: rev.ok, bad: rev.bad, total: rev.total, last: rev.last, lr: rev.lr},
+    revPhase});
 }
 // 刷新后能恢复的练习子页。自由挑战不持久化，挑战的子页一个都不在其中
 const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done'];
 const isView = v => VIEWS_LIST.includes(v);
+
+// 复习的子页：与练习同名的三页，判定页另存那次结果
+const isRevPhase = p => p === 'quiz' || p === 'answer' || p === 'done';
+const asRevLr = v => (v && typeof v === 'object' && v.kind === 'ans' && typeof v.ok === 'boolean' &&
+  typeof v.typed === 'string') ? {kind: 'ans', ok: v.ok, typed: v.typed} : null;
+
+// 复习的刷新续做：只有仍在统计视图、形状合法、词头过滤后非空时才回到复习。
+// 判定页要靠 last 才能渲染那一题；last 无效就没有判定可显示，退回该题的答题页（都答完了就看结算）。
+function restoreReview(s){
+  if (view !== 'stats' || !isRevPhase(s.revPhase)) return;
+  const raw = s.rev;
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.keys)) return;
+  const keys = raw.keys.map(k => canon(String(k))).filter(k => BY_WORD.has(k));
+  if (!keys.length) return;
+  const total = keys.length, i = Math.min(asCount(raw.i), total);
+  const last = (typeof raw.last === 'string' && BY_WORD.has(canon(raw.last))) ? canon(raw.last) : null;
+  const lr = asRevLr(raw.lr);
+  let p = s.revPhase;
+  if (p === 'answer' && (!last || !lr)) p = i < total ? 'quiz' : 'done';
+  if (p !== 'done' && i >= total) p = 'done';
+  rev = {keys, i, ok: Math.min(asCount(raw.ok), total), bad: Math.min(asCount(raw.bad), total), total,
+    last: p === 'done' ? null : last, lr: p === 'answer' ? lr : null};
+  revPhase = p;
+}
 
 function restoreSession(){
   const s = LS.g('kaishi-session', null);
@@ -1028,6 +1056,8 @@ function restoreSession(){
   if (view === 'challenge') chPhase = 'form';
   // 连练习子页都不认识的会话没有内容可恢复（例如旧版的 chdone）：回练习视图
   if (!known && s.phase !== 'stats') view = 'practice';
+  // 复习是统计视图内的模式：视图不在统计时它的进度不恢复（复习本身没结束，只是人走开了）
+  restoreReview(s);
 }
 
 // 进入「练习」时按会话状态挑子页：进行中回到当前题，已结算留在结算，否则看设置
