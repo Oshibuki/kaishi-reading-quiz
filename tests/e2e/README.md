@@ -5,18 +5,18 @@
 ## 一条命令
 
 ```bash
-npm install          # 首次，只装 @playwright/test（devDependency）
+npm ci                            # 首次，只装 @playwright/test（devDependency）
 npx playwright install chromium   # 首次，下载/复用浏览器
-npm test             # 先跑 site 生成 dist/，再跑全部用例
+npm run check                     # 构建脚本测试 + npm test，CI 跑的就是这条
 ```
 
-`npm test` 的 `pretest` 会先执行 `npm run site`（`python3 build/build.py site`），所以测的永远是当前模板与数据生成的页面，不会跑在过期产物上。
+只跑浏览器测试时用 `npm test`：它的 `pretest` 先执行 `npm run site`（`python3 build/build.py site`），所以测的永远是当前模板与数据生成的页面，不会跑在过期产物上。
 
 `npm test` 随后自己起一个只读静态服务器（`tests/e2e/static-server.js`，根目录 `dist/`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时直接失败（`reuseExistingServer: false`，避免复用旧服务器），可用 `KAISHI_TEST_PORT` 换一个。
 
 ## 为什么用静态服务器
 
-站点是 ES 模块（`dist/assets/app.js` 用 `import` 读 `deck.js`），需要 http 源；页面还把设置、统计和答题进度都存在 `localStorage`，`file://` 页面的 `localStorage` 行为不可靠。所以测试通过 `http://127.0.0.1` 加载 `dist/`，源固定、可预置。
+站点是 ES 模块（`dist/assets/app.js` 用 `import` 读 `deck.js`），需要 http 源；页面还把设置、统计和答题进度都存在 `localStorage`，而没有 http 源的本地文件页面的 `localStorage` 行为不可靠。所以测试通过 `http://127.0.0.1` 加载 `dist/`，源固定、可预置。
 
 ## 数据来源固定，不依赖真实用户
 
