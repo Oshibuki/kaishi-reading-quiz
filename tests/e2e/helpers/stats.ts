@@ -26,6 +26,32 @@ export async function expectStats(page: Page): Promise<void> {
   await expect(page.locator('#stats'), '应进入统计页').toBeVisible();
 }
 
+/**
+ * 条形图里的一根条：名字（`ok` / `bad`）、当前语言的标签、条宽与百分比文字。
+ *
+ * 条形图是纯 HTML/CSS，宽度写在条元素的行内样式上，测试只按名字读数。
+ */
+export type ChartBar = { name: string; label: string; width: string; value: string };
+
+/** 统计页条形图当前显示的各根条（按显示顺序）。 */
+export async function chartBars(page: Page): Promise<ChartBar[]> {
+  await expect(page.locator('#stats [data-chart="accuracy"]'), '统计页应有正确率条形图').toBeVisible();
+  return page.$$eval('#stats [data-chart-bar]', (bars) =>
+    bars.map((bar) => {
+      const root = bar.closest('[data-chart]') as HTMLElement;
+      const name = bar.getAttribute('data-chart-bar') ?? '';
+      const label = root.querySelector(`[data-chart-label="${name}"]`)?.textContent ?? '';
+      const value = root.querySelector(`[data-chart-value="${name}"]`)?.textContent ?? '';
+      return {
+        name,
+        label: label.trim(),
+        width: (bar as HTMLElement).style.width,
+        value: value.trim(),
+      };
+    }),
+  );
+}
+
 /** 某个数字卡片的元素。 */
 export function statValueEl(page: Page, name: StatName): Locator {
   return page.locator(`#stats [data-stat="${name}"]`);

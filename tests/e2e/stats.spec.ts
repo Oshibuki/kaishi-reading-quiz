@@ -24,10 +24,12 @@ import {
   resumeRound,
   startRound,
   submitAnswer,
+  WRONG_READING,
 } from './helpers/quiz';
 import {
   askClearStats,
   backFromStats,
+  chartBars,
   clearCancelButton,
   clearConfirmButton,
   clearStats,
@@ -44,8 +46,6 @@ import {
   storedMastery,
 } from './helpers/stats';
 
-const WRONG = 'ちがうよみ';
-
 test.describe('统计页：入口与数字', () => {
   test('首页可进入统计页，看到累计与本轮数字，并能返回首页', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
@@ -56,7 +56,7 @@ test.describe('统计页：入口与数字', () => {
     await nextCard(page);
     await submitAnswer(page, 's');
     await nextCard(page);
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
     await nextCard(page);
 
     await goHome(page);
@@ -104,6 +104,59 @@ test.describe('统计页：入口与数字', () => {
   });
 });
 
+test.describe('统计页的条形图', () => {
+  test('用条形图展示答对与答错的占比，切语言只换标签不换比例', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: { v: 2, n: 12, ok: 7, w: { 私: { ok: 7, bad: 5, last: 'ok', streak: 1 } } },
+      },
+    });
+    await openStats(page);
+
+    // 7/12 = 58%，5/12 = 42%
+    expect(await chartBars(page)).toEqual([
+      { name: 'ok', label: '答对', width: '58%', value: '58%' },
+      { name: 'bad', label: '答错', width: '42%', value: '42%' },
+    ]);
+
+    await setLanguage(page, 'en');
+
+    expect(await chartBars(page), '切语言后比例不变、标签变英文').toEqual([
+      { name: 'ok', label: 'Correct', width: '58%', value: '58%' },
+      { name: 'bad', label: 'Wrong', width: '42%', value: '42%' },
+    ]);
+    const texts = [...(await uiStrings(page, '#app')), ...(await uiStrings(page, '#tally'))];
+    expect(cjkStrings(texts), `英文统计页不应出现中文：${JSON.stringify(texts)}`).toEqual([]);
+  });
+
+  test('还没有统计时条形图为 0%，清空统计后归零', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await openStats(page);
+    expect(await chartBars(page)).toEqual([
+      { name: 'ok', label: '答对', width: '0%', value: '0%' },
+      { name: 'bad', label: '答错', width: '0%', value: '0%' },
+    ]);
+
+    await backFromStats(page);
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    await goHome(page);
+    await openStats(page);
+    expect(await chartBars(page), '答对 1 题时全部占比在答对一侧').toEqual([
+      { name: 'ok', label: '答对', width: '100%', value: '100%' },
+      { name: 'bad', label: '答错', width: '0%', value: '0%' },
+    ]);
+
+    await clearStats(page);
+    expect(await chartBars(page), '清空统计后条形图归零').toEqual([
+      { name: 'ok', label: '答对', width: '0%', value: '0%' },
+      { name: 'bad', label: '答错', width: '0%', value: '0%' },
+    ]);
+  });
+});
+
 test.describe('统计页的词条列表', () => {
   test('默认只列前 50 个词条，可翻页，可按词头搜索', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
@@ -112,8 +165,8 @@ test.describe('统计页的词条列表', () => {
     const w: Record<string, { ok: number; bad: number }> = {};
     words.forEach((word, i) => { w[word] = { ok: i + 1, bad: 0 }; });
     await page.evaluate(
-      (stats) => localStorage.setItem('kaishi-stats', JSON.stringify(stats)),
-      { v: 2, n: 0, ok: 0, w },
+      ([key, stats]) => localStorage.setItem(key, JSON.stringify(stats)),
+      [STORAGE.stats, { v: 2, n: 0, ok: 0, w }] as const,
     );
     await reloadApp(page);
     await openStats(page);
@@ -333,7 +386,7 @@ test.describe('词条掌握度', () => {
 
     // 第三题答错：累计答错 1、连续答对清零、最近结果为答错
     const third = await currentHeadword(page);
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
     expect(await storedMastery(page, third), `「${third}」答错后应记下答错`).toEqual({
       ok: 0,
       bad: 1,
@@ -360,12 +413,12 @@ test.describe('词条掌握度', () => {
 
     // 预置一条已有掌握度记录，再跳过这个词
     await page.evaluate(
-      (w) =>
+      ([key, w]) =>
         localStorage.setItem(
-          'kaishi-stats',
+          key,
           JSON.stringify({ v: 2, n: 4, ok: 3, w: { [w]: { ok: 3, bad: 1, last: 'bad', streak: 0 } } }),
         ),
-      word,
+      [STORAGE.stats, word] as const,
     );
     await reloadApp(page);
     await expectQuiz(page);
@@ -415,8 +468,8 @@ test.describe('统计页的掌握度表格', () => {
       w[word] = { ok: i + 1, bad: 0, last: 'ok', streak: i + 1 };
     });
     await page.evaluate(
-      (stats) => localStorage.setItem('kaishi-stats', JSON.stringify(stats)),
-      { v: 2, n: 0, ok: 0, w },
+      ([key, stats]) => localStorage.setItem(key, JSON.stringify(stats)),
+      [STORAGE.stats, { v: 2, n: 0, ok: 0, w }] as const,
     );
     await reloadApp(page);
     await openStats(page);
@@ -596,18 +649,15 @@ test.describe('掌握度表格的数据规模', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
 
     // 用页面内嵌词表铺满 1476 条掌握度（DECK 是测试夹具，见 helpers/quiz.ts）
-    const total = await page.evaluate(() => {
+    const total = await page.evaluate((key) => {
       const deck = eval('DECK') as { w: string }[];
       const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
       deck.forEach((entry, i) => {
         w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
       });
-      localStorage.setItem(
-        'kaishi-stats',
-        JSON.stringify({ v: 2, n: 0, ok: 0, w }),
-      );
+      localStorage.setItem(key, JSON.stringify({ v: 2, n: 0, ok: 0, w }));
       return deck.length;
-    });
+    }, STORAGE.stats);
     expect(total, '生成页应内嵌 1476 个词条').toBe(1476);
 
     await reloadApp(page);

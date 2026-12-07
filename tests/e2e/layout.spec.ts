@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openApp, langButton, setLanguage, settings, STORAGE } from './helpers/app';
-import { overflowAt } from './helpers/layout';
+import { overflowAt, WIDTHS } from './helpers/layout';
 import {
   currentHeadword,
   deckEntry,
@@ -10,8 +10,6 @@ import {
   startRound,
   submitAnswer,
 } from './helpers/quiz';
-
-const WIDTHS = [320, 768, 1440];
 
 for (const width of WIDTHS) {
   test(`英文模式在 ${width}px 宽度下不横向溢出（首页/答题/答案/结算）`, async ({ page }) => {

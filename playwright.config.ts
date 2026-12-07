@@ -5,7 +5,7 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
-  // 生成页约 6.7MB，单页加载与朗读计时器都偏慢，给足余量
+  // 生成页把词表与录音都内嵌在一个文件里，加载与朗读计时器都偏慢，给足余量
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,

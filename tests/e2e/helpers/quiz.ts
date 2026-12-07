@@ -5,6 +5,9 @@ export const act = (name: string): string => `[data-act="${name}"]`;
 
 export type Progress = { done: number; total: number; remaining: number };
 
+/** 一定不会与任何读音相同的错误输入：答错用例都用它，不用各个 spec 自己写。 */
+export const WRONG_READING = 'ちがうよみ';
+
 export type VerdictKind = 'ok' | 'bad' | 'skip';
 export type Verdict = { kind: VerdictKind; title: string; typed: string | null; readings: string[] };
 

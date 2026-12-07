@@ -4,6 +4,7 @@ import {
   acceptedReadings,
   correctReadingsLine,
   currentHeadword,
+  deckEntry,
   expectQuiz,
   nextCard,
   progress,
@@ -55,6 +56,35 @@ test.describe('开始一轮与答对', () => {
       last: 'ok',
       streak: 1,
     });
+  });
+
+  test('答案页的义项条数用「义项」：单条与多条都这么说', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 2 }) } });
+    await startRound(page);
+
+    // 单条义项
+    const firstWord = await currentHeadword(page);
+    const firstEntry = await deckEntry(page, firstWord);
+    await page.evaluate((w) => {
+      const deck = eval('DECK') as { w: string; r: unknown[][] }[];
+      const found = deck.find((d) => d.w === w)!;
+      found.r = found.r.slice(0, 1);
+    }, firstWord);
+    await submitAnswer(page, firstEntry.a[0]);
+    await expect(page.locator('#app .readline .meta').first()).toHaveText('共 1 个义项');
+    await nextCard(page);
+
+    // 多条义项
+    const secondWord = await currentHeadword(page);
+    const secondEntry = await deckEntry(page, secondWord);
+    await page.evaluate((w) => {
+      const deck = eval('DECK') as { w: string; r: unknown[][] }[];
+      const found = deck.find((d) => d.w === w)!;
+      found.r = [found.r[0], found.r[0]];
+    }, secondWord);
+    await submitAnswer(page, secondEntry.a[0]);
+    await expect(page.locator('#app .readline .meta').first()).toHaveText('共 2 个义项');
+    await expect(page.locator('#app'), '不应再用「释义」指代义项').not.toContainText('条释义');
   });
 
   test('片假名输入等同于平假名，任一读音都算答对', async ({ page }) => {

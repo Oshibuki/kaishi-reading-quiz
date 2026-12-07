@@ -61,7 +61,8 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 | 辅助函数 | 用途 |
 | --- | --- |
 | `openApp(page, { storage })` | 预置 `localStorage` 后加载生成页 |
-| `readStored<T>(page, key)` | 读取 `kaishi-set` / `kaishi-stats` / `kaishi-session` |
+| `STORAGE` | 全部 localStorage 键（设置、统计、会话、语言、挑战条件）；测试里不裸写键名 |
+| `readStored<T>(page, key)` | 读取 `STORAGE` 里的任意一项 |
 | `settings({...})` | 基线测试设置（10 题、关闭自动朗读） |
 | `setting(page, name, value?)` | 首页选项控件 |
 | `availableCount(page)` / `tally(page)` | 可用词数 / 顶部累计统计行 |
@@ -80,14 +81,16 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 | `masteryRows(page)` / `listHeaders(page)` | 掌握度表格的每行数据（按 `data-mastery` 名字读取）与表头 |
 | `storedMastery(page, word)` | 某个词条在 `kaishi-stats` 里的掌握度记录 |
 | `askClearStats(page)` / `clearCancelButton` / `clearStats(page)` | 清空统计：只弹确认 / 取消 / 确认清空 |
-| `challenge({...})` / `CHALLENGE_KEY` | 自由挑战的结束条件（预置到 `kaishi-challenge`） |
+| `challenge({...})` | 自由挑战的结束条件（预置到 `STORAGE.challenge`） |
 | `challengeEntry(page)` / `challengeForm(page, name)` / `expectChallengeHome(page)` | 首页入口按钮 / 结束条件控件 / 首页有入口 |
 | `startChallenge(page)` / `expectChallengeQuiz(page)` / `expectChallengeDone(page)` | 开始挑战 / 挑战答题中 / 挑战结算页 |
 | `challengeProgress(page)` / `remainingTime(page)` / `secondsOf(text)` | 已答与答对数 / 剩余时间 / mm:ss 转秒 |
 | `challengeNumbers(page)` / `challengeReason(page)` | 结算页的本次统计（`data-chal` 读数）/ 结束原因 |
 | `challengeAnswerCorrectly(page)` / `challengeAnswerWrong(page)` / `challengeSubmit(page, text)` | 挑战里答对 / 答错 / 提交任意输入 |
 | `endChallenge(page)` | 在答题或答案视图里手动结束挑战 |
-| `overflowAt(page)` | 横向溢出元素列表（布局用例共用） |
+| `chartBars(page)` | 统计页条形图的各根条（名字、标签、条宽、百分比） |
+| `overflowAt(page)` / `WIDTHS` | 横向溢出元素列表 / 布局用例统一覆盖的视口宽度 |
+| `WRONG_READING` | 一定不会与任何读音相同的错误输入，答错用例共用 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 

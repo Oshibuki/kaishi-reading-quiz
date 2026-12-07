@@ -38,7 +38,10 @@ test.describe('中文首页（设置）', () => {
     await setting(page, 'count', '10').check();
     await expect(page.getByRole('button', { name: '开始 · 10 题' })).toBeEnabled();
 
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('kaishi-set') ?? 'null'));
+    const saved = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? 'null'),
+      STORAGE.settings,
+    );
     expect(saved).toMatchObject({ count: 10, order: 'freq', kanji: true });
   });
 });

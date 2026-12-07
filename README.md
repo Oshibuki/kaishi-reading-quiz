@@ -44,7 +44,7 @@ python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
 - 命令行可用的 [ffmpeg](https://ffmpeg.org/)，用于把录音压缩为 24kbps 单声道 mp3
 - 命令行可用的 `zstd`，用于读取新版（`collection.anki21b`）卡包
 
-脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文。生成的文件约 7.0MB，全部内容都在一个 HTML 文件里。
+脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据注入页面。生成的文件约 7 MB，全部内容都在一个 HTML 文件里。
 
 构建测试：
 
