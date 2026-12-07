@@ -103,7 +103,12 @@ export async function scrollY(page: Page): Promise<number> {
   return page.evaluate(() => Math.round(window.scrollY));
 }
 
-/** 把页面滚到 `y` 并等它落定。 */
+/**
+ * 把页面滚到 `y`；内容不够高时停在最大滚动位置。
+ *
+ * 因此只断言「确实滚下去了」（`scrollY > 0`），不断言等于 `y`：
+ * 用例给的 `y` 可能超出页面可滚范围，钉死等于 `y` 会让断言依赖内容高度。
+ */
 export async function scrollTo(page: Page, y: number): Promise<void> {
   await page.evaluate((target) => window.scrollTo(0, target), y);
   await expect

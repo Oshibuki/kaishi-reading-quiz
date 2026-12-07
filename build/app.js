@@ -443,10 +443,11 @@ function chTick(){
 function chEnd(reason){
   if (!chal) return;
   if (!chal.reason) { chal.reason = reason; chal.elapsed = Date.now() - chal.startedAt; }
-  chClearTimer(); stop();
+  chClearTimer();
+  // 人不在自由挑战视图（例如停在统计或练习）时到点：只把挑战结算好，
+  // 别停掉当前页面正在进行的朗读，等用户切回来时直接看到结算
+  if (view === 'challenge') stop();
   chPhase = 'done';
-  // 人不在自由挑战视图（例如停在统计或练习）时不打断当前页面：
-  // 只把挑战结算好，等用户切回来时直接看到结算
   if (view === 'challenge') draw();
 }
 function chJudge(ok, typed){
@@ -692,11 +693,10 @@ function statsListHTML(){
 
 const renderStatsList = () => { const box = $('#stats-list'); if (box) box.innerHTML = statsListHTML(); };
 
-// 「本轮」数字：轮次练习看本轮计数器，自由挑战看本次挑战（挑战没有错词重做）
+// 「本轮」数字：统计页的本轮统计是轮次练习的这一轮。自由挑战有自己的结算页，
+// 数字从 `chal.*` 读，不跟练习抢「本轮」
 function roundNums(){
-  return chal
-    ? {total: chal.total, firstOk: chal.ok, skip: chal.skip, redo: 0}
-    : {total, firstOk, skip: roundSkip, redo: roundRedo};
+  return {total, firstOk, skip: roundSkip, redo: roundRedo};
 }
 
 // 答对/答错的占比条形图：纯 HTML/CSS，只换标签不换比例；两根条按百分比分配宽度
@@ -779,9 +779,11 @@ function practiceSubView(){
   return phase;   // home / done 原样
 }
 
-// 切到某个顶级视图：换 view、把内容区滚回顶部，然后重绘
+// 切到某个顶级视图：离开旧视图时停止朗读与录音，换 view、把内容区滚回顶部，然后重绘
 function gotoView(target){
   if (!isView(target) || target === view) return;
+  // 离开视图时停止朗读与录音：走开的那一页不该继续出声
+  stop();
   // 走开的这段时间里挑战可能已经到点：先结算，再决定这一屏显示什么
   if (target === 'challenge') chEndIfExpired();
   view = target;
@@ -819,8 +821,9 @@ function draw(play){
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   renderNav();
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
-  // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
-  if (!chal) saveSession();
+  // 自由挑战视图不写会话（挑战本身不持久化）；挑战在后台时，练习作答与当前视图仍要落盘，
+  // 否则切出去玩一会儿再刷新就把练习进度和所在视图一起丢了
+  if (!(chal && view === 'challenge')) saveSession();
   if (S.auto && play && atAnswer() && cardShown()) playSeq(cardShown());
 }
 

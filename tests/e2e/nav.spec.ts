@@ -18,6 +18,7 @@ import {
   progress,
   reloadApp,
   submitAnswer,
+  WRONG_READING,
 } from './helpers/quiz';
 import {
   challenge,
@@ -48,17 +49,60 @@ import {
  * 只是数据夹具（与 stats.spec 里的规模用例同一手法），不是被测行为。
  */
 async function seedManyStats(page: Page, count = 60): Promise<void> {
-  await page.evaluate(async (n) => {
-    const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
-      DECK: { w: string }[];
-    };
-    const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
-    DECK.slice(0, n).forEach((entry, i) => {
-      w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
-    });
-    localStorage.setItem('kaishi-stats', JSON.stringify({ v: 2, n: 0, ok: 0, w }));
-  }, count);
+  await page.evaluate(
+    async ([n, statsKey]) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: { w: string }[];
+      };
+      const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
+      DECK.slice(0, n).forEach((entry, i) => {
+        w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
+      });
+      localStorage.setItem(statsKey, JSON.stringify({ v: 2, n: 0, ok: 0, w }));
+    },
+    [count, STORAGE.stats] as const,
+  );
   await reloadApp(page);
+}
+
+/**
+ * 在页面脚本运行前挂钩朗读与播放接口，用来观察「离开视图时停止朗读与录音」。
+ *
+ * 这是浏览器 API 边界上的计数（与 language.spec 的朗读用例同一手法），不读页面内部状态：
+ * 页面停下出声只有取消合成语音与暂停录音两条路，所以数 `cancel` 就是数「有没有停」。
+ */
+async function instrumentAudio(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { cancelled: number; spoken: number; played: number };
+    w.cancelled = 0;
+    w.spoken = 0;
+    w.played = 0;
+    const cancel = window.speechSynthesis.cancel.bind(window.speechSynthesis);
+    window.speechSynthesis.cancel = () => {
+      w.cancelled += 1;
+      return cancel();
+    };
+    const speak = window.speechSynthesis.speak.bind(window.speechSynthesis);
+    window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
+      w.spoken += 1;
+      return speak(u);
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function instrumentedPlay(this: HTMLMediaElement) {
+      w.played += 1;
+      return play.call(this);
+    };
+  });
+}
+
+type AudioCounts = { cancelled: number; spoken: number; played: number };
+
+/** 读当前的朗读/播放/取消计数。 */
+async function audioCounts(page: Page): Promise<AudioCounts> {
+  return page.evaluate(() => {
+    const w = window as unknown as { cancelled: number; spoken: number; played: number };
+    return { cancelled: w.cancelled, spoken: w.spoken, played: w.played };
+  });
 }
 
 test.describe('顶部导航：三个顶级视图', () => {
@@ -97,7 +141,11 @@ test.describe('顶部导航：三个顶级视图', () => {
 
     await gotoView(page, 'practice');
     await expectHome(page);
-    await expect(page.locator('#ch-opts')).toHaveCount(0);
+    const leftover = await page.locator('#ch-opts').count();
+    expect(
+      leftover,
+      `切回练习后练习视图不该出现自由挑战的条件表单，实际 #ch-opts 个数：${leftover}`,
+    ).toBe(0);
   });
 
   test('答题中点「练习」回到同一题，来回切视图不丢本轮进度', async ({ page }) => {
@@ -187,6 +235,38 @@ test.describe('导航的交互细节', () => {
   });
 });
 
+test.describe('离开视图时停止朗读与录音', () => {
+  test('从正在朗读的判定页切到统计，会停止朗读', async ({ page }) => {
+    await instrumentAudio(page);
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 5, auto: true }) } });
+
+    await page.locator('[data-act="start"]').first().click();
+    await expectQuiz(page);
+    await submitAnswer(page, WRONG_READING);
+
+    // 判定页的自动朗读确实起来了：录音或合成语音至少开了一路
+    await expect
+      .poll(
+        async () => {
+          const counts = await audioCounts(page);
+          return counts.played + counts.spoken;
+        },
+        { message: '判定页的自动朗读应已经开始' },
+      )
+      .toBeGreaterThan(0);
+
+    const before = await audioCounts(page);
+    await gotoView(page, 'stats');
+    await expectStats(page);
+
+    const after = await audioCounts(page);
+    expect(
+      after.cancelled,
+      `离开视图应停止正在进行的朗读与录音，取消次数本该超过 ${before.cancelled}，实际 ${after.cancelled}`,
+    ).toBeGreaterThan(before.cancelled);
+  });
+});
+
 test.describe('导航与界面语言', () => {
   test('切语言后导航文案立即更新，视图与已输入内容都不丢', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 5 }) } });
@@ -265,6 +345,50 @@ test.describe('导航与自由挑战', () => {
         { message: '切走再切回时倒计时应当继续走', timeout: 15_000 },
       )
       .toBeLessThan(before);
+  });
+
+  test('挑战在后台到点时不该掐断当前视图的朗读', async ({ page }) => {
+    await instrumentAudio(page);
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings({ count: 5, auto: true }),
+        [STORAGE.challenge]: challenge({ countOn: false, timeOn: true, timeSec: 6 }),
+      },
+    });
+
+    // 先开一轮练习，进答题页
+    await page.locator('[data-act="start"]').first().click();
+    await expectQuiz(page);
+
+    // 开一局计时挑战，随即回到练习
+    await startChallenge(page);
+    await gotoView(page, 'practice');
+    await expectQuiz(page);
+
+    // 在练习里答错一题，停在判定页让自动朗读跑起来；挑战还在后台计时
+    await submitAnswer(page, WRONG_READING);
+    await expect(page.locator('#app .verdict'), '答题后应停在判定页').toBeVisible();
+
+    const before = await audioCounts(page);
+    expect(
+      before.cancelled,
+      '计数挂钩应已生效：此前开始挑战与切视图都会停一次朗读',
+    ).toBeGreaterThan(0);
+
+    // 有界等待挑战在后台到点：这条用例要断言的是「什么都没发生」，等不到事件
+    await page.waitForTimeout(7000);
+
+    const after = await audioCounts(page);
+    expect(
+      after.cancelled,
+      `挑战在后台到点不该取消当前视图的朗读，取消次数从 ${before.cancelled} 变成 ${after.cancelled}`,
+    ).toBe(before.cancelled);
+    await expect(page.locator('#app .verdict'), '挑战到点不该把人从练习判定页拽走').toBeVisible();
+    await expectCurrentView(page, 'practice');
+
+    // 挑战确实已经在后台结算了，否则上面「没取消朗读」只是空断言
+    await gotoView(page, 'challenge');
+    await expectChallengeDone(page);
   });
 
   test('挑战在别的视图里到点：不打断当前视图，切回「自由挑战」即见结算', async ({ page }) => {
