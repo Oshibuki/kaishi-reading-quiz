@@ -14,7 +14,13 @@ const I18N = {
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
-    homeLede:'看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。',
+    howTitle:'怎么练',
+    howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
+    howStep2:'回车提交；这个词的任一读音答对就算通过。',
+    howStep3:'答完会列出全部读音、释义和例句；再按一次回车进入下一题。',
+    howTip:'输入 {s} 跳过、{d} 本轮不再出现；进度会自动保存，刷新后可继续。',
+    githubLink:'在 GitHub 上查看源码',
+    githubLabel:'在 GitHub 上查看源码（在新标签页打开）',
     scopeLegend:'词条范围',
     scopeKanji:'只含汉字的词（去掉纯假名词条）',
     scopeRead:'读音不超过 3 个',
@@ -71,7 +77,13 @@ const I18N = {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
-    homeLede:'The page shows a Japanese headword; type its reading. Any accepted reading passes. After each answer it lists every reading, meaning and example sentence, and reads them aloud.',
+    howTitle:'How it works',
+    howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
+    howStep2:'Press Enter. Any accepted reading of the word counts as correct.',
+    howStep3:'After each answer, every reading, meaning and example sentence is listed. Press Enter again for the next word.',
+    howTip:'Type {s} to skip, or {d} to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
+    githubLink:'View source on GitHub',
+    githubLabel:'View source on GitHub (opens in a new tab)',
     scopeLegend:'Deck scope',
     scopeKanji:'Only words that contain kanji (drop kana-only entries)',
     scopeRead:'At most 3 readings',
@@ -164,6 +176,10 @@ function applyLang(){
   $('#sub').textContent = msg('sub');
   $('.lang').setAttribute('aria-label', msg('langGroup'));
   for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+  // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
+  const gh = $('#gh-link'), ghText = $('#gh-text');
+  gh.setAttribute('aria-label', msg('githubLabel'));
+  ghText.textContent = msg('githubLink');
   renderNav();
 }
 
@@ -499,7 +515,15 @@ function chReadForm(f){
 function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
-  return `<p class="lede">${msg('homeLede')}</p>
+  return `<section class="card how" aria-labelledby="how-title">
+  <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
+  <ol class="how-steps">
+    <li>${msg('howStep1')}</li>
+    <li>${msg('howStep2')}</li>
+    <li>${msg('howStep3')}</li>
+  </ol>
+  <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
+</section>
 <form id="opts">
   <fieldset>
     <legend>${msg('scopeLegend')}</legend>

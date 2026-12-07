@@ -1,6 +1,7 @@
 ## 仓库地图
 
 - 页面源文件：`build/index.html`（外壳）、`build/app.css`、`build/app.js`（ES 模块）。改页面改这三份，不要读生成产物。
+- 样式改动先读 `docs/adr/0006-material-design-baseline.md`；新增 CSS 声明只引用角色层令牌（`--primary` / `--surface` / `--outline` / `--outline-variant`），不要用 `--ai` / `--rule` 等旧变量。
 - 构建入口：`build/build.py` 两个子命令——`data` 从卡包或旧页面写出 `data/`，`site` 从 `data/` 与 `build/` 组装 `dist/`。`data/` 提交；`dist/` 是生成产物，已 gitignore。
 - 测试：`npm run check` = 构建脚本测试 + `npm test`；`npm test` 的 `pretest` 先跑 `npm run site`，Playwright 只测 `dist/`。本机装了 ffmpeg 时用 `npm run check:ci` 复现 CI 的工具集；新建 worktree 先 `npm ci`。用例约定与辅助函数见 `tests/e2e/README.md`。
 - 使用与构建细节见 `README.md`，术语见 `GLOSSARY.md`，决策见 `docs/adr/`。

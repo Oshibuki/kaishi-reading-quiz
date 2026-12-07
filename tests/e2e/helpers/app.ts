@@ -30,12 +30,13 @@ export async function setLanguage(page: Page, lang: Language): Promise<void> {
  * 收集某个容器里的界面文案，跳过日语内容（`[lang="ja"]`）和语言开关本身。
  *
  * 词头、读音、例句都是日语原文，不属于界面文案；语言开关里的「中文」是语言名，
- * 在英文模式下也应保留。
+ * 在英文模式下也应保留。根元素不存在时抛错，避免错误选择器静默返回空数组、
+ * 让断言空跑。
  */
 export async function uiStrings(page: Page, selector = '#app'): Promise<string[]> {
   return page.evaluate((sel) => {
     const root = document.querySelector(sel);
-    if (!root) return [];
+    if (!root) throw new Error(`uiStrings: 找不到根元素 ${sel}`);
     const out: string[] = [];
     const walk = (node: Node): void => {
       for (const child of Array.from(node.childNodes)) {
@@ -188,6 +189,11 @@ export function setting(page: Page, name: keyof Settings, value?: string): Locat
 /** 顶部累计统计那一行。 */
 export function tally(page: Page): Locator {
   return page.locator('#tally');
+}
+
+/** 页脚的 GitHub 仓库链接。 */
+export function githubLink(page: Page): Locator {
+  return page.locator('#gh-link');
 }
 
 /** 当前实际出题范围里有多少个词（首页提示里给出的数字）。 */
