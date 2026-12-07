@@ -303,8 +303,8 @@ function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
 let seq = 0, curAudio = null;
 const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-// 录音地址：站点构建按需请求 assets/audio/<key>.mp3；单文件构建仍用注入的 AUDIO 映射
-const audioUrl = r => (typeof AUDIO !== 'undefined' && AUDIO) ? AUDIO[r[6]] : 'assets/audio/' + r[6] + '.mp3';
+// 录音地址：按义项的 key 拼出 assets/audio/<key>.mp3，答题揭晓时才按需请求
+const audioUrl = r => 'assets/audio/' + r[6] + '.mp3';
 function playWord(r){
   return new Promise(res => {
     if (r[6] == null) return res(false);
@@ -319,8 +319,7 @@ function prefetchWord(d){
   const r = d && d.r && d.r[0];
   if (!r || r[6] == null) return;
   const src = audioUrl(r);
-  // 单文件构建的录音是 data URL，已经在内存里，不必预热
-  if (src.startsWith('data:') || prefetched.has(src)) return;
+  if (prefetched.has(src)) return;
   prefetched.add(src);
   // 只是预热缓存：失败不影响揭晓时的播放（那时会再取一次）
   fetch(src, {cache: 'force-cache'}).catch(() => prefetched.delete(src));
