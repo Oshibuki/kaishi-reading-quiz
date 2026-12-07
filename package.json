@@ -7,11 +7,9 @@
     "site": "python3 build/build.py site",
     "pretest": "npm run site",
     "test": "playwright test",
-    "pretest:e2e": "npm run site",
-    "test:e2e": "playwright test",
-    "test:install": "playwright install chromium",
     "serve": "node tests/e2e/static-server.js --root dist",
-    "check": "python3 -m unittest discover -s build/tests -v && npm test"
+    "check": "python3 -m unittest discover -s build/tests -v && npm test",
+    "check:ci": "python3 build/tests/run_without_external_tools.py && npm test"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
