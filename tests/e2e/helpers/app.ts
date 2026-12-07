@@ -5,7 +5,58 @@ export const STORAGE = {
   settings: 'kaishi-set',
   stats: 'kaishi-stats',
   session: 'kaishi-session',
+  language: 'kaishi-lang',
 } as const;
+
+/** 界面语言：中文或英文。 */
+export type Language = 'zh' | 'en';
+
+/** 顶部语言开关里的某个按钮。 */
+export function langButton(page: Page, lang: Language): Locator {
+  return page.locator(`[data-lang="${lang}"]`);
+}
+
+/** 点击语言开关并等待 `<html lang>` 同步为新语言。 */
+export async function setLanguage(page: Page, lang: Language): Promise<void> {
+  await langButton(page, lang).click();
+  await expect(page.locator('html'), `切到 ${lang} 后 <html lang> 应同步`).toHaveAttribute(
+    'lang',
+    lang === 'en' ? 'en' : 'zh-CN',
+  );
+}
+
+/**
+ * 收集某个容器里的界面文案，跳过日语内容（`[lang="ja"]`）和语言开关本身。
+ *
+ * 词头、读音、例句都是日语原文，不属于界面文案；语言开关里的「中文」是语言名，
+ * 在英文模式下也应保留。
+ */
+export async function uiStrings(page: Page, selector = '#app'): Promise<string[]> {
+  return page.evaluate((sel) => {
+    const root = document.querySelector(sel);
+    if (!root) return [];
+    const out: string[] = [];
+    const walk = (node: Node): void => {
+      for (const child of Array.from(node.childNodes)) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          const text = (child.textContent ?? '').replace(/\s+/g, ' ').trim();
+          if (text) out.push(text);
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          const el = child as HTMLElement;
+          if (el.matches('[lang="ja"], [data-lang], script, style, kbd')) continue;
+          walk(el);
+        }
+      }
+    };
+    walk(root);
+    return out;
+  }, selector);
+}
+
+/** 找出文案里的中日文字符（含全角标点）；应该为空。 */
+export function cjkStrings(texts: string[]): string[] {
+  return texts.filter((text) => /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff]/.test(text));
+}
 
 export type Settings = {
   kanji: boolean;

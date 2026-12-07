@@ -8,7 +8,14 @@ export type Progress = { done: number; total: number; remaining: number };
 export type VerdictKind = 'ok' | 'bad' | 'skip';
 export type Verdict = { kind: VerdictKind; title: string; typed: string | null; readings: string[] };
 
-const VERDICT_TITLES: Record<string, VerdictKind> = { 答对了: 'ok', 不对: 'bad', 已跳过: 'skip' };
+const VERDICT_TITLES: Record<string, VerdictKind> = {
+  答对了: 'ok',
+  不对: 'bad',
+  已跳过: 'skip',
+  Correct: 'ok',
+  'Not quite': 'bad',
+  Skipped: 'skip',
+};
 
 // ---- 页面状态
 
@@ -18,16 +25,20 @@ export async function expectQuiz(page: Page): Promise<void> {
   await expect(page.locator('#in')).toBeVisible();
 }
 
-/** 结算页可见。 */
+/** 结算页可见（中英文界面通用）。 */
 export async function expectDone(page: Page): Promise<void> {
-  await expect(page.locator('#app h2.head'), '进入结算页时应显示「本轮结束」').toHaveText('本轮结束');
-  await expect(page.locator('#app .lede').first()).toContainText(/共\s*\d+\s*题/);
+  await expect(page.locator('#app h2.head'), '进入结算页时应显示「本轮结束 / Round complete」').toHaveText(
+    /本轮结束|Round complete/,
+  );
+  await expect(page.locator('#app .lede').first()).toContainText(/共\s*\d+\s*题|\d+\s+questions/);
 }
 
-/** 答题进度（仅答题状态可用）。 */
+/** 答题进度（仅答题状态可用）；中英文界面都支持。 */
 export async function progress(page: Page): Promise<Progress> {
   const meta = await page.locator('#app .meta').first().innerText();
-  const match = meta.match(/已完成\s*(\d+)\s*\/\s*(\d+)，剩余\s*(\d+)/);
+  const match =
+    meta.match(/已完成\s*(\d+)\s*\/\s*(\d+)，剩余\s*(\d+)/) ??
+    meta.match(/(\d+)\s+of\s+(\d+)\s+done,\s*(\d+)\s+left/);
   expect(match, `进度文案不符合预期：${meta}`).not.toBeNull();
   return { done: Number(match![1]), total: Number(match![2]), remaining: Number(match![3]) };
 }
@@ -109,15 +120,17 @@ export async function verdict(page: Page): Promise<Verdict> {
   const kind = VERDICT_TITLES[title];
   expect(kind, `未知的判定文案：${title}`).toBeDefined();
 
-  const typedLine = page.locator('#app .readline').filter({ hasText: '你的答案' });
-  const typed = (await typedLine.count()) ? (await typedLine.innerText()).replace(/^你的答案：/, '').trim() : null;
+  const typedLine = page.locator('#app .readline').filter({ hasText: /你的答案|Your answer/ });
+  const typed = (await typedLine.count())
+    ? (await typedLine.innerText()).replace(/^(你的答案：|Your answer:)\s*/, '').trim()
+    : null;
   const readings = await page.locator('#app .kana').allInnerTexts();
   return { kind, title, typed, readings: readings.map((r) => r.trim()) };
 }
 
-/** 答案视图里「正确读音」那一行的全文。 */
+/** 答案视图里「正确读音」那一行的全文（中英文界面通用）。 */
 export async function correctReadingsLine(page: Page): Promise<string> {
-  return page.locator('#app .readline').filter({ hasText: '正确读音' }).innerText();
+  return page.locator('#app .readline').filter({ hasText: /正确读音|Readings/ }).innerText();
 }
 
 /** 结算页「需要再看的词」里的词头，按显示顺序。 */
@@ -132,7 +145,22 @@ export async function missedWords(page: Page): Promise<string[]> {
 
 // ---- 数据夹具
 
-type DeckEntry = { w: string; a: string[] };
+/** 构建管线附加在词条上的英文义项。 */
+export type DeckEnglishSense = {
+  reading: string;
+  meaning: string;
+  notes: string;
+  sentence: string;
+  sentenceMeaning: string;
+};
+
+export type DeckEntryFull = {
+  w: string;
+  a: string[];
+  r: [string, string, string, string, string, string, number | null, number][];
+  ew?: string;
+  e?: DeckEnglishSense[];
+};
 
 /**
  * 读取页面内嵌的牌组数据（DECK）。
@@ -140,10 +168,17 @@ type DeckEntry = { w: string; a: string[] };
  * 这是页面的数据夹具，不是被测行为：要做「答对」的用例必须知道正确答案。
  * DECK 在页面脚本里是全局词法绑定，用 eval 可以取到。
  */
-async function readDeck(page: Page): Promise<DeckEntry[]> {
-  const deck = await page.evaluate(() => eval('DECK') as DeckEntry[]);
+async function readDeck(page: Page): Promise<DeckEntryFull[]> {
+  const deck = await page.evaluate(() => eval('DECK') as DeckEntryFull[]);
   expect(deck.length, '页面应内嵌词表数据').toBeGreaterThan(0);
   return deck;
+}
+
+/** 某个词条的完整数据（含英文义项），用来断言英文内容确实来自牌组。 */
+export async function deckEntry(page: Page, word: string): Promise<DeckEntryFull> {
+  const entry = (await readDeck(page)).find((d) => d.w === word);
+  expect(entry, `牌组数据里应能找到词条「${word}」`).toBeDefined();
+  return entry!;
 }
 
 /** 该词条的全部可用读音。 */
