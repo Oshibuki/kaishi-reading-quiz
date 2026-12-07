@@ -414,8 +414,8 @@ function chStart(){
   stop();
   const now = Date.now();
   chal = {cq: [], total: 0, ok: 0, bad: 0, skip: 0, missed: [], startedAt: now,
-          deadline: CH.timeOn ? now + Math.max(1, CH.timeSec) * 1000 : 0, elapsed: 0, reason: null};
-  lastCard = null; lastResult = null;
+          deadline: CH.timeOn ? now + Math.max(1, CH.timeSec) * 1000 : 0, elapsed: 0, reason: null,
+          card: null, res: null};
   chFill(); chPhase = 'quiz'; draw();
   chClearTimer();
   if (chal.deadline) chTimer = setInterval(chTick, 500);
@@ -451,7 +451,7 @@ function chEnd(reason){
 }
 function chJudge(ok, typed){
   const d = cur.d;
-  lastCard = d; lastResult = {kind:'ans', ok, typed};
+  chal.card = d; chal.res = {kind:'ans', ok, typed};
   chal.total++;
   if (ok) chal.ok++;
   else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); }
@@ -463,7 +463,7 @@ function chJudge(ok, typed){
 function chResolve(){
   stop();
   const d = cur.d;
-  lastCard = d; lastResult = {kind:'skip'};
+  chal.card = d; chal.res = {kind:'skip'};
   chal.total++; chal.skip++;
   if (!chal.missed.includes(d)) chal.missed.push(d);
   const due = chDue();
@@ -473,7 +473,7 @@ function chResolve(){
 function chNext(){
   stop();
   chal.cq.shift(); chFill();
-  lastCard = null; lastResult = null;
+  chal.card = null; chal.res = null;
   chPhase = 'quiz'; draw();
 }
 function chReasonText(){
@@ -603,7 +603,7 @@ const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
 const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
 
 function answerHTML(){
-  const d = lastCard, L = lastResult, en = LANG === 'en';
+  const d = cardShown(), L = resultShown(), en = LANG === 'en';
   const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
   const seal = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
   const title = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
@@ -792,6 +792,9 @@ function gotoView(target){
     phase = practiceSubView();
     if (phase === 'quiz') cur = Q[0];
   }
+  // 当前题是练习与挑战共用的指针：切回自由挑战时换回挑战自己的那一题，
+  // 否则会拿着练习的当前题去显示与判题
+  if (target === 'challenge' && chal && chal.cq.length) cur = chal.cq[0];
   window.scrollTo(0, 0);
   draw();
 }
@@ -818,6 +821,10 @@ function pageHTML(){
 const atAnswer = () => (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
 const atQuiz = () => (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
 
+// 判定页要显示的那张卡与那次结果：练习与自由挑战各留一份，切视图互不覆盖
+const cardShown = () => (view === 'challenge' && chal ? chal.card : lastCard);
+const resultShown = () => (view === 'challenge' && chal ? chal.res : lastResult);
+
 function draw(play){
   $('#app').innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
@@ -825,7 +832,7 @@ function draw(play){
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
   if (!chal) saveSession();
-  if (S.auto && play && atAnswer() && lastCard) playSeq(lastCard);
+  if (S.auto && play && atAnswer() && cardShown()) playSeq(cardShown());
 }
 
 // ---- events
@@ -862,8 +869,8 @@ document.addEventListener('click', e => {
   else if (a === 'skip') resolve('skip');
   else if (a === 'drop') resolve('drop');
   else if (a === 'next') next();
-  else if (a === 'play') { stop(); const r = lastCard.r[k]; playWord(r).then(ok => { if (!ok) say(plain(r[0])); }); }
-  else if (a === 'say') { stop(); say(plain(senseSentence(lastCard, k))); }
+  else if (a === 'play') { stop(); const r = cardShown().r[k]; playWord(r).then(ok => { if (!ok) say(plain(r[0])); }); }
+  else if (a === 'say') { stop(); say(plain(senseSentence(cardShown(), k))); }
 });
 document.addEventListener('submit', e => {
   if (e.target.id === 'qf') {
