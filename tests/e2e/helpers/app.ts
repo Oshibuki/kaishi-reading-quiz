@@ -6,6 +6,7 @@ export const STORAGE = {
   stats: 'kaishi-stats',
   session: 'kaishi-session',
   language: 'kaishi-lang',
+  challenge: 'kaishi-challenge',
 } as const;
 
 /** 界面语言：中文或英文。 */
@@ -111,16 +112,25 @@ export type StoredStats = {
   w: Record<string, number | WordStats>;
 };
 
+/**
+ * 会话可能经历的页面。挑战的页面（`chquiz`/`chanswer`/`chdone`）不会跨刷新保留：
+ * 页面不会在挑战期间写会话，恢复时遇到它们一律回首页。
+ */
+export type SessionPhase = 'home' | 'quiz' | 'answer' | 'done' | 'stats' | 'chquiz' | 'chanswer' | 'chdone';
+
 export type StoredSession = {
-  phase: 'home' | 'quiz' | 'answer' | 'done' | 'stats';
+  phase: SessionPhase;
   total: number;
   firstOk: number;
   /** 本轮跳过次数（v2 起记录，旧会话没有这两个字段）。 */
   skip?: number;
   /** 本轮因答错被重排回队列的次数。 */
   redo?: number;
-  /** 统计页是从哪个页面进来的，用于返回。 */
-  from?: 'home' | 'done';
+  /**
+   * 统计页是从哪个页面进来的，用于「返回」。可以是任意页面，但刷新后只有
+   * `done` 还有意义：`chdone` 等挑战目的地随挑战一起丢弃，恢复时回首页。
+   */
+  from?: SessionPhase;
   Q: [string, number][];
   missed: string[];
   last: string | null;

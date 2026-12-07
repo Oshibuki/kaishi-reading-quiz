@@ -17,7 +17,6 @@ import collections
 import json
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -26,28 +25,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import apkg
-from merge import attach_english, group_english
+from apkg import find_collection, read_notes_from_db
+from merge import ALIASES, attach_english, group_english
 from text import clean, js_json, read_page_data
 
-FIELDS = ['Word', 'Word Reading', 'Word Meaning', 'Word Audio', 'Notes',
-          'Frequency', 'Pos', 'Sentence', 'Sentence Meaning']
 HERE = Path(__file__).resolve().parent
-
-
-def find_collection(root):
-    for name in ('collection.anki2', 'collection.anki21'):
-        if (root / name).exists():
-            return root / name
-    raise apkg.ApkgError('未找到 collection.anki2：目前只支持 Anki 2.1 旧格式的 .apkg')
-
-
-def read_zh_apkg_notes(db_path):
-    con = sqlite3.connect(db_path)
-    try:
-        return [dict(zip(FIELDS, flds.split('\x1f')))
-                for (flds,) in con.execute('select flds from notes')]
-    finally:
-        con.close()
 
 
 def encode_audio(src, dst, bitrate):
@@ -66,11 +48,11 @@ def load_zh_apkg(apkg_path, bitrate):
         with zipfile.ZipFile(apkg_path) as z:
             z.extractall(tmp)
 
-        notes = read_zh_apkg_notes(find_collection(tmp))
+        notes = read_notes_from_db(find_collection(tmp))
         media = json.loads((tmp / 'media').read_text(encoding='utf-8'))
         name_to_idx = {name: int(idx) for idx, name in media.items()}
         for n in notes:
-            m = re.match(r'\[sound:(.+?)\]', n['Word Audio'])
+            m = re.match(r'\[sound:(.+?)\]', n.get('Word Audio', ''))
             n['aud'] = name_to_idx.get(m.group(1)) if m else None
 
         used = sorted({n['aud'] for n in notes
@@ -103,9 +85,10 @@ def load_zh_apkg(apkg_path, bitrate):
         senses = []
         for n in ns:
             key = n['aud'] if n['aud'] is not None and str(n['aud']) in audio else None
-            senses.append([clean(n['Word Reading']), clean(n['Word Meaning']), clean(n['Pos']),
-                           clean(n['Notes']), clean(n['Sentence']), clean(n['Sentence Meaning']),
-                           key, int(n['Frequency'] or 99999)])
+            senses.append([clean(n.get('Word Reading', '')), clean(n.get('Word Meaning', '')),
+                           clean(n.get('Pos', '')), clean(n.get('Notes', '')),
+                           clean(n.get('Sentence', '')), clean(n.get('Sentence Meaning', '')),
+                           key, int(n.get('Frequency') or 99999)])
         readings = []
         for s in senses:
             # 「なに・なん」这类用分隔符写出的多个读音，分别都算正确
@@ -119,9 +102,12 @@ def load_zh_apkg(apkg_path, bitrate):
 
 
 def write_page(deck, audio, output):
+    """把数据注入模板：DECK/AUDIO 是牌组数据，ALIASES 是唯一的别名表来源。"""
     template = (HERE / 'template.html').read_text(encoding='utf-8')
     assert template.count('/*__DATA__*/') == 1, '模板中缺少 /*__DATA__*/ 占位符'
-    data_js = f"const DECK={js_json(deck)};\nconst AUDIO={js_json(audio)};"
+    data_js = (f'const DECK={js_json(deck)};\n'
+               f'const AUDIO={js_json(audio)};\n'
+               f'const ALIASES={js_json(ALIASES)};')
     Path(output).write_text(template.replace('/*__DATA__*/', data_js), encoding='utf-8')
 
 

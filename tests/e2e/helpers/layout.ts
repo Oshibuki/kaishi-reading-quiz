@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test';
 
+/** 布局用例统一覆盖的视口宽度：手机、平板、桌面。 */
+export const WIDTHS = [320, 768, 1440] as const;
+
 /**
  * 页面上任何超出视口右边界的元素。
  *

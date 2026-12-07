@@ -23,9 +23,8 @@ import {
   startRound,
   submitAnswer,
   verdict,
+  WRONG_READING,
 } from './helpers/quiz';
-
-const WRONG = 'ちがうよみ';
 
 test.describe('语言开关', () => {
   test('顶部有「中文 / EN」开关，点 EN 后标题与 html lang 变为英文', async ({ page }) => {
@@ -131,10 +130,60 @@ test.describe('语言开关', () => {
     await submitAnswer(page, entry.a[0]);
 
     await expect(page.locator('#app .mean').first(), '缺少英文释义时应显示占位符').toHaveText('—');
+    await expect(page.locator('#app .note').first(), '缺少英文备注时应显示占位符').toHaveText('—');
     await expect(page.locator('#app .sent-zh').first(), '缺少例句译文时应显示占位符').toHaveText('—');
 
     const texts = await uiStrings(page, '#app');
     expect(cjkStrings(texts), `缺少英文时不应回退中文：${JSON.stringify(texts)}`).toEqual([]);
+  });
+
+  test('英文模式词头优先用英文牌组的词形，中文模式用中文词形', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+    const word = await currentHeadword(page);
+    // 用一个既不等于中文词形、也不像日语的标记，区分「读了 ew」与「读了 w」
+    await page.evaluate((w) => {
+      const deck = eval('DECK') as { w: string; ew?: string }[];
+      deck.find((d) => d.w === w)!.ew = 'EW-MARKER';
+    }, word);
+
+    await setLanguage(page, 'en');
+    await expectQuiz(page);
+    await expect(page.locator('#app h2.head').first(), '英文模式应显示英文牌组的词形').toHaveText(
+      'EW-MARKER',
+    );
+
+    await setLanguage(page, 'zh');
+    await expect(page.locator('#app h2.head').first(), '中文模式应显示中文词形').toHaveText(word);
+  });
+
+  test('英文模式例句用英文牌组的例句，中文模式用中文原句', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+    const word = await currentHeadword(page);
+    const entry = await deckEntry(page, word);
+    expect(entry.e?.length, '真实牌组应带有英文义项').toBeTruthy();
+
+    await page.evaluate((w) => {
+      const deck = eval('DECK') as {
+        w: string;
+        r: unknown[][];
+        e?: { sentence: string }[];
+      }[];
+      const found = deck.find((d) => d.w === w)!;
+      found.r[0][4] = '中文原句マーカー';
+      found.e![0].sentence = '英文例句マーカー';
+    }, word);
+
+    await submitAnswer(page, entry.a[0]);
+    await expect(page.locator('#app .sent').first(), '中文模式应显示中文原句').toHaveText(
+      '中文原句マーカー',
+    );
+
+    await setLanguage(page, 'en');
+    await expect(page.locator('#app .sent').first(), '英文模式应显示英文牌组的例句').toHaveText(
+      '英文例句マーカー',
+    );
   });
 
   test('英文模式结算页全部英文，错词释义用英文', async ({ page }) => {
@@ -144,7 +193,7 @@ test.describe('语言开关', () => {
 
     const wrongWord = await currentHeadword(page);
     const english = (await deckEntry(page, wrongWord)).e![0];
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
     await nextCard(page);
     for (let guard = 0; guard < 3 && (await page.locator('#qf').count()) > 0; guard += 1) {
       await dropCurrent(page);
@@ -167,11 +216,11 @@ test.describe('语言开关', () => {
 });
 
 const stored = (page: Page) =>
-  page.evaluate(() => ({
-    settings: localStorage.getItem('kaishi-set'),
-    stats: localStorage.getItem('kaishi-stats'),
-    session: localStorage.getItem('kaishi-session'),
-  }));
+  page.evaluate((keys) => ({
+    settings: localStorage.getItem(keys.settings),
+    stats: localStorage.getItem(keys.stats),
+    session: localStorage.getItem(keys.session),
+  }), STORAGE);
 
 test.describe('切换语言不影响正在进行的状态', () => {
   test('切换语言保留当前题目、已输入内容、进度、会话与统计', async ({ page }) => {
@@ -221,7 +270,7 @@ test.describe('切换语言不影响正在进行的状态', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
     await startRound(page);
     const word = await currentHeadword(page);
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
     expect((await verdict(page)).kind).toBe('bad');
 
     const before = await page.evaluate(() => {

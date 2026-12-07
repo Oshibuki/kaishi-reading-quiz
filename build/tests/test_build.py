@@ -4,6 +4,7 @@
 不直接导入构建模块，也不断言内部实现细节。
 """
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -18,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'build.py'
 TEMPLATE = ROOT / 'build' / 'template.html'
 INDEX = ROOT / 'index.html'
-REAL_EN_APKG = Path('/home/chjlxxc/Downloads/Kaishi.1.5k.v2.4.3.apkg')
+# 真实英文卡包不入库：默认取开发者本机路径，可用环境变量覆盖；缺失时跳过真实数据用例
+REAL_EN_APKG = Path(os.environ.get(
+    'KAISHI_EN_APKG', '/home/chjlxxc/Downloads/Kaishi.1.5k.v2.4.3.apkg'))
 
 # Kaishi 英文牌的 14 个字段，顺序与牌组定义一致（测试里会打乱写入顺序）
 EN_FIELDS = ['Word', 'Word Reading', 'Word Meaning', 'Word Furigana',
@@ -245,8 +248,63 @@ class ChineseNoRegressionTest(unittest.TestCase):
                              '只带中文输入时生成的页面应与现有页面一致')
 
 
+class PageContractTest(unittest.TestCase):
+    def test_page_uses_i18n_table_and_single_injected_alias_table(self):
+        """文案表按 ADR-0001 叫 I18N；别名表由构建注入，模板里不再有第二份。"""
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / 'out.html'
+            r = run_build('--zh-html', INDEX, '-o', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            page = out.read_text(encoding='utf-8')
+
+            self.assertIn('const I18N', page, '页面文案表应按 ADR-0001 命名为 I18N')
+            self.assertNotIn('STRINGS', page, '不应再有 STRINGS 这份文案表')
+            self.assertIn('const ALIASES={"連れて来る":"連れてくる"}', page,
+                          '别名表应由构建注入到页面数据里')
+
+        template = TEMPLATE.read_text(encoding='utf-8')
+        self.assertNotIn('連れて来る', template,
+                         '模板里不应再硬编码别名表，别名只在构建里存一份')
+
+
+class ChineseApkgFieldNameTest(unittest.TestCase):
+    def test_chinese_apkg_reads_fields_by_name_not_by_index(self):
+        """中文卡包路径也按字段名读取：字段顺序被打乱时数据仍正确。"""
+        order = ['Sentence Meaning', 'Word', 'Pos', 'Word Reading', 'Notes',
+                 'Word Meaning', 'Frequency', 'Sentence', 'Word Audio']
+        zh_notes = [
+            note(**{'Word': '下', 'Word Reading': 'した', 'Word Meaning': '下面',
+                    'Pos': '名词', 'Sentence': '<b>下</b>を見る。',
+                    'Sentence Meaning': '看下面。', 'Frequency': '10'}),
+            note(**{'Word': '下', 'Word Reading': 'もと', 'Word Meaning': '根本',
+                    'Pos': '名词', 'Sentence': '<b>下</b>で待つ。',
+                    'Sentence Meaning': '在下面等。', 'Frequency': '12'}),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            zh = td / 'zh.apkg'
+            make_old_apkg(zh, zh_notes, order)
+            out = td / 'out.html'
+            r = run_build(zh, '-o', out)
+
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck, audio = read_data(out.read_text(encoding='utf-8'))
+            self.assertEqual(len(deck), 1)
+            entry = deck[0]
+            self.assertEqual(entry['w'], '下')
+            self.assertEqual(entry['a'], ['した', 'もと'])
+            self.assertEqual(entry['f'], 10)
+            self.assertEqual([s[0] for s in entry['r']], ['した', 'もと'])
+            self.assertEqual([s[1] for s in entry['r']], ['下面', '根本'])
+            self.assertEqual([s[2] for s in entry['r']], ['名词', '名词'])
+            self.assertEqual(entry['r'][0][4], '<b>下</b>を見る。')
+            self.assertEqual(entry['r'][0][5], '看下面。')
+            self.assertEqual([s[6] for s in entry['r']], [None, None])
+            self.assertEqual(audio, {})
+
+
 @unittest.skipUnless(REAL_EN_APKG.exists() and shutil.which('zstd'),
-                     '缺少真实英文卡包或 zstd，跳过真实数据验收')
+                     f'缺少真实英文卡包或 zstd，跳过真实数据验收（可用 KAISHI_EN_APKG 指定：{REAL_EN_APKG}）')
 class RealDataTest(unittest.TestCase):
     def test_real_decks_produce_1476_bilingual_entries(self):
         with tempfile.TemporaryDirectory() as td:

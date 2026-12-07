@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { acceptedReadings, currentHeadword } from './quiz';
+import { acceptedReadings, currentHeadword, WRONG_READING } from './quiz';
 
 /**
  * 自由挑战的对外契约：
@@ -7,9 +7,8 @@ import { acceptedReadings, currentHeadword } from './quiz';
  * - 答题中 `[data-chal="progress"]` 给出本次已答题数与答对数，
  *   设了时间条件时 `[data-chal="remaining"]` 给出剩余时间（mm:ss）
  * - 结算页是 `#ch-done`，数字用 `[data-chal="名字"]` 标出，测试只按名字读数
- * - 结束条件设置存在 `kaishi-challenge`
+ * - 结束条件设置存在 `STORAGE.challenge`（见 helpers/app）
  */
-export const CHALLENGE_KEY = 'kaishi-challenge';
 
 export type ChallengeSettings = {
   /** 题数条件：答满 countN 题结束。 */
@@ -37,9 +36,6 @@ export const BASE_CHALLENGE: ChallengeSettings = {
 export function challenge(overrides: Partial<ChallengeSettings> = {}): ChallengeSettings {
   return { ...BASE_CHALLENGE, ...overrides };
 }
-
-/** 一定不会与任何读音相同的错误输入。 */
-export const WRONG_READING = 'ちがうよみ';
 
 /** 首页的自由挑战入口（开始按钮）。 */
 export function challengeEntry(page: Page): Locator {

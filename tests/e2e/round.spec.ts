@@ -18,9 +18,8 @@ import {
   submitAnswer,
   toKatakana,
   verdict,
+  WRONG_READING,
 } from './helpers/quiz';
-
-const WRONG = 'ちがうよみ';
 
 test.describe('结算与继续上一轮', () => {
   test('完成一轮后结算：题数、首次答对、错词列表与下一步入口', async ({ page }) => {
@@ -31,7 +30,7 @@ test.describe('结算与继续上一轮', () => {
     await nextCard(page);
 
     const wrongWord = await currentHeadword(page);
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
     await nextCard(page);
 
     // 错词会被插回队列；把剩下的题做完（有上限，避免死循环）
@@ -101,7 +100,10 @@ test.describe('结算与继续上一轮', () => {
       last: null,
       lr: null,
     };
-    await page.evaluate((s) => localStorage.setItem('kaishi-session', JSON.stringify(s)), session);
+    await page.evaluate(
+      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
+      [STORAGE.session, session] as const,
+    );
     await reloadApp(page);
 
     await expectHome(page);

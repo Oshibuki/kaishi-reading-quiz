@@ -72,8 +72,17 @@ kbd{font:12px/1 system-ui,sans-serif;border:1px solid var(--rule);border-radius:
 .missed{padding-left:22px}
 .missed li{margin:8px 0}
 .sum-h{font-size:17px;line-height:1.4;font-weight:700;color:var(--ai);margin:26px 0 0}
-/* 统计页：纯 HTML/CSS 卡片与表格，不引图表库 */
+/* 统计页：纯 HTML/CSS 卡片、条形图与表格，不引图表库 */
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0 0;padding:0;list-style:none}
+/* 条形图：条宽按百分比随容器自适应，窄屏也不溢出 */
+.chart{display:grid;gap:6px;margin:12px 0 0}
+.chart-row{display:flex;align-items:center;gap:10px;min-width:0}
+.chart-key{flex:none;width:4.5em;font-size:14px;color:var(--mute)}
+.chart-track{flex:1 1 auto;min-width:0;height:10px;border-radius:2px;background:var(--rule);overflow:hidden}
+.chart-track i{display:block;width:0;height:100%;background:var(--ai)}
+.chart-row.bad .chart-track i{background:var(--shu)}
+.chart-val{flex:none;width:3.5em;text-align:right;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){.chart-track i{transition:width .3s}}
 .card{border:1px solid var(--rule);border-radius:2px;background:var(--card);padding:10px 12px}
 .card b{display:block;font-size:26px;line-height:1.25;font-weight:700;font-variant-numeric:tabular-nums}
 .card span{display:block;margin-top:2px;color:var(--mute);font-size:13px;line-height:1.5}
@@ -127,8 +136,8 @@ const LS = {
   s(k, v){ try { localStorage.setItem(k, JSON.stringify(v)) } catch(e){} }
 };
 
-// ---- 界面文案：中文与英文两套，键名与语言无关
-const STRINGS = {
+// ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
+const I18N = {
   zh: {
     title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
@@ -155,7 +164,8 @@ const STRINGS = {
     verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
     sealOk:'正', sealBad:'误', sealSkip:'跳',
     yourAnswer:'你的答案：{typed}',
-    readingsLabel:'正确读音：', senseCount:'共 {n} 条释义', senseOne:'共 {n} 条释义',
+    // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
+    readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
     playReading:'播放读音', readSentence:'朗读例句',
     next:'下一题', seeResults:'查看结果',
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
@@ -174,7 +184,7 @@ const STRINGS = {
     statsClearConfirm:'确认清空', statsClearCancel:'取消',
     chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
     chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'结束',
-    chAccOn:'正确率达到', chAccEnd:'结束', chMinuteOne:'{n} 分钟', chMinutes:'{n} 分钟',
+    chAccOn:'正确率达到', chAccEnd:'结束', chMinutes:'{n} 分钟',
     chNeed:'至少设置一项结束条件。', chStart:'开始自由挑战', chEnd:'结束挑战',
     chProgress:'已答 {n} 题 · 答对 {k} 题', chRemaining:'剩余',
     chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{t}', chCondAcc:'正确率 {p}%',
@@ -246,19 +256,23 @@ let LANG = (() => {
   if (saved === 'zh' || saved === 'en') return saved;
   return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
 })();
-const t = k => (STRINGS[LANG] && STRINGS[LANG][k] !== undefined) ? STRINGS[LANG][k] : k;
-const T = (k, vars) => {
-  let s = t(k);
+// 文案查表：msg 取一条，fmt 再替换 {name} 占位符
+const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
+const fmt = (k, vars) => {
+  let s = msg(k);
   for (const name in (vars || {})) s = s.split('{' + name + '}').join(String(vars[name]));
   return s;
 };
+// 单复数文案：中文没有单复数，表里只留复数键；有单数键的语言（英文）按 n 选择
+const countText = (oneKey, manyKey, n) =>
+  fmt(n === 1 && I18N[LANG][oneKey] !== undefined ? oneKey : manyKey, {n});
 
 function applyLang(){
   document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
-  document.title = t('title');
-  $('#title').textContent = t('h1');
-  $('#sub').textContent = t('sub');
-  $('.lang').setAttribute('aria-label', t('langGroup'));
+  document.title = msg('title');
+  $('#title').textContent = msg('h1');
+  $('#sub').textContent = msg('sub');
+  $('.lang').setAttribute('aria-label', msg('langGroup'));
   for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
 }
 
@@ -275,10 +289,9 @@ function setLang(lang){
 let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
 
 // ---- 统计与语言的解耦：键用规范词头，别名把已知异形词归并到同一词头
-// DECK 的 w 已是规范词头，英文卡包原文放在 ew；这里从数据里补别名，再留一张兜底表
-const ALIAS = {'連れて来る': '連れてくる'};
-const canon = w => ALIAS[w] || w;
-for (const d of DECK) if (d.ew && d.ew !== d.w) ALIAS[d.ew] = d.w;
+// ALIASES 由构建从 build/merge.py 注入（唯一来源）；英文卡包原文放在 ew，这里再补一层数据驱动的别名
+const canon = w => ALIASES[w] || w;
+for (const d of DECK) if (d.ew && d.ew !== d.w) ALIASES[d.ew] = d.w;
 const BY_WORD = new Map(DECK.map(d => [d.w, d]));
 
 // 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:掌握度}}
@@ -330,7 +343,7 @@ if (loadedStats.changed) LS.s('kaishi-stats', ST);
 const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
 // katakana -> hiragana, full-width normalisation, drop spaces: makes "シタ", "した" and "ｼﾀ" equivalent
 const hira = s => s.normalize('NFKC').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, '');
-const plain = s => { const t = document.createElement('template'); t.innerHTML = s.replace(/<br>/g, ' '); return t.content.textContent.trim(); };
+const plain = s => { const tpl = document.createElement('template'); tpl.innerHTML = s.replace(/<br>/g, ' '); return tpl.content.textContent.trim(); };
 
 // Entry layout: DECK[i] = {w: headword, a: accepted readings, f: frequency, r: senses}
 // sense r = [reading, meaning, pos, notes, sentence, sentenceMeaning, audioKey|null, freq]
@@ -448,8 +461,8 @@ async function playSeq(card){
     await wait(350);
   }
   for (let k = 0; k < card.r.length && alive(); k++) {
-    const r = card.r[k];
-    if (r[4]) { await say(plain(r[4])); await wait(300); }
+    const sentence = senseSentence(card, k);
+    if (sentence) { await say(plain(sentence)); await wait(300); }
   }
 }
 
@@ -457,6 +470,7 @@ async function playSeq(card){
 const CH_KEY = 'kaishi-challenge';
 const CH_TIMES = [60, 180, 300, 600, 900];   // 时长条件可选项（秒）
 const CH_ACCS = [70, 80, 90, 100];           // 正确率条件可选项（百分比）
+const CH_ACC_MIN = 5;                        // 正确率条件的样本下限：少于这么多题不按正确率结束
 const CH_DEF = {countOn:true, countN:20, timeOn:false, timeSec:300, accOn:false, accPct:90};
 let CH = Object.assign({}, CH_DEF, LS.g(CH_KEY, {}));
 let chal = null, chTimer = 0;
@@ -470,17 +484,16 @@ function mmss(ms){
 }
 function chConditionsText(){
   const parts = [];
-  if (CH.countOn) parts.push(T('chCondCount', {n: Math.max(1, CH.countN)}));
-  if (CH.timeOn) parts.push(T('chCondTime', {t: mmss(Math.max(1, CH.timeSec) * 1000)}));
-  if (CH.accOn) parts.push(T('chCondAcc', {p: CH.accPct}));
+  if (CH.countOn) parts.push(fmt('chCondCount', {n: Math.max(1, CH.countN)}));
+  if (CH.timeOn) parts.push(fmt('chCondTime', {t: mmss(Math.max(1, CH.timeSec) * 1000)}));
+  if (CH.accOn) parts.push(fmt('chCondAcc', {p: CH.accPct}));
   return parts.join(' / ');
 }
 
 // 复用首页的词条筛选与出题顺序：筛完的池子空了就按当前掌握度重新排一轮
-function chOrder(){ return ordered(pool()); }
 function chFill(){
   if (!chal) return;
-  if (!chal.cq.length) chal.cq = chOrder().map(d => ({d, miss:0}));
+  if (!chal.cq.length) chal.cq = ordered(pool()).map(d => ({d, miss:0}));
   cur = chal.cq[0];
 }
 function chStart(){
@@ -495,19 +508,22 @@ function chStart(){
   if (chal.deadline) chTimer = setInterval(chTick, 500);
 }
 function chClearTimer(){ if (chTimer) { clearInterval(chTimer); chTimer = 0; } }
-function chHome(){ chal = null; chClearTimer(); stop(); phase = 'home'; draw(); }
-// 达到任一结束条件即自动结算
+// 离开挑战：清掉挑战状态与「返回结算」这个目的地，避免把 chdone 带进普通会话
+function chHome(){ chal = null; chClearTimer(); stop(); statsFrom = 'home'; phase = 'home'; draw(); }
+// 达到任一结束条件即自动结算；正确率条件要等样本够 CH_ACC_MIN 题再判断
 function chDue(){
   if (CH.countOn && chal.total >= Math.max(1, CH.countN)) return 'count';
   if (chal.deadline && Date.now() >= chal.deadline) return 'time';
-  if (CH.accOn && chal.total && chAccuracy() >= CH.accPct) return 'acc';
+  if (CH.accOn && chal.total >= CH_ACC_MIN && chAccuracy() >= CH.accPct) return 'acc';
   return null;
 }
 const chExpired = () => !!(chal && !chal.reason && chal.deadline && Date.now() >= chal.deadline);
+// 时间已到：先结算挑战，返回 true 表示这次页面事件不必再往下处理
+function chEndIfExpired(){ if (!chExpired()) return false; chEnd('time'); return true; }
 // 时间到：即使没有任何交互，计时刷新或下一次页面事件也会结束挑战并显示结算
 function chTick(){
   if (!chal) return chClearTimer();
-  if (chExpired()) return chEnd('time');
+  if (chEndIfExpired()) return;
   const el = document.getElementById('ch-time');
   if (el) el.textContent = mmss(chal.deadline - Date.now());
 }
@@ -550,10 +566,10 @@ function chNext(){
 }
 function chReasonText(){
   const r = chal.reason;
-  if (r === 'count') return T('chReasonCount', {n: Math.max(1, CH.countN)});
-  if (r === 'time') return t('chReasonTime');
-  if (r === 'acc') return T('chReasonAcc', {p: CH.accPct});
-  return t('chReasonManual');
+  if (r === 'count') return fmt('chReasonCount', {n: Math.max(1, CH.countN)});
+  if (r === 'time') return msg('chReasonTime');
+  if (r === 'acc') return fmt('chReasonAcc', {p: CH.accPct});
+  return msg('chReasonManual');
 }
 // 首页的自由挑战设置：读表单 → 存 localStorage → 重绘（开始按钮的可用状态随之变化）
 function chReadForm(f){
@@ -567,32 +583,29 @@ function chReadForm(f){
 function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
-  return `<p class="lede">${t('homeLede')}</p>
+  return `<p class="lede">${msg('homeLede')}</p>
 <form id="opts">
   <fieldset>
-    <legend>${t('scopeLegend')}</legend>
-    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${t('scopeKanji')}</label>
-    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${t('scopeRead')}</label>
-    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${t('scopeLen')}</label>
-    <p class="hint">${T('scopeHint', {n})}</p>
+    <legend>${msg('scopeLegend')}</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
+    <p class="hint">${fmt('scopeHint', {n})}</p>
   </fieldset>
   <fieldset>
-    <legend>${t('setupLegend')}</legend>
-    <div class="seg">${radio('order','freq',t('orderFreq'))}${radio('order','rand',t('orderRand'))}</div>
-    <div class="seg">${radio('count','10',T('countUnit',{n:10}))}${radio('count','20',T('countUnit',{n:20}))}${radio('count','50',T('countUnit',{n:50}))}${radio('count','0',t('countAll'))}</div>
-    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${t('autoLabel')}</label>
+    <legend>${msg('setupLegend')}</legend>
+    <div class="seg">${radio('order','freq',msg('orderFreq'))}${radio('order','rand',msg('orderRand'))}</div>
+    <div class="seg">${radio('count','10',fmt('countUnit',{n:10}))}${radio('count','20',fmt('countUnit',{n:20}))}${radio('count','50',fmt('countUnit',{n:50}))}${radio('count','0',msg('countAll'))}</div>
+    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
   </fieldset>
-  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${T('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${T('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${T('start', {n: n2})}</button>`}
+  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
 </form>
 ${chFormHTML(n)}
-<p class="stats-entry"><button class="link" type="button" data-act="stats">${t('statsOpen')}</button></p>`;
+<p class="stats-entry"><button class="link" type="button" data-act="stats">${msg('statsOpen')}</button></p>`;
 }
 
-// 分钟标签：1 分钟用单数
-const chMinText = sec => {
-  const n = Math.round(sec / 60);
-  return T(n === 1 ? 'chMinuteOne' : 'chMinutes', {n});
-};
+// 分钟标签：英文 1 分钟用单数，中文只有一份文案
+const chMinText = sec => countText('chMinuteOne', 'chMinutes', Math.round(sec / 60));
 
 // 首页的自由挑战入口：三行结束条件，至少勾一项（且出题池非空）才能开始
 function chFormHTML(available){
@@ -601,13 +614,13 @@ function chFormHTML(available){
   const canStart = chReady() && available > 0;
   return `<form id="ch-opts" class="chal">
   <fieldset>
-    <legend>${t('chLegend')}</legend>
-    <p class="hint">${t('chLede')}</p>
-    <label class="ch-cond"><input type="checkbox" name="countOn"${CH.countOn ? ' checked' : ''}><span>${t('chCountOn')}</span><input class="num" type="number" name="countN" min="1" max="999" inputmode="numeric" value="${Math.max(1, CH.countN)}" aria-label="${t('chCountOn')}"><span>${t('chCountEnd')}</span></label>
-    <label class="ch-cond"><input type="checkbox" name="timeOn"${CH.timeOn ? ' checked' : ''}><span>${t('chTimeOn')}</span><select name="timeSec" aria-label="${t('chTimeOn')}">${mins}</select><span>${t('chTimeEnd')}</span></label>
-    <label class="ch-cond"><input type="checkbox" name="accOn"${CH.accOn ? ' checked' : ''}><span>${t('chAccOn')}</span><select name="accPct" aria-label="${t('chAccOn')}">${accs}</select><span>${t('chAccEnd')}</span></label>
-    ${chReady() ? '' : `<p class="hint" id="ch-need">${t('chNeed')}</p>`}
-    <div class="nav"><button class="btn primary big" type="button" data-act="ch-start"${canStart ? '' : ' disabled'}>${t('chStart')}</button></div>
+    <legend>${msg('chLegend')}</legend>
+    <p class="hint">${msg('chLede')}</p>
+    <label class="ch-cond"><input type="checkbox" name="countOn"${CH.countOn ? ' checked' : ''}><span>${msg('chCountOn')}</span><input class="num" type="number" name="countN" min="1" max="999" inputmode="numeric" value="${Math.max(1, CH.countN)}" aria-label="${msg('chCountOn')}"><span>${msg('chCountEnd')}</span></label>
+    <label class="ch-cond"><input type="checkbox" name="timeOn"${CH.timeOn ? ' checked' : ''}><span>${msg('chTimeOn')}</span><select name="timeSec" aria-label="${msg('chTimeOn')}">${mins}</select><span>${msg('chTimeEnd')}</span></label>
+    <label class="ch-cond"><input type="checkbox" name="accOn"${CH.accOn ? ' checked' : ''}><span>${msg('chAccOn')}</span><select name="accPct" aria-label="${msg('chAccOn')}">${accs}</select><span>${msg('chAccEnd')}</span></label>
+    ${chReady() ? '' : `<p class="hint" id="ch-need">${msg('chNeed')}</p>`}
+    <div class="nav"><button class="btn primary big" type="button" data-act="ch-start"${canStart ? '' : ' disabled'}>${msg('chStart')}</button></div>
   </fieldset>
 </form>`;
 }
@@ -615,22 +628,22 @@ function chFormHTML(available){
 // 挑战答题页与答案页共用的顶部：进度、剩余时间、生效的结束条件
 function chTopHTML(){
   const left = chal.deadline
-    ? `<p class="meta">${t('chRemaining')} <span class="ch-time" id="ch-time" data-chal="remaining">${mmss(chal.deadline - Date.now())}</span></p>`
+    ? `<p class="meta">${msg('chRemaining')} <span class="ch-time" id="ch-time" data-chal="remaining">${mmss(chal.deadline - Date.now())}</span></p>`
     : '';
-  return `<p class="meta" data-chal="progress">${T('chProgress', {n: chal.total, k: chal.ok})}</p>
+  return `<p class="meta" data-chal="progress">${fmt('chProgress', {n: chal.total, k: chal.ok})}</p>
 ${left}
-<p class="hint" data-chal="conditions">${T('chConditions', {list: chConditionsText()})}</p>`;
+<p class="hint" data-chal="conditions">${fmt('chConditions', {list: chConditionsText()})}</p>`;
 }
 
 function chQuizHTML(){
   return `${chTopHTML()}
-<p class="prompt">${t('quizPrompt')}</p>
-<h2 class="head" lang="ja">${cur.d.w}</h2>
+<p class="prompt">${msg('quizPrompt')}</p>
+<h2 class="head" lang="ja">${headText(cur.d)}</h2>
 <form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="${t('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
-  <button class="btn primary" type="submit">${t('submit')}</button>
+  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <button class="btn primary" type="submit">${msg('submit')}</button>
 </form>
-<p class="keys"><button class="link" type="button" data-act="skip">${t('skip')}</button><button class="link" type="button" data-act="ch-end">${t('chEnd')}</button></p>`;
+<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="ch-end">${msg('chEnd')}</button></p>`;
 }
 
 // 挑战结算：本次统计 + 需要再看的词；数字用 data-chal 标名，与语言无关
@@ -640,28 +653,28 @@ function chDoneHTML(){
   const card = (k, v, label) => `<li class="card"><b data-chal="${k}">${v}</b><span>${label}</span></li>`;
   const list = chal.missed.map(d => {
     const meaning = en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
-    return `<li><span lang="ja">${d.w}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning}</span></li>`;
+    return `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning}</span></li>`;
   }).join('');
   return `<section id="ch-done">
-  <h2 class="head sm">${t('chDoneTitle')}</h2>
+  <h2 class="head sm">${msg('chDoneTitle')}</h2>
   <p class="lede" data-chal="reason">${chReasonText()}</p>
-  <ul class="cards">${card('total', chal.total, t('chDoneTotal'))}${card('ok', chal.ok, t('chDoneOk'))}${card('bad', chal.bad, t('chDoneBad'))}${card('skip', chal.skip, t('chDoneSkip'))}${card('accuracy', acc, t('chDoneAcc'))}${card('elapsed', mmss(chal.elapsed), t('chDoneElapsed'))}</ul>
-  ${chal.missed.length ? `<p class="sum-h">${t('reviewHeading')}</p><ol class="missed">${list}</ol>` : ''}
-  <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${t('chAgain')}</button><button class="btn" type="button" data-act="home">${t('backToSettings')}</button><button class="btn" type="button" data-act="stats">${t('statsOpen')}</button></div>
+  <ul class="cards">${card('total', chal.total, msg('chDoneTotal'))}${card('ok', chal.ok, msg('chDoneOk'))}${card('bad', chal.bad, msg('chDoneBad'))}${card('skip', chal.skip, msg('chDoneSkip'))}${card('accuracy', acc, msg('chDoneAcc'))}${card('elapsed', mmss(chal.elapsed), msg('chDoneElapsed'))}</ul>
+  ${chal.missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : ''}
+  <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${msg('chAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
 </section>`;
 }
 
 function quizHTML(){
   const done = total - Q.length, pct = Math.round(done * 100 / total);
   return `<div class="bar"><i style="width:${pct}%"></i></div>
-<p class="meta">${T('progress', {done, total, left: Q.length})}</p>
-<p class="prompt">${t('quizPrompt')}</p>
-<h2 class="head" lang="ja">${cur.d.w}</h2>
+<p class="meta">${fmt('progress', {done, total, left: Q.length})}</p>
+<p class="prompt">${msg('quizPrompt')}</p>
+<h2 class="head" lang="ja">${headText(cur.d)}</h2>
 <form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="${t('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
-  <button class="btn primary" type="submit">${t('submit')}</button>
+  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <button class="btn primary" type="submit">${msg('submit')}</button>
 </form>
-<p class="keys"><button class="link" type="button" data-act="skip">${t('skip')}</button><button class="link" type="button" data-act="drop">${t('drop')}</button><button class="link" type="button" data-act="home">${t('backHome')}</button></p>`;
+<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
 }
 
 // 英文义项按读音对齐到中文义项；对不上时退回同下标，仍没有就是缺失
@@ -674,38 +687,45 @@ function senseEn(d, k){
   const byReading = key && list.find(s => normReading(s.reading) === key);
   return byReading || list[k] || null;
 }
+// 词头与例句的来源按界面语言选择：英文模式优先英文牌组的 ew / e.sentence，缺失时留空不回退中文
+const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
+const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
 
 function answerHTML(){
   const d = lastCard, L = lastResult, en = LANG === 'en';
   const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
-  const seal = L.kind === 'skip' ? t('sealSkip') : L.ok ? t('sealOk') : t('sealBad');
-  const title = L.kind === 'skip' ? t('verdictSkip') : L.ok ? t('verdictOk') : t('verdictBad');
-  const you = L.kind === 'skip' ? '' : `<p class="readline">${T('yourAnswer', {typed: esc(L.typed)})}</p>`;
+  const seal = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
+  const title = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
+  const you = L.kind === 'skip' ? '' : `<p class="readline">${fmt('yourAnswer', {typed: esc(L.typed)})}</p>`;
   const rows = d.r.map((r, k) => {
     const e = en ? senseEn(d, k) : null;
     const mean = en ? ((e && e.meaning) || DASH) : r[1];
     // 英文牌组不带词性，英文模式不显示中文词性，也不拿中文顶替
     const pos = en ? '' : r[2];
-    const notes = en ? ((e && e.notes) || '') : r[3];
+    // 缺少英文备注时显示占位符，不回退中文备注
+    const notes = en ? ((e && e.notes) || DASH) : r[3];
     const sentenceMeaning = en ? ((e && e.sentenceMeaning) || DASH) : r[5];
+    // 例句：英文模式用英文牌组的例句，缺失时显示占位符（仍是「这一条义项有例句」的位置）
+    const hasSentence = en ? !!((e && e.sentence) || r[4]) : !!r[4];
+    const sentence = en ? ((e && e.sentence) || DASH) : r[4];
     return `<li>
-  <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="${t('playReading')}">▶</button></div>
+  <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="${msg('playReading')}">▶</button></div>
   <p class="mean">${mean}</p>
   ${pos ? `<p class="meta">${pos}</p>` : ''}
   ${notes ? `<p class="note">${notes}</p>` : ''}
-  ${r[4] ? `<p class="sent" lang="ja">${r[4]}</p><p class="sent-zh">${sentenceMeaning}</p><button class="link" type="button" data-act="say" data-k="${k}">${t('readSentence')}</button>` : ''}
+  ${hasSentence ? `<p class="sent" lang="ja">${sentence}</p><p class="sent-zh">${sentenceMeaning}</p><button class="link" type="button" data-act="say" data-k="${k}">${msg('readSentence')}</button>` : ''}
 </li>`;
   }).join('');
   const gap = en ? ' ' : '　';
   // 挑战里没有「本轮第几题」的概念：下一题永远存在，另外随时可以结束挑战
   const nav = chal
-    ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${t('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${t('chEnd')}</button></div>`
-    : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? t('next') : t('seeResults')}<kbd>Enter</kbd></button></div>`;
+    ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${msg('chEnd')}</button></div>`
+    : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
   ${chal ? chTopHTML() : ''}
   <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}</div></div>
-  <h2 class="head sm" lang="ja">${d.w}</h2>
-  <p class="readline">${t('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${T(d.r.length === 1 ? 'senseOne' : 'senseCount', {n: d.r.length})}</span></p>
+  <h2 class="head sm" lang="ja">${headText(d)}</h2>
+  <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
   <ol class="rd-list">${rows}</ol>
   ${nav}
 </section>`;
@@ -714,12 +734,12 @@ function answerHTML(){
 function doneHTML(){
   const en = LANG === 'en', gap = en ? ' · ' : '　';
   const meaning = d => en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
-  const list = missed.map(d => `<li><span lang="ja">${d.w}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span></li>`).join('');
+  const list = missed.map(d => `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span></li>`).join('');
   return `<section>
-  <h2 class="head sm">${t('doneTitle')}</h2>
-  <p class="lede">${T('doneSummary', {n: total, k: firstOk})}</p>
-  ${missed.length ? `<p class="sum-h">${t('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${t('allFirstOk')}</p>`}
-  <div class="nav"><button class="btn primary" type="button" data-act="start">${t('practiceAgain')}</button><button class="btn" type="button" data-act="home">${t('backToSettings')}</button><button class="btn" type="button" data-act="stats">${t('statsOpen')}</button></div>
+  <h2 class="head sm">${msg('doneTitle')}</h2>
+  <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
+  ${missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
+  <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
 </section>`;
 }
 
@@ -742,7 +762,7 @@ function statsRows(){
 }
 
 // 掌握度的一行：词头 + 作答次数 + 答对/答错/最近结果/连续答对；单元格用 data-mastery 标名
-const lastLabel = v => v === 'ok' ? t('masteryOk') : v === 'bad' ? t('masteryBad') : DASH;
+const lastLabel = v => v === 'ok' ? msg('masteryOk') : v === 'bad' ? msg('masteryBad') : DASH;
 
 function statsListHTML(){
   const rows = statsRows();
@@ -751,10 +771,10 @@ function statsListHTML(){
   const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
   const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers">${r.n}</td><td class="num" data-mastery="ok">${r.ok}</td><td class="num" data-mastery="bad">${r.bad}</td><td class="last" data-mastery="last">${lastLabel(r.last)}</td><td class="num" data-mastery="streak">${r.streak}</td></tr>`).join('');
   const table = shown.length
-    ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">${t('statsWord')}</th><th class="num" scope="col">${t('statsAnswered')}</th><th class="num" scope="col">${t('statsOk')}</th><th class="num" scope="col">${t('statsBad')}</th><th class="last" scope="col">${t('statsLast')}</th><th class="num" scope="col">${t('statsStreak')}</th></tr></thead><tbody>${body}</tbody></table></div>`
-    : `<p class="hint">${statsQuery.trim() ? t('statsNoMatch') : t('statsEmpty')}</p>`;
+    ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">${msg('statsWord')}</th><th class="num" scope="col">${msg('statsAnswered')}</th><th class="num" scope="col">${msg('statsOk')}</th><th class="num" scope="col">${msg('statsBad')}</th><th class="last" scope="col">${msg('statsLast')}</th><th class="num" scope="col">${msg('statsStreak')}</th></tr></thead><tbody>${body}</tbody></table></div>`
+    : `<p class="hint">${statsQuery.trim() ? msg('statsNoMatch') : msg('statsEmpty')}</p>`;
   const pager = pages > 1
-    ? `<div class="pager"><button class="btn" type="button" data-act="stats-prev"${statsPage <= 1 ? ' disabled' : ''}>${t('statsPrev')}</button><span id="stats-pager-status" class="meta">${T('statsPage', {i: statsPage, n: pages})}</span><button class="btn" type="button" data-act="stats-next"${statsPage >= pages ? ' disabled' : ''}>${t('statsNext')}</button></div>`
+    ? `<div class="pager"><button class="btn" type="button" data-act="stats-prev"${statsPage <= 1 ? ' disabled' : ''}>${msg('statsPrev')}</button><span id="stats-pager-status" class="meta">${fmt('statsPage', {i: statsPage, n: pages})}</span><button class="btn" type="button" data-act="stats-next"${statsPage >= pages ? ' disabled' : ''}>${msg('statsNext')}</button></div>`
     : '';
   return table + pager;
 }
@@ -768,23 +788,33 @@ function roundNums(){
     : {total, firstOk, skip: roundSkip, redo: roundRedo};
 }
 
+// 答对/答错的占比条形图：纯 HTML/CSS，只换标签不换比例；两根条按百分比分配宽度
+function accChartHTML(){
+  const ok = ST.n ? Math.round(ST.ok * 100 / ST.n) : 0;
+  const bad = ST.n ? 100 - ok : 0;
+  const row = (name, pct, label) =>
+    `<div class="chart-row ${name}"><span class="chart-key" data-chart-label="${name}">${label}</span><div class="chart-track"><i data-chart-bar="${name}" style="width:${pct}%"></i></div><span class="chart-val" data-chart-value="${name}">${pct}%</span></div>`;
+  return `<div class="chart" data-chart="accuracy">${row('ok', ok, msg('masteryOk'))}${row('bad', bad, msg('masteryBad'))}</div>`;
+}
+
 function statsHTML(){
   const acc = ST.n ? Math.round(ST.ok * 100 / ST.n) + '%' : '—';
   const round = roundNums();
   const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
   return `<section id="stats">
-  <h2 class="head sm">${t('statsTitle')}</h2>
-  <p class="sum-h">${t('statsAllTime')}</p>
-  <ul class="cards">${card('total', ST.n, t('statsTotal'))}${card('correct', ST.ok, t('statsCorrect'))}${card('accuracy', acc, t('statsAccuracy'))}</ul>
-  <p class="sum-h">${t('statsRound')}</p>
-  <ul class="cards">${card('round-total', round.total, t('statsRoundTotal'))}${card('round-first-ok', round.firstOk, t('statsRoundFirstOk'))}${card('round-skip', round.skip, t('statsRoundSkip'))}${card('round-redo', round.redo, t('statsRoundRedo'))}</ul>
-  <p class="sum-h">${t('statsWords')}</p>
+  <h2 class="head sm">${msg('statsTitle')}</h2>
+  <p class="sum-h">${msg('statsAllTime')}</p>
+  <ul class="cards">${card('total', ST.n, msg('statsTotal'))}${card('correct', ST.ok, msg('statsCorrect'))}${card('accuracy', acc, msg('statsAccuracy'))}</ul>
+  ${accChartHTML()}
+  <p class="sum-h">${msg('statsRound')}</p>
+  <ul class="cards">${card('round-total', round.total, msg('statsRoundTotal'))}${card('round-first-ok', round.firstOk, msg('statsRoundFirstOk'))}${card('round-skip', round.skip, msg('statsRoundSkip'))}${card('round-redo', round.redo, msg('statsRoundRedo'))}</ul>
+  <p class="sum-h">${msg('statsWords')}</p>
   <form class="srch" id="stats-search-form" role="search">
-    <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${t('statsSearch')}" aria-label="${t('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${msg('statsSearch')}" aria-label="${msg('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
   </form>
   <div id="stats-list">${statsListHTML()}</div>
-  <div class="nav"><button class="btn" type="button" data-act="stats-back">${t('statsBack')}</button><button class="btn" type="button" data-act="stats-clear">${t('statsClear')}</button></div>
-  ${askClear ? `<div class="confirm"><p class="hint">${t('statsClearWarn')}</p><div class="nav"><button class="btn primary" type="button" data-act="stats-clear-confirm">${t('statsClearConfirm')}</button><button class="btn" type="button" data-act="stats-clear-cancel">${t('statsClearCancel')}</button></div></div>` : ''}
+  <div class="nav"><button class="btn" type="button" data-act="stats-back">${msg('statsBack')}</button><button class="btn" type="button" data-act="stats-clear">${msg('statsClear')}</button></div>
+  ${askClear ? `<div class="confirm"><p class="hint">${msg('statsClearWarn')}</p><div class="nav"><button class="btn primary" type="button" data-act="stats-clear-confirm">${msg('statsClearConfirm')}</button><button class="btn" type="button" data-act="stats-clear-cancel">${msg('statsClearCancel')}</button></div></div>` : ''}
 </section>`;
 }
 
@@ -801,6 +831,8 @@ function saveSession(){
   LS.s('kaishi-session', {phase, total, firstOk, skip: roundSkip, redo: roundRedo, from: statsFrom,
     Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
 }
+// 刷新后能恢复的页面。自由挑战不持久化，所以挑战的三个页面不在其中
+const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done', 'stats'];
 function restoreSession(){
   const s = LS.g('kaishi-session', null);
   if (!s || !Array.isArray(s.Q)) return;
@@ -808,10 +840,12 @@ function restoreSession(){
   Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
   missed = (s.missed || []).map(find).filter(Boolean);
   total = s.total || Q.length; firstOk = s.firstOk || 0;
-  roundSkip = s.skip || 0; roundRedo = s.redo || 0; statsFrom = s.from === 'done' ? 'done' : 'home';
+  roundSkip = s.skip || 0; roundRedo = s.redo || 0;
+  // 返回目的地只可能是「结算页」；chdone 属于同页内的挑战，刷新后没有挑战可回，明确回首页
+  statsFrom = s.from === 'done' ? 'done' : 'home';
   lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
   cur = Q[0] || null;
-  phase = s.phase || 'home';
+  phase = RESTORABLE_PHASES.includes(s.phase) ? s.phase : 'home';
   if (phase === 'answer' && !lastCard) phase = Q.length ? 'quiz' : 'done';
   if (phase === 'quiz' && !Q.length) phase = 'done';
 }
@@ -824,15 +858,13 @@ function openStats(){
   phase = 'stats'; draw();
 }
 
+// 页面渲染表：phase → 视图函数；answer 与 chanswer 共用答案视图
+const VIEWS = {home: homeHTML, quiz: quizHTML, answer: answerHTML, chquiz: chQuizHTML,
+               chanswer: answerHTML, chdone: chDoneHTML, done: doneHTML, stats: statsHTML};
+
 function draw(play){
-  $('#app').innerHTML = phase === 'home' ? homeHTML()
-    : phase === 'quiz' ? quizHTML()
-    : phase === 'answer' ? answerHTML()
-    : phase === 'chquiz' ? chQuizHTML()
-    : phase === 'chanswer' ? answerHTML()
-    : phase === 'chdone' ? chDoneHTML()
-    : phase === 'stats' ? statsHTML() : doneHTML();
-  $('#tally').textContent = ST.n ? T('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : t('tallyNone');
+  $('#app').innerHTML = (VIEWS[phase] || homeHTML)();
+  $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   if (phase === 'quiz' || phase === 'chquiz') $('#in').focus();
   // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
   if (!chal) saveSession();
@@ -842,7 +874,7 @@ function draw(play){
 // ---- events
 document.addEventListener('click', e => {
   // 时间已到：下一次页面事件先结算，不让挑战继续
-  if (chExpired()) return chEnd('time');
+  if (chEndIfExpired()) return;
   const lb = e.target.closest('[data-lang]');
   if (lb) return setLang(lb.dataset.lang);
   const b = e.target.closest('[data-act]');
@@ -864,15 +896,15 @@ document.addEventListener('click', e => {
   else if (a === 'drop') resolve('drop');
   else if (a === 'next') next();
   else if (a === 'play') { stop(); const r = lastCard.r[k]; playWord(r).then(ok => { if (!ok) say(plain(r[0])); }); }
-  else if (a === 'say') { stop(); say(plain(lastCard.r[k][4])); }
+  else if (a === 'say') { stop(); say(plain(senseSentence(lastCard, k))); }
 });
 document.addEventListener('submit', e => {
-  if (e.target.id === 'qf') { e.preventDefault(); if (chExpired()) return chEnd('time'); answer(); }
+  if (e.target.id === 'qf') { e.preventDefault(); if (chEndIfExpired()) return; answer(); }
   else e.preventDefault();
 });
 // 搜索只重绘列表本身，输入框保持焦点
 document.addEventListener('input', e => {
-  if (chExpired()) return chEnd('time');
+  if (chEndIfExpired()) return;
   if (e.target.id !== 'stats-search') return;
   statsQuery = e.target.value; statsPage = 1; renderStatsList();
 });
@@ -891,11 +923,11 @@ document.addEventListener('change', e => {
   draw();
 });
 document.addEventListener('keydown', e => {
-  if (chExpired()) { e.preventDefault(); return chEnd('time'); }
+  if (chEndIfExpired()) { e.preventDefault(); return; }
   if ((phase === 'answer' || phase === 'chanswer') && e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); next(); }
 });
 // 标签页切回来时补一次时间检查（后台标签页的计时器会被浏览器降频）
-document.addEventListener('visibilitychange', () => { if (!document.hidden && chExpired()) chEnd('time'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) chEndIfExpired(); });
 restoreSession();
 applyLang();
 draw();

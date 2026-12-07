@@ -36,8 +36,11 @@ def _decompress(src, dst):
         raise ApkgError(f'zstd 解压失败：{src.name}：{e.stderr.decode(errors="replace")}')
 
 
-def _find_collection(root):
-    """新版包里的 collection.anki2 只是占位，优先使用 anki21b。"""
+def find_collection(root):
+    """在解包目录里定位 collection 数据库；新版 anki21b 会就地解压成 SQLite。
+
+    新版包里的 collection.anki2 只是升级提示占位，所以优先使用 anki21b。
+    """
     for name in COLLECTION_NAMES:
         path = root / name
         if path.exists():
@@ -71,11 +74,30 @@ def _field_names(con):
             for mid, model in models.items()}
 
 
-def read_notes(apkg_path):
-    """解包并返回笔记列表，每条笔记是 {字段名: 字段文本}。
+def read_notes_from_db(db_path):
+    """按字段名读取一个 collection 数据库里的笔记。
 
-    只保留含 Word 字段的笔记类型（Kaishi 牌组），忽略牌组里附带的其它基础模板。
+    每条笔记是 {字段名: 字段文本}；只保留含 Word 字段的笔记类型（Kaishi 牌组），
+    忽略牌组里附带的其它基础模板。解包与定位数据库由调用方负责。
     """
+    con = sqlite3.connect(db_path)
+    try:
+        names_by_mid = _field_names(con)
+        notes = []
+        for _, mid, flds in con.execute('select id, mid, flds from notes'):
+            names = names_by_mid.get(mid)
+            if not names or 'Word' not in names:
+                continue
+            parts = flds.split('\x1f')
+            notes.append({name: parts[ord_] if ord_ < len(parts) else ''
+                          for name, ord_ in names.items()})
+        return notes
+    finally:
+        con.close()
+
+
+def read_notes(apkg_path):
+    """解包并返回笔记列表，每条笔记是 {字段名: 字段文本}。"""
     apkg_path = Path(apkg_path)
     if not apkg_path.exists():
         raise ApkgError(f'找不到卡包：{apkg_path}')
@@ -91,18 +113,4 @@ def read_notes(apkg_path):
         except zipfile.BadZipFile:
             raise ApkgError(f'不是有效的 .apkg 文件：{apkg_path}')
 
-        db = _find_collection(root)
-        con = sqlite3.connect(db)
-        try:
-            names_by_mid = _field_names(con)
-            notes = []
-            for _, mid, flds in con.execute('select id, mid, flds from notes'):
-                names = names_by_mid.get(mid)
-                if not names or 'Word' not in names:
-                    continue
-                parts = flds.split('\x1f')
-                notes.append({name: parts[ord_] if ord_ < len(parts) else ''
-                              for name, ord_ in names.items()})
-            return notes
-        finally:
-            con.close()
+        return read_notes_from_db(find_collection(root))

@@ -24,9 +24,8 @@ import {
   startRound,
   verdict,
 } from './helpers/quiz';
-import { backFromStats, openStats, statsNumbers } from './helpers/stats';
+import { backFromStats, expectStats, openStats, statsNumbers } from './helpers/stats';
 import {
-  CHALLENGE_KEY,
   challenge,
   challengeAnswerCorrectly,
   challengeAnswerWrong,
@@ -43,9 +42,7 @@ import {
   secondsOf,
   startChallenge,
 } from './helpers/challenge';
-import { overflowAt } from './helpers/layout';
-
-const WIDTHS = [320, 768, 1440];
+import { overflowAt, WIDTHS } from './helpers/layout';
 
 test.describe('自由挑战：入口与结束条件设置', () => {
   test('首页有自由挑战入口，默认按题数结束，可以开始连续答题', async ({ page }) => {
@@ -67,7 +64,7 @@ test.describe('自由挑战：入口与结束条件设置', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countOn: false }),
+        [STORAGE.challenge]: challenge({ countOn: false }),
       },
     });
 
@@ -83,7 +80,7 @@ test.describe('自由挑战：入口与结束条件设置', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings({ order: 'freq', count: 5 }),
-        [CHALLENGE_KEY]: challenge(),
+        [STORAGE.challenge]: challenge(),
       },
     });
 
@@ -102,7 +99,7 @@ test.describe('自由挑战：结束条件', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countN: 2 }),
+        [STORAGE.challenge]: challenge({ countN: 2 }),
       },
     });
     await startChallenge(page);
@@ -130,7 +127,7 @@ test.describe('自由挑战：结束条件', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countOn: false, accOn: true, accPct: 70 }),
+        [STORAGE.challenge]: challenge({ countOn: false, accOn: true, accPct: 70 }),
       },
     });
     await startChallenge(page);
@@ -148,24 +145,61 @@ test.describe('自由挑战：结束条件', () => {
     await nextCard(page);
     await expect(page.locator('#ch-done')).toHaveCount(0);
 
-    // 75% ≥ 70%：自动结算
+    // 75% ≥ 70%，但只有 4 题样本：样本不足时先不结算
+    await challengeAnswerCorrectly(page);
+    await expect(page.locator('#ch-done'), '样本不足 5 题时不应按正确率结算').toHaveCount(0);
+    await nextCard(page);
+
+    // 第 5 题答对：80% ≥ 70% 且样本够了，自动结算
     await challengeAnswerCorrectly(page);
     await expectChallengeDone(page);
 
     expect(await challengeNumbers(page)).toMatchObject({
-      total: '4',
-      ok: '3',
+      total: '5',
+      ok: '4',
       bad: '1',
-      accuracy: '75%',
+      accuracy: '80%',
     });
     expect(await challengeReason(page)).toContain('70');
+  });
+
+  test('正确率条件需要足够样本：第 1 题答对不会立即结束挑战', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countOn: false, accOn: true, accPct: 90 }),
+      },
+    });
+    await startChallenge(page);
+
+    // 1/1 = 100% ≥ 90%，但一题的样本不足以判断正确率
+    await challengeAnswerCorrectly(page);
+    expect((await verdict(page)).kind).toBe('ok');
+    await expect(page.locator('#ch-done'), '只答了 1 题就按正确率结束，样本太少').toHaveCount(0);
+    await nextCard(page);
+    expect(await challengeProgress(page)).toEqual({ answered: 1, correct: 1 });
+
+    // 继续答到 5 题：100% ≥ 90%，这时才结算
+    for (let answered = 2; answered <= 5; answered += 1) {
+      await challengeAnswerCorrectly(page);
+      if (answered === 5) break;
+      await expect(page.locator('#ch-done'), `${answered} 题时样本仍不足`).toHaveCount(0);
+      await nextCard(page);
+    }
+    await expectChallengeDone(page);
+    expect(await challengeNumbers(page)).toMatchObject({
+      total: '5',
+      ok: '5',
+      bad: '0',
+      accuracy: '100%',
+    });
   });
 
   test('时间条件：到时即使没有交互也会结算，之后按键不会继续出题', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countOn: false, timeOn: true, timeSec: 2 }),
+        [STORAGE.challenge]: challenge({ countOn: false, timeOn: true, timeSec: 2 }),
       },
     });
     await startChallenge(page);
@@ -186,7 +220,7 @@ test.describe('自由挑战：结束条件', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countN: 200 }),
+        [STORAGE.challenge]: challenge({ countN: 200 }),
       },
     });
     await startChallenge(page);
@@ -203,7 +237,7 @@ test.describe('自由挑战：结束条件', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countN: 200 }),
+        [STORAGE.challenge]: challenge({ countN: 200 }),
       },
     });
     await startChallenge(page);
@@ -228,7 +262,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countN: 2 }),
+        [STORAGE.challenge]: challenge({ countN: 2 }),
       },
     });
     await startChallenge(page);
@@ -285,7 +319,10 @@ test.describe('自由挑战：统计与续玩会话', () => {
       last: null,
       lr: null,
     };
-    await page.evaluate((s) => localStorage.setItem('kaishi-session', JSON.stringify(s)), seeded);
+    await page.evaluate(
+      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
+      [STORAGE.session, seeded] as const,
+    );
     await reloadApp(page);
 
     const before = await readStored<StoredSession>(page, STORAGE.session);
@@ -302,11 +339,66 @@ test.describe('自由挑战：统计与续玩会话', () => {
     );
   });
 
+  test('挑战中进统计页后时间到时，返回仍回到本次挑战结算', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countOn: false, timeOn: true, timeSec: 2 }),
+      },
+    });
+    await startChallenge(page);
+    await challengeAnswerCorrectly(page);
+
+    await openStats(page);
+    // 时间条件 2 秒：留在统计页等它到时，挑战应在后台结算但不打断统计页
+    await page.waitForTimeout(2500);
+    await expectStats(page);
+
+    await backFromStats(page);
+    await expectChallengeDone(page);
+    expect(await challengeReason(page)).toMatch(/时间到|Time is up/);
+    expect(await challengeNumbers(page)).toMatchObject({ total: '1', ok: '1' });
+  });
+
+  test('刷新后不会回到挑战结算页：挑战页面不持久化，按首页恢复', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const [first] = await deckWords(page, 1);
+    // 模拟挑战结算时刻写下的会话：目的地是挑战结算页
+    const seeded: StoredSession = {
+      phase: 'stats',
+      total: 0,
+      firstOk: 0,
+      from: 'chdone',
+      Q: [[first, 0]],
+      missed: [],
+      last: null,
+      lr: null,
+    };
+    await page.evaluate(
+      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
+      [STORAGE.session, seeded] as const,
+    );
+    await reloadApp(page);
+
+    await expectStats(page);
+    await backFromStats(page);
+    await expectHome(page);
+    await expect(page.locator('#ch-done'), '刷新后没有挑战可回，不应显示挑战结算页').toHaveCount(0);
+
+    // 直接以挑战页面作为恢复目标时也不应崩：挑战不持久化，回首页
+    await page.evaluate((key) => {
+      const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
+      localStorage.setItem(key, JSON.stringify({ ...raw, phase: 'chdone' }));
+    }, STORAGE.session);
+    await reloadApp(page);
+    await expectHome(page);
+  });
+
   test('刷新后挑战结束回到首页，已答的题仍留在累计统计里', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge(),
+        [STORAGE.challenge]: challenge(),
       },
     });
     await startChallenge(page);
@@ -328,7 +420,7 @@ test.describe('自由挑战：语言切换与布局', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countOn: false, timeOn: true, timeSec: 60 }),
+        [STORAGE.challenge]: challenge({ countOn: false, timeOn: true, timeSec: 60 }),
       },
     });
     await startChallenge(page);
@@ -360,7 +452,7 @@ test.describe('自由挑战：语言切换与布局', () => {
       storage: {
         [STORAGE.settings]: settings(),
         [STORAGE.language]: 'en',
-        [CHALLENGE_KEY]: challenge({ countN: 2 }),
+        [STORAGE.challenge]: challenge({ countN: 2 }),
       },
     });
 
@@ -386,7 +478,7 @@ test.describe('自由挑战：语言切换与布局', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
-        [CHALLENGE_KEY]: challenge({ countN: 2 }),
+        [STORAGE.challenge]: challenge({ countN: 2 }),
       },
     });
     await startChallenge(page);
@@ -425,7 +517,7 @@ test.describe('自由挑战：语言切换与布局', () => {
       await openApp(page, {
         storage: {
           [STORAGE.settings]: settings(),
-          [CHALLENGE_KEY]: challenge({ countOn: false, timeOn: true, timeSec: 300 }),
+          [STORAGE.challenge]: challenge({ countOn: false, timeOn: true, timeSec: 300 }),
         },
       });
 
@@ -459,7 +551,7 @@ test.describe('自由挑战：不影响轮次练习', () => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings({ count: 3 }),
-        [CHALLENGE_KEY]: challenge({ countN: 1 }),
+        [STORAGE.challenge]: challenge({ countN: 1 }),
       },
     });
     await startChallenge(page);

@@ -14,9 +14,8 @@ import {
   startRound,
   submitAnswer,
   verdict,
+  WRONG_READING,
 } from './helpers/quiz';
-
-const WRONG = 'ちがうよみ';
 
 test.describe('答错、跳过与不再出现', () => {
   test('答错时显示「不对」、你的答案和正确读音，统计记为未答对', async ({ page }) => {
@@ -25,12 +24,12 @@ test.describe('答错、跳过与不再出现', () => {
 
     const word = await currentHeadword(page);
     const readings = await acceptedReadings(page, word);
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
 
     const result = await verdict(page);
     expect(result.kind).toBe('bad');
     expect(result.title).toBe('不对');
-    expect(result.typed).toBe(WRONG);
+    expect(result.typed).toBe(WRONG_READING);
     for (const reading of readings) {
       expect(await correctReadingsLine(page)).toContain(reading);
     }
@@ -45,7 +44,7 @@ test.describe('答错、跳过与不再出现', () => {
     await startRound(page);
 
     const word = await currentHeadword(page);
-    await submitAnswer(page, WRONG);
+    await submitAnswer(page, WRONG_READING);
     await nextCard(page);
 
     // 先答对其它题，错词会被插回队列
@@ -57,7 +56,7 @@ test.describe('答错、跳过与不再出现', () => {
     // 第 2、3、4 次仍然回到同一个词；第 4 次之后再不复现
     for (let attempt = 2; attempt <= 4; attempt += 1) {
       expect(await currentHeadword(page), `第 ${attempt} 次应回到「${word}」`).toBe(word);
-      await submitAnswer(page, WRONG);
+      await submitAnswer(page, WRONG_READING);
       if (attempt < 4) await nextCard(page);
     }
     await nextCard(page);
