@@ -42,7 +42,8 @@ tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与�
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
-tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习数量徽标、`kaishi-fsrs` 调度卡
+tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习数量徽标、`kaishi-fsrs` 调度卡、
+                                复习答题链路（进度、下次复习天数、返回统计）
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
                             round / language / language-default / layout / stats / challenge /
@@ -79,8 +80,11 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 切换语言保持计时/当前题/已输入内容，以及 320 / 768 / 1440 下的布局与计时刷新不打断输入。
 `review.spec.ts` 验证错词复习入口与待复习数量：统计视图最上方的入口卡（标题、数量徽标、按钮、空态引导）、
 练习与自由挑战里首次答错按规范词头建卡、新卡 due 为当前时间因此立即计入数量、同一轮重做再答错不涨到 2、
-跳过与「不再出现」不入清单、刷新后数量与调度卡不变、异形词与 ISO 日期旧数据的归并、中英文文案，
-以及「开始复习」按钮存在但暂不进入复习答题页（复习答题是下一个工单）。
+跳过与「不再出现」不入清单、刷新后数量与调度卡不变、异形词与 ISO 日期旧数据的归并、中英文文案；
+以及复习答题链路：入口只出当前到期的词条、进度标成「复习 N/M」、不给跳过与「不再出现」、
+答对按 Good 推后 due（判定页给出「下次复习：N 天后」）并让数量减一、答错按 Again 更新且该词仍待复习、
+复习作答照常写累计统计与词条掌握度（`ST.n`/`ST.ok`、`last`/`streak`）、结算页给出本次答对/答错数、
+复习中切走再切回不串题、整条链路（答错入队→复习答对→due 推后→数量减一→刷新保持）与断网下可完成。
 
 ## 可复用的辅助函数
 
@@ -127,9 +131,11 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `overflowAt(page)` / `documentOverflow(page)` / `WIDTHS` | 横向溢出元素列表 / 文档级横向溢出像素 / 布局用例统一覆盖的视口宽度 |
 | `WRONG_READING` | 一定不会与任何读音相同的错误输入，答错用例共用 |
 | `reviewEntry(page)` / `dueBadge(page)` / `reviewStartButton(page)` | 统计视图的错词复习入口卡 / 待复习数量徽标 / 「开始复习」按钮 |
+| `startReview(page)` / `reviewProgress(page)` / `reviewNextDays(page)` | 进入复习答题页 / 读「复习 N/M」进度 / 读「下次复习：N 天后」 |
+| `reviewBackButton(page)` / `reviewBack(page)` / `reviewDoneNumbers(page)` | 「返回统计」按钮 / 结束复习回统计 / 复习结算的答对、答错数 |
 | `dueCount(page)` | 徽标上的待复习数量（读成数字） |
 | `storedFsrs(page)` / `storedCards(page)` / `dueMs(card)` | `kaishi-fsrs` 的调度状态 / 其中的卡 / 卡的到期毫秒 |
-| `EMPTY_FSRS` / `FSRS_STATE` | 空卡表（预置用）/ FSRS 的状态名（New、Learning、Review、Relearning） |
+| `EMPTY_FSRS` / `FSRS_STATE` / `fsrsWith` / `fsrsCard` / `laterCard` | 空卡表 / 状态名（New、Learning、Review、Relearning）/ 卡表 / 到期卡 / 未到期卡（预置用） |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 
