@@ -1,0 +1,167 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/** 页面上所有交互都通过 data-act 暴露，这里集中一处，避免测试里散落魔法字符串。 */
+export const act = (name: string): string => `[data-act="${name}"]`;
+
+export type Progress = { done: number; total: number; remaining: number };
+
+export type VerdictKind = 'ok' | 'bad' | 'skip';
+export type Verdict = { kind: VerdictKind; title: string; typed: string | null; readings: string[] };
+
+const VERDICT_TITLES: Record<string, VerdictKind> = { 答对了: 'ok', 不对: 'bad', 已跳过: 'skip' };
+
+// ---- 页面状态
+
+/** 处于答题状态（显示输入框）。 */
+export async function expectQuiz(page: Page): Promise<void> {
+  await expect(page.locator('#qf'), '应处于答题状态').toBeVisible();
+  await expect(page.locator('#in')).toBeVisible();
+}
+
+/** 结算页可见。 */
+export async function expectDone(page: Page): Promise<void> {
+  await expect(page.locator('#app h2.head'), '进入结算页时应显示「本轮结束」').toHaveText('本轮结束');
+  await expect(page.locator('#app .lede').first()).toContainText(/共\s*\d+\s*题/);
+}
+
+/** 答题进度（仅答题状态可用）。 */
+export async function progress(page: Page): Promise<Progress> {
+  const meta = await page.locator('#app .meta').first().innerText();
+  const match = meta.match(/已完成\s*(\d+)\s*\/\s*(\d+)，剩余\s*(\d+)/);
+  expect(match, `进度文案不符合预期：${meta}`).not.toBeNull();
+  return { done: Number(match![1]), total: Number(match![2]), remaining: Number(match![3]) };
+}
+
+/** 当前题目的词头。 */
+export async function currentHeadword(page: Page): Promise<string> {
+  const text = await page.locator('#app h2.head').first().innerText();
+  return text.trim();
+}
+
+// ---- 导航
+
+/** 点击「开始/再练一轮」并等待进入答题状态。 */
+export async function startRound(page: Page): Promise<void> {
+  await page.locator(act('start')).first().click();
+  await expectQuiz(page);
+}
+
+/** 首页上的「继续上一轮」按钮。 */
+export function resumeLabel(page: Page): Locator {
+  return page.locator(`#opts ${act('resume')}`);
+}
+
+/** 点「继续上一轮」并等待回到答题状态。 */
+export async function resumeRound(page: Page): Promise<void> {
+  await resumeLabel(page).click();
+  await expectQuiz(page);
+}
+
+/** 答题中返回设置页（进度保留在 localStorage）。 */
+export async function goHome(page: Page): Promise<void> {
+  await page.locator(act('home')).first().click();
+  await expect(page.locator('#opts'), '应回到设置页').toBeVisible();
+}
+
+/** 刷新页面并等待应用重新渲染。 */
+export async function reloadApp(page: Page): Promise<void> {
+  await page.reload({ waitUntil: 'load' });
+  await expect(page.locator('#app')).not.toBeEmpty();
+}
+
+// ---- 答题
+
+/** 在输入框答题并确认进入了答案视图。 */
+export async function submitAnswer(page: Page, text: string): Promise<void> {
+  await page.locator('#in').fill(text);
+  await page.locator('#in').press('Enter');
+  await expect(page.locator('#app .verdict'), '提交后应显示判定结果').toBeVisible();
+}
+
+/** 输入 d：本词本轮不再出现，直接进入下一题（不显示判定视图）。 */
+export async function dropCurrent(page: Page): Promise<void> {
+  await page.locator('#in').fill('d');
+  await page.locator('#in').press('Enter');
+  await expect(page.locator('#app .verdict'), '不再出现时不应显示判定视图').toHaveCount(0);
+}
+
+/** 从答案视图进入下一题。 */
+export async function nextCard(page: Page): Promise<void> {
+  await page.locator(act('next')).click();
+}
+
+/** 答对当前题：读出当前词头的读音并提交，返回该词头。 */
+export async function answerCorrectly(page: Page): Promise<string> {
+  const word = await currentHeadword(page);
+  const readings = await acceptedReadings(page, word);
+  await submitAnswer(page, readings[0]);
+  expect((await verdict(page)).kind, `「${word}」应判为答对`).toBe('ok');
+  return word;
+}
+
+// ---- 读取结果
+
+/** 读取答案视图的判定结果。 */
+export async function verdict(page: Page): Promise<Verdict> {
+  const box = page.locator('#app .verdict');
+  await expect(box).toBeVisible();
+  const title = (await box.locator('h3').innerText()).trim();
+  const kind = VERDICT_TITLES[title];
+  expect(kind, `未知的判定文案：${title}`).toBeDefined();
+
+  const typedLine = page.locator('#app .readline').filter({ hasText: '你的答案' });
+  const typed = (await typedLine.count()) ? (await typedLine.innerText()).replace(/^你的答案：/, '').trim() : null;
+  const readings = await page.locator('#app .kana').allInnerTexts();
+  return { kind, title, typed, readings: readings.map((r) => r.trim()) };
+}
+
+/** 答案视图里「正确读音」那一行的全文。 */
+export async function correctReadingsLine(page: Page): Promise<string> {
+  return page.locator('#app .readline').filter({ hasText: '正确读音' }).innerText();
+}
+
+/** 结算页「需要再看的词」里的词头，按显示顺序。 */
+export async function missedWords(page: Page): Promise<string[]> {
+  const items = page.locator('#app .missed li');
+  const words: string[] = [];
+  for (const item of await items.all()) {
+    words.push((await item.locator('span[lang="ja"]').first().innerText()).trim());
+  }
+  return words;
+}
+
+// ---- 数据夹具
+
+type DeckEntry = { w: string; a: string[] };
+
+/**
+ * 读取页面内嵌的牌组数据（DECK）。
+ *
+ * 这是页面的数据夹具，不是被测行为：要做「答对」的用例必须知道正确答案。
+ * DECK 在页面脚本里是全局词法绑定，用 eval 可以取到。
+ */
+async function readDeck(page: Page): Promise<DeckEntry[]> {
+  const deck = await page.evaluate(() => eval('DECK') as DeckEntry[]);
+  expect(deck.length, '页面应内嵌词表数据').toBeGreaterThan(0);
+  return deck;
+}
+
+/** 该词条的全部可用读音。 */
+export async function acceptedReadings(page: Page, word: string): Promise<string[]> {
+  const entry = (await readDeck(page)).find((d) => d.w === word);
+  expect(entry, `牌组数据里应能找到词条「${word}」`).toBeDefined();
+  expect(entry!.a.length, `词条「${word}」应有读音`).toBeGreaterThan(0);
+  return entry!.a;
+}
+
+/** 内嵌词表里前若干个含汉字的词头。 */
+export async function deckWords(page: Page, count: number): Promise<string[]> {
+  const kanji = (await readDeck(page)).filter((d) => /[\u3400-\u9fff\uf900-\ufaff]/.test(d.w));
+  expect(kanji.length, `内嵌词表里应至少有 ${count} 个含汉字的词条`).toBeGreaterThanOrEqual(count);
+  return kanji.slice(0, count).map((d) => d.w);
+}
+
+/** 平假名读音转成片假名，用来验证两种假名等价。 */
+export function toKatakana(reading: string): string {
+  return reading.replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 96));
+}

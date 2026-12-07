@@ -1,0 +1,65 @@
+# 浏览器测试基线
+
+用 Playwright 在无头 Chromium 里加载**已生成的** `index.html`，验证中文首页设置、开始一轮、答对/答错/跳过、结算和继续上一轮。
+
+## 一条命令
+
+```bash
+npm install          # 首次，只装 @playwright/test（devDependency）
+npx playwright install chromium   # 首次，下载/复用浏览器
+npm test             # 跑全部用例
+```
+
+`npm test` 会自己起一个只读静态服务器（`tests/e2e/static-server.js`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时可用 `KAISHI_TEST_PORT` 换一个。
+
+## 为什么用静态服务器
+
+页面把设置、统计和答题进度都存在 `localStorage`。`file://` 页面的 `localStorage` 行为不可靠，所以测试通过 `http://127.0.0.1` 加载同一份 HTML，源固定、可预置。
+
+## 数据来源固定，不依赖真实用户
+
+- 每个用例都在新的浏览器上下文里运行，等于全新用户。
+- 需要初始状态时，用 `openApp(page, { storage: {...} })` 预置 `localStorage`（会自动 `JSON.stringify`），例如：
+
+  ```ts
+  await openApp(page, { storage: { 'kaishi-set': settings({ count: 3 }) } });
+  ```
+
+  铺底只发生在首次导航，刷新页面后保留页面自己写下的进度。
+- 需要「正确答案」时，从页面内嵌词表（`DECK`）读取——这是数据夹具，不是被测行为。
+
+## 目录
+
+```
+playwright.config.ts        测试配置（无头、超时、静态服务器）
+tests/e2e/static-server.js  只读静态服务器
+tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
+tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
+tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round
+```
+
+## 可复用的辅助函数
+
+后续的语言切换、统计和自由挑战测试直接用这些，不必重写选择器：
+
+| 辅助函数 | 用途 |
+| --- | --- |
+| `openApp(page, { storage })` | 预置 `localStorage` 后加载生成页 |
+| `readStored<T>(page, key)` | 读取 `kaishi-set` / `kaishi-stats` / `kaishi-session` |
+| `settings({...})` | 基线测试设置（10 题、关闭自动朗读） |
+| `setting(page, name, value?)` | 首页选项控件 |
+| `availableCount(page)` / `tally(page)` | 可用词数 / 顶部累计统计行 |
+| `expectHome` / `expectQuiz` / `expectDone` | 三个界面状态的断言 |
+| `startRound` / `resumeRound` / `goHome` / `reloadApp` | 导航 |
+| `submitAnswer(text)` / `answerCorrectly()` / `dropCurrent()` / `nextCard()` | 答题动作 |
+| `verdict(page)` | 判定结果（答对了/不对/已跳过、你的答案、读音列表） |
+| `progress(page)` / `missedWords(page)` | 本轮进度 / 结算页错词 |
+| `deckWords(page, n)` / `acceptedReadings(page, word)` | 词表夹具 |
+
+新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
+
+## 失败时
+
+- 断言信息是中文，并带上实际收到的值。
+- 失败用例的截图、trace 和最后页面快照在 `test-results/`（已 gitignore）。
+- 单条用例默认 60s 超时，避免卡死。
