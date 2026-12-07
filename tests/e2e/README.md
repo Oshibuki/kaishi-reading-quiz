@@ -35,7 +35,7 @@ playwright.config.ts        测试配置（无头、超时、静态服务器）
 tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
-tests/e2e/helpers/stats.ts  统计页：进入/返回、按名字读数、词条列表、搜索与翻页
+tests/e2e/helpers/stats.ts  统计页：进入/返回、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
                             language / language-default / layout / stats
 ```
@@ -44,7 +44,9 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
 `layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本不横向溢出。
 `stats.spec.ts` 验证统计页：首页与结算页的入口和返回、累计/本轮数字、旧结构（`w[词]` 为数字）自动迁移、
-异形词归并到规范词头、中英文标签切换、词条列表的 Top 50 与搜索翻页、刷新后仍在。
+异形词归并到规范词头、中英文标签切换、词条列表的 Top 50 与搜索翻页、刷新后仍在；
+以及词条掌握度（答对/答错累计、最近结果、连续答对，跳过不写）、清空统计的二次确认与取消、
+清空不影响会话与设置、1476 条数据默认只渲染一页。
 
 ## 可复用的辅助函数
 
@@ -69,6 +71,9 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 | `openStats(page)` / `backFromStats(page)` | 进入统计页 / 返回进入前的页面 |
 | `statsNumbers(page)` | 统计页上的累计与本轮数字（按 `data-stat` 名字读取） |
 | `listWords(page)` / `searchWords(page, text)` / `pagerButton` / `pagerStatus` | 词条列表、搜索与翻页 |
+| `masteryRows(page)` / `listHeaders(page)` | 掌握度表格的每行数据（按 `data-mastery` 名字读取）与表头 |
+| `storedMastery(page, word)` | 某个词条在 `kaishi-stats` 里的掌握度记录 |
+| `askClearStats(page)` / `clearCancelButton` / `clearStats(page)` | 清空统计：只弹确认 / 取消 / 确认清空 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 

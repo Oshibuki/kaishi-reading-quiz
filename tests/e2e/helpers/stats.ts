@@ -1,4 +1,10 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import {
+  STORAGE,
+  readStored,
+  type StoredStats,
+  type WordStats,
+} from './app';
 
 /**
  * 统计页的对外契约：
@@ -71,6 +77,77 @@ export async function listWords(page: Page): Promise<string[]> {
   const words: string[] = [];
   for (const cell of await cells.all()) words.push((await cell.innerText()).trim());
   return words;
+}
+
+/** 词条掌握度的四个数字/结果，对应表格里的 `[data-mastery="名字"]`。 */
+export type MasteryName = 'ok' | 'bad' | 'last' | 'streak';
+
+/** 掌握度表格里的一行：词头加上四个掌握度单元格的文字。 */
+export type MasteryRow = { word: string } & Record<MasteryName, string>;
+
+/**
+ * 掌握度表格当前显示的所有行（按显示顺序）。
+ *
+ * 单元格用 `data-mastery` 标名，测试只按名字读数，不依赖列序。
+ */
+export async function masteryRows(page: Page): Promise<MasteryRow[]> {
+  return page.$$eval('#stats tbody tr', (rows) =>
+    rows.map((row) => {
+      const cell = (name: string): string =>
+        (row.querySelector(`[data-mastery="${name}"]`)?.textContent ?? '').trim();
+      return {
+        word: (row.querySelector('[lang="ja"]')?.textContent ?? '').trim(),
+        ok: cell('ok'),
+        bad: cell('bad'),
+        last: cell('last'),
+        streak: cell('streak'),
+      };
+    }),
+  );
+}
+
+/** 掌握度表格的表头文字（按列序）。 */
+export async function listHeaders(page: Page): Promise<string[]> {
+  const headers = page.locator('#stats thead th');
+  return (await headers.allInnerTexts()).map((text) => text.trim());
+}
+
+/** 打开清空统计的入口。 */
+export function clearStatsButton(page: Page): Locator {
+  return page.locator('[data-act="stats-clear"]');
+}
+
+/** 二次确认里的「确认清空」。 */
+export function clearConfirmButton(page: Page): Locator {
+  return page.locator('[data-act="stats-clear-confirm"]');
+}
+
+/** 二次确认里的「取消」。 */
+export function clearCancelButton(page: Page): Locator {
+  return page.locator('[data-act="stats-clear-cancel"]');
+}
+
+/** 点开清空统计，等待二次确认出现。 */
+export async function askClearStats(page: Page): Promise<void> {
+  await clearStatsButton(page).click();
+  await expect(clearConfirmButton(page), '清空统计需要二次确认').toBeVisible();
+}
+
+/** 点开清空统计并确认。 */
+export async function clearStats(page: Page): Promise<void> {
+  await askClearStats(page);
+  await clearConfirmButton(page).click();
+  await expect(clearConfirmButton(page), '确认后确认区应消失').toHaveCount(0);
+}
+
+/** 某个词条当前的掌握度，直接读 `kaishi-stats` 里那条记录；没有记录时为 undefined。 */
+export async function storedMastery(
+  page: Page,
+  word: string,
+): Promise<WordStats | undefined> {
+  const stats = await readStored<StoredStats>(page, STORAGE.stats);
+  const rec = stats?.w[word];
+  return typeof rec === 'number' ? { ok: rec, bad: 0 } : (rec as WordStats | undefined);
 }
 
 /** 统计页的搜索框。 */

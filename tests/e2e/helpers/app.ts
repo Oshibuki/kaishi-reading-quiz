@@ -87,8 +87,17 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
   return { ...BASE_SETTINGS, ...overrides };
 }
 
-/** 单个词条的累计统计：答对与答错次数。 */
-export type WordStats = { ok: number; bad: number };
+/**
+ * 单个词条的掌握度：累计答对、累计答错，最近一次结果与连续答对次数。
+ *
+ * 旧记录只有 `ok`/`bad`，页面加载时会补齐 `last`（未知为 null）与 `streak`（0）。
+ */
+export type WordStats = {
+  ok: number;
+  bad: number;
+  last?: 'ok' | 'bad' | null;
+  streak?: number;
+};
 
 /**
  * `kaishi-stats` 的存储契约。
