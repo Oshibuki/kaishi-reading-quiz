@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { openApp, langButton, setLanguage, settings, STORAGE } from './helpers/app';
+import { overflowAt } from './helpers/layout';
 import {
   currentHeadword,
   deckEntry,
@@ -11,28 +12,6 @@ import {
 } from './helpers/quiz';
 
 const WIDTHS = [320, 768, 1440];
-
-/** 页面上任何超出视口右边界的元素：横向溢出会让手机用户左右滑动。 */
-async function overflowAt(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const doc = document.documentElement;
-    const offenders: string[] = [];
-    if (doc.scrollWidth > doc.clientWidth + 1) {
-      offenders.push(`document ${doc.scrollWidth} > ${doc.clientWidth}`);
-    }
-    const nodes = document.querySelectorAll('#app, #app *, header, header *');
-    for (const node of Array.from(nodes)) {
-      const el = node as HTMLElement;
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.right > doc.clientWidth + 1) {
-        offenders.push(
-          `${el.tagName.toLowerCase()}.${el.className || '-'} right=${Math.round(rect.right)} width=${Math.round(rect.width)}`,
-        );
-      }
-    }
-    return offenders;
-  });
-}
 
 for (const width of WIDTHS) {
   test(`英文模式在 ${width}px 宽度下不横向溢出（首页/答题/答案/结算）`, async ({ page }) => {

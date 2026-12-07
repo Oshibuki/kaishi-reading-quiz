@@ -36,8 +36,10 @@ tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：进入/返回、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
+tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
+tests/e2e/helpers/layout.ts     横向溢出检查（layout 与 challenge 共用）
 tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
-                            language / language-default / layout / stats
+                            language / language-default / layout / stats / challenge
 ```
 
 `language*.spec.ts` 验证中英文切换：英文模式下各页文案、词头与读音保持日语、状态不丢、选择记忆、
@@ -47,6 +49,10 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 异形词归并到规范词头、中英文标签切换、词条列表的 Top 50 与搜索翻页、刷新后仍在；
 以及词条掌握度（答对/答错累计、最近结果、连续答对，跳过不写）、清空统计的二次确认与取消、
 清空不影响会话与设置、1476 条数据默认只渲染一页。
+`challenge.spec.ts` 验证自由挑战：首页入口与「至少一项结束条件」的限制、复用筛选与出题顺序、
+题数/正确率/时间三类结束条件（到时无交互也会结算）、随时手动结束、结果计入累计统计与掌握度、
+统计页「本轮」显示本次挑战、不写入也不覆盖 `kaishi-session`、刷新即结束、切换语言保持计时/当前题/已输入内容，
+以及 320 / 768 / 1440 下的布局与计时刷新不打断输入。
 
 ## 可复用的辅助函数
 
@@ -74,6 +80,14 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 | `masteryRows(page)` / `listHeaders(page)` | 掌握度表格的每行数据（按 `data-mastery` 名字读取）与表头 |
 | `storedMastery(page, word)` | 某个词条在 `kaishi-stats` 里的掌握度记录 |
 | `askClearStats(page)` / `clearCancelButton` / `clearStats(page)` | 清空统计：只弹确认 / 取消 / 确认清空 |
+| `challenge({...})` / `CHALLENGE_KEY` | 自由挑战的结束条件（预置到 `kaishi-challenge`） |
+| `challengeEntry(page)` / `challengeForm(page, name)` / `expectChallengeHome(page)` | 首页入口按钮 / 结束条件控件 / 首页有入口 |
+| `startChallenge(page)` / `expectChallengeQuiz(page)` / `expectChallengeDone(page)` | 开始挑战 / 挑战答题中 / 挑战结算页 |
+| `challengeProgress(page)` / `remainingTime(page)` / `secondsOf(text)` | 已答与答对数 / 剩余时间 / mm:ss 转秒 |
+| `challengeNumbers(page)` / `challengeReason(page)` | 结算页的本次统计（`data-chal` 读数）/ 结束原因 |
+| `challengeAnswerCorrectly(page)` / `challengeAnswerWrong(page)` / `challengeSubmit(page, text)` | 挑战里答对 / 答错 / 提交任意输入 |
+| `endChallenge(page)` | 在答题或答案视图里手动结束挑战 |
+| `overflowAt(page)` | 横向溢出元素列表（布局用例共用） |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 
