@@ -72,8 +72,21 @@ kbd{font:12px/1 system-ui,sans-serif;border:1px solid var(--rule);border-radius:
 .missed{padding-left:22px}
 .missed li{margin:8px 0}
 .sum-h{font-size:17px;line-height:1.4;font-weight:700;color:var(--ai);margin:26px 0 0}
+/* 统计页：纯 HTML/CSS 卡片与表格，不引图表库 */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0 0;padding:0;list-style:none}
+.card{border:1px solid var(--rule);border-radius:2px;background:var(--card);padding:10px 12px}
+.card b{display:block;font-size:26px;line-height:1.25;font-weight:700;font-variant-numeric:tabular-nums}
+.card span{display:block;margin-top:2px;color:var(--mute);font-size:13px;line-height:1.5}
+.srch{margin:12px 0 0}
+.srch input{font:inherit;font-size:15px;width:100%;max-width:100%;color:var(--ink);background:var(--card);border:1px solid var(--rule);border-radius:2px;padding:9px 11px}
+.tbl{width:100%;margin:12px 0 0;border-collapse:collapse;table-layout:fixed}
+.tbl th,.tbl td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--rule);font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.tbl thead th{color:var(--mute);font-size:13px;font-weight:400;border-bottom-width:2px}
+.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:5.5em}
+.stats-entry{margin:22px 0 0}
+.pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
 /* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
-.lede,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,#app{overflow-wrap:anywhere}
+.lede,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,#app{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -138,7 +151,14 @@ const STRINGS = {
     next:'下一题', seeResults:'查看结果',
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
     reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
-    practiceAgain:'再练一轮', backToSettings:'返回设置'
+    practiceAgain:'再练一轮', backToSettings:'返回设置',
+    statsOpen:'查看统计', statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
+    statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
+    statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
+    statsRoundRedo:'错词重做次数',
+    statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
+    statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
+    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页', statsBack:'返回'
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
@@ -171,7 +191,14 @@ const STRINGS = {
     next:'Next', seeResults:'See results',
     doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
-    practiceAgain:'Practice again', backToSettings:'Back to settings'
+    practiceAgain:'Practice again', backToSettings:'Back to settings',
+    statsOpen:'View stats', statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
+    statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
+    statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
+    statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
+    statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
+    statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
+    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}', statsBack:'Back'
   }
 };
 // 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
@@ -207,7 +234,42 @@ function setLang(lang){
 }
 
 let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
-let ST = Object.assign({n:0, ok:0, w:{}}, LS.g('kaishi-stats', {}));
+
+// ---- 统计与语言的解耦：键用规范词头，别名把已知异形词归并到同一词头
+// DECK 的 w 已是规范词头，英文卡包原文放在 ew；这里从数据里补别名，再留一张兜底表
+const ALIAS = {'連れて来る': '連れてくる'};
+const canon = w => ALIAS[w] || w;
+for (const d of DECK) if (d.ew && d.ew !== d.w) ALIAS[d.ew] = d.w;
+const BY_WORD = new Map(DECK.map(d => [d.w, d]));
+
+// 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:{ok:答对, bad:答错}}}
+const STATS_V = 2;
+const newStats = () => ({v: STATS_V, n: 0, ok: 0, w: {}});
+const asCount = v => Math.max(0, Math.trunc(Number(v)) || 0);
+// 旧版本把 w[词] 直接存成「答对次数」的数字；迁移时保留这个数字，答错次数记为 0
+function normalizeStats(raw){
+  const st = newStats();
+  if (!raw || typeof raw !== 'object') return {st, changed: false};
+  let changed = raw.v !== STATS_V;
+  st.n = asCount(raw.n);
+  st.ok = asCount(raw.ok);
+  const src = (raw.w && typeof raw.w === 'object') ? raw.w : {};
+  for (const key of Object.keys(src)) {
+    const val = src[key];
+    let rec;
+    if (typeof val === 'number') { rec = {ok: asCount(val), bad: 0}; changed = true; }
+    else if (val && typeof val === 'object') rec = {ok: asCount(val.ok), bad: asCount(val.bad)};
+    else { changed = true; continue; }
+    const k = canon(key);
+    if (k !== key) changed = true;
+    const prev = st.w[k];
+    st.w[k] = prev ? {ok: prev.ok + rec.ok, bad: prev.bad + rec.bad} : rec;
+  }
+  return {st, changed};
+}
+const loadedStats = normalizeStats(LS.g('kaishi-stats', null));
+let ST = loadedStats.st;
+if (loadedStats.changed) LS.s('kaishi-stats', ST);
 const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
 // katakana -> hiragana, full-width normalisation, drop spaces: makes "シタ", "した" and "ｼﾀ" equivalent
 const hira = s => s.normalize('NFKC').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, '');
@@ -221,7 +283,12 @@ function pool(){
     && (!S.maxLen || [...d.w].length <= 4));
 }
 
+// 本轮统计：total / firstOk 是本轮题数与首次答对；skip、redo 随本轮清零
 let phase = 'home', Q = [], total = 0, cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
+let roundSkip = 0, roundRedo = 0, statsFrom = 'home';
+
+// 某个词头的统计记录（按规范词头归并）
+const wordRec = w => ST.w[canon(w)] || {ok: 0, bad: 0};
 
 function start(){
   let p = pool();
@@ -229,21 +296,22 @@ function start(){
   if (S.order === 'rand') {
     for (let i = p.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [p[i], p[j]] = [p[j], p[i]]; }
   } else {
-    p.sort((a, b) => ((ST.w[a.w] || 0) - (ST.w[b.w] || 0)) || a.f - b.f);
+    p.sort((a, b) => (wordRec(a.w).ok - wordRec(b.w).ok) || a.f - b.f);
   }
   if (S.count) p = p.slice(0, S.count);
   Q = p.map(d => ({d, miss: 0}));
-  total = Q.length; missed = []; firstOk = 0;
+  total = Q.length; missed = []; firstOk = 0; roundSkip = 0; roundRedo = 0;
   cur = Q[0]; phase = 'quiz'; draw();
 }
 
 function judge(ok, typed){
   lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
   ST.n++;
-  if (ok) { ST.ok++; ST.w[cur.d.w] = (ST.w[cur.d.w] || 0) + 1; if (!cur.miss) firstOk++; }
+  const key = canon(cur.d.w), rec = ST.w[key] || (ST.w[key] = {ok: 0, bad: 0});
+  if (ok) { ST.ok++; rec.ok++; if (!cur.miss) firstOk++; } else rec.bad++;
   LS.s('kaishi-stats', ST);
   Q.shift();
-  if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) Q.splice(Math.min(3, Q.length), 0, cur); }
+  if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); roundRedo++; } }
   phase = 'answer'; draw(true);
 }
 
@@ -251,6 +319,7 @@ function resolve(kind){
   stop();
   if (kind === 'drop') { Q.shift(); if (!Q.length) phase = 'done'; else cur = Q[0]; return draw(); }
   lastCard = cur.d; lastResult = {kind:'skip'};
+  roundSkip++;
   Q.shift(); addMissed(cur.d); phase = 'answer'; draw(true);
 }
 
@@ -330,7 +399,8 @@ function homeHTML(){
     <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${t('autoLabel')}</label>
   </fieldset>
   ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${T('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${T('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${T('start', {n: n2})}</button>`}
-</form>`;
+</form>
+<p class="stats-entry"><button class="link" type="button" data-act="stats">${t('statsOpen')}</button></p>`;
 }
 
 function quizHTML(){
@@ -396,20 +466,75 @@ function doneHTML(){
   <h2 class="head sm">${t('doneTitle')}</h2>
   <p class="lede">${T('doneSummary', {n: total, k: firstOk})}</p>
   ${missed.length ? `<p class="sum-h">${t('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${t('allFirstOk')}</p>`}
-  <div class="nav"><button class="btn primary" type="button" data-act="start">${t('practiceAgain')}</button><button class="btn" type="button" data-act="home">${t('backToSettings')}</button></div>
+  <div class="nav"><button class="btn primary" type="button" data-act="start">${t('practiceAgain')}</button><button class="btn" type="button" data-act="home">${t('backToSettings')}</button><button class="btn" type="button" data-act="stats">${t('statsOpen')}</button></div>
+</section>`;
+}
+
+// ---- 统计页：累计（跨语言共享）+ 本轮；数字都用 data-stat 标名，与语言无关
+const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
+let statsQuery = '', statsPage = 1;
+
+// 列表只依赖统计键：词头按规范词头显示，作答次数多的在前，同次数按词频
+function statsRows(){
+  const q = statsQuery.trim().toLowerCase();
+  const rows = [];
+  for (const key of Object.keys(ST.w)) {
+    const rec = ST.w[key], d = BY_WORD.get(key), n = rec.ok + rec.bad;
+    if (!n) continue;
+    if (q && !(key.toLowerCase().includes(q) || (d && d.ew && d.ew.toLowerCase().includes(q)))) continue;
+    rows.push({w: key, n, f: d ? d.f : Infinity});
+  }
+  rows.sort((a, b) => (b.n - a.n) || (a.f - b.f) || (a.w < b.w ? -1 : a.w > b.w ? 1 : 0));
+  return rows;
+}
+
+function statsListHTML(){
+  const rows = statsRows();
+  const pages = Math.max(1, Math.ceil(rows.length / STATS_PAGE));
+  statsPage = Math.min(Math.max(1, statsPage), pages);
+  const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
+  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num">${r.n}</td></tr>`).join('');
+  const table = shown.length
+    ? `<table class="tbl"><thead><tr><th scope="col">${t('statsWord')}</th><th class="num" scope="col">${t('statsAnswered')}</th></tr></thead><tbody>${body}</tbody></table>`
+    : `<p class="hint">${statsQuery.trim() ? t('statsNoMatch') : t('statsEmpty')}</p>`;
+  const pager = pages > 1
+    ? `<div class="pager"><button class="btn" type="button" data-act="stats-prev"${statsPage <= 1 ? ' disabled' : ''}>${t('statsPrev')}</button><span id="stats-pager-status" class="meta">${T('statsPage', {i: statsPage, n: pages})}</span><button class="btn" type="button" data-act="stats-next"${statsPage >= pages ? ' disabled' : ''}>${t('statsNext')}</button></div>`
+    : '';
+  return table + pager;
+}
+
+const renderStatsList = () => { const box = $('#stats-list'); if (box) box.innerHTML = statsListHTML(); };
+
+function statsHTML(){
+  const acc = ST.n ? Math.round(ST.ok * 100 / ST.n) + '%' : '—';
+  const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
+  return `<section id="stats">
+  <h2 class="head sm">${t('statsTitle')}</h2>
+  <p class="sum-h">${t('statsAllTime')}</p>
+  <ul class="cards">${card('total', ST.n, t('statsTotal'))}${card('correct', ST.ok, t('statsCorrect'))}${card('accuracy', acc, t('statsAccuracy'))}</ul>
+  <p class="sum-h">${t('statsRound')}</p>
+  <ul class="cards">${card('round-total', total, t('statsRoundTotal'))}${card('round-first-ok', firstOk, t('statsRoundFirstOk'))}${card('round-skip', roundSkip, t('statsRoundSkip'))}${card('round-redo', roundRedo, t('statsRoundRedo'))}</ul>
+  <p class="sum-h">${t('statsWords')}</p>
+  <form class="srch" id="stats-search-form" role="search">
+    <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${t('statsSearch')}" aria-label="${t('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
+  </form>
+  <div id="stats-list">${statsListHTML()}</div>
+  <div class="nav"><button class="btn" type="button" data-act="stats-back">${t('statsBack')}</button></div>
 </section>`;
 }
 
 function saveSession(){
-  LS.s('kaishi-session', {phase, total, firstOk, Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
+  LS.s('kaishi-session', {phase, total, firstOk, skip: roundSkip, redo: roundRedo, from: statsFrom,
+    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
 }
 function restoreSession(){
   const s = LS.g('kaishi-session', null);
   if (!s || !Array.isArray(s.Q)) return;
-  const find = w => DECK.find(d => d.w === w);
+  const find = w => BY_WORD.get(w);
   Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
   missed = (s.missed || []).map(find).filter(Boolean);
   total = s.total || Q.length; firstOk = s.firstOk || 0;
+  roundSkip = s.skip || 0; roundRedo = s.redo || 0; statsFrom = s.from === 'done' ? 'done' : 'home';
   lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
   cur = Q[0] || null;
   phase = s.phase || 'home';
@@ -417,8 +542,16 @@ function restoreSession(){
   if (phase === 'quiz' && !Q.length) phase = 'done';
 }
 
+// 统计页的入口与返回：记下进来时的页面，返回时回到原处
+function openStats(){
+  stop();
+  if (phase !== 'stats') statsFrom = phase === 'done' ? 'done' : 'home';
+  statsQuery = ''; statsPage = 1;
+  phase = 'stats'; draw();
+}
+
 function draw(play){
-  $('#app').innerHTML = phase === 'home' ? homeHTML() : phase === 'quiz' ? quizHTML() : phase === 'answer' ? answerHTML() : doneHTML();
+  $('#app').innerHTML = phase === 'home' ? homeHTML() : phase === 'quiz' ? quizHTML() : phase === 'answer' ? answerHTML() : phase === 'stats' ? statsHTML() : doneHTML();
   $('#tally').textContent = ST.n ? T('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : t('tallyNone');
   if (phase === 'quiz') $('#in').focus();
   saveSession();
@@ -434,6 +567,10 @@ document.addEventListener('click', e => {
   const a = b.dataset.act, k = +b.dataset.k;
   if (a === 'start') start();
   else if (a === 'home') { stop(); phase = 'home'; draw(); }
+  else if (a === 'stats') openStats();
+  else if (a === 'stats-back') { phase = statsFrom; draw(); }
+  else if (a === 'stats-prev') { statsPage = Math.max(1, statsPage - 1); renderStatsList(); }
+  else if (a === 'stats-next') { statsPage += 1; renderStatsList(); }
   else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
   else if (a === 'skip') resolve('skip');
   else if (a === 'drop') resolve('drop');
@@ -441,7 +578,15 @@ document.addEventListener('click', e => {
   else if (a === 'play') { stop(); const r = lastCard.r[k]; playWord(r).then(ok => { if (!ok) say(plain(r[0])); }); }
   else if (a === 'say') { stop(); say(plain(lastCard.r[k][4])); }
 });
-document.addEventListener('submit', e => { if (e.target.id === 'qf') { e.preventDefault(); answer(); } });
+document.addEventListener('submit', e => {
+  if (e.target.id === 'qf') { e.preventDefault(); answer(); }
+  else if (e.target.id === 'stats-search-form') e.preventDefault();
+});
+// 搜索只重绘列表本身，输入框保持焦点
+document.addEventListener('input', e => {
+  if (e.target.id !== 'stats-search') return;
+  statsQuery = e.target.value; statsPage = 1; renderStatsList();
+});
 document.addEventListener('change', e => {
   const f = e.target.form;
   if (!f || f.id !== 'opts') return;
