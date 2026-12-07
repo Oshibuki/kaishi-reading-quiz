@@ -1,0 +1,96 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/**
+ * 统计页的对外契约：
+ * - 入口是 `[data-act="stats"]`（首页与结算页各一个）
+ * - 数字用 `[data-stat="名字"]` 标出名字，测试只按名字读数
+ * - `[data-act="stats-back"]` 返回进入前的页面
+ */
+export type StatName =
+  | 'total'
+  | 'correct'
+  | 'accuracy'
+  | 'round-total'
+  | 'round-first-ok'
+  | 'round-skip'
+  | 'round-redo';
+
+/** 统计页可见。 */
+export async function expectStats(page: Page): Promise<void> {
+  await expect(page.locator('#stats'), '应进入统计页').toBeVisible();
+}
+
+/** 某个数字卡片的元素。 */
+export function statValueEl(page: Page, name: StatName): Locator {
+  return page.locator(`#stats [data-stat="${name}"]`);
+}
+
+/** 读取某个数字卡片上的文字。 */
+export async function statValue(page: Page, name: StatName): Promise<string> {
+  const el = statValueEl(page, name);
+  await expect(el, `统计页应显示 ${name}`).toBeVisible();
+  return (await el.innerText()).trim();
+}
+
+/** 统计页上的全部数字，一次读齐。 */
+export async function statsNumbers(page: Page): Promise<Record<StatName, string>> {
+  const names: StatName[] = [
+    'total',
+    'correct',
+    'accuracy',
+    'round-total',
+    'round-first-ok',
+    'round-skip',
+    'round-redo',
+  ];
+  const out = {} as Record<StatName, string>;
+  for (const name of names) out[name] = await statValue(page, name);
+  return out;
+}
+
+/** 进入统计页的按钮（首页或结算页上的那个）。 */
+export function statsEntry(page: Page): Locator {
+  return page.locator('[data-act="stats"]').first();
+}
+
+/** 从当前页面进入统计页。 */
+export async function openStats(page: Page): Promise<void> {
+  await statsEntry(page).click();
+  await expectStats(page);
+}
+
+/** 点统计页的返回按钮。 */
+export async function backFromStats(page: Page): Promise<void> {
+  await page.locator('[data-act="stats-back"]').click();
+  await expect(page.locator('#stats'), '返回后应离开统计页').toHaveCount(0);
+}
+
+/** 统计页词条列表里当前显示的词头（按显示顺序）。 */
+export async function listWords(page: Page): Promise<string[]> {
+  const cells = page.locator('#stats tbody tr th[lang="ja"], #stats tbody tr td[lang="ja"]');
+  const words: string[] = [];
+  for (const cell of await cells.all()) words.push((await cell.innerText()).trim());
+  return words;
+}
+
+/** 统计页的搜索框。 */
+export function searchBox(page: Page): Locator {
+  return page.locator('#stats-search');
+}
+
+/** 在统计页的搜索框里输入（输入即过滤，不需要提交）。 */
+export async function searchWords(page: Page, text: string): Promise<void> {
+  const box = searchBox(page);
+  await expect(box, '统计页应有搜索框').toBeVisible();
+  await box.fill(text);
+}
+
+/** 翻页按钮。 */
+export function pagerButton(page: Page, direction: 'prev' | 'next'): Locator {
+  return page.locator(`[data-act="stats-${direction}"]`);
+}
+
+/** 页码状态文字（例如「第 1 / 2 页」）。 */
+export function pagerStatus(page: Page): Locator {
+  return page.locator('#stats-pager-status');
+}

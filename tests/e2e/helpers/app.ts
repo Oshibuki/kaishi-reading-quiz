@@ -87,12 +87,31 @@ export function settings(overrides: Partial<Settings> = {}): Settings {
   return { ...BASE_SETTINGS, ...overrides };
 }
 
-export type StoredStats = { n: number; ok: number; w: Record<string, number> };
+/** 单个词条的累计统计：答对与答错次数。 */
+export type WordStats = { ok: number; bad: number };
+
+/**
+ * `kaishi-stats` 的存储契约。
+ *
+ * `w[词头]` 是 v2 的对象结构；写成数字的是旧版本留下的「答对次数」，页面加载时会自动迁移。
+ */
+export type StoredStats = {
+  v?: number;
+  n: number;
+  ok: number;
+  w: Record<string, number | WordStats>;
+};
 
 export type StoredSession = {
-  phase: 'home' | 'quiz' | 'answer' | 'done';
+  phase: 'home' | 'quiz' | 'answer' | 'done' | 'stats';
   total: number;
   firstOk: number;
+  /** 本轮跳过次数（v2 起记录，旧会话没有这两个字段）。 */
+  skip?: number;
+  /** 本轮因答错被重排回队列的次数。 */
+  redo?: number;
+  /** 统计页是从哪个页面进来的，用于返回。 */
+  from?: 'home' | 'done';
   Q: [string, number][];
   missed: string[];
   last: string | null;
