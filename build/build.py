@@ -153,6 +153,12 @@ CSS_LINK = '<link rel="stylesheet" href="assets/app.css">'
 APP_SCRIPT = '<script type="module" src="assets/app.js"></script>'
 # app.js 里数据占位符的位置改放导入语句：DECK/ALIASES 来自 deck.js，录音按需从 assets/audio/ 取
 DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
+# 调度器是提交进 build/vendor/ 的 ESM 产物：原样复制进 assets/vendor/，页面按相对路径取
+FSRS_SOURCE = HERE / 'vendor' / 'fsrs.esm.js'
+FSRS_PLACEHOLDER = '/*__FSRS__*/'
+# app.js 里调度器占位符的位置改放导入语句：评分只用到建参数、建卡、两档评分与状态枚举
+FSRS_IMPORT = ("import {fsrs, generatorParameters, createEmptyCard, Rating, State} "
+               "from './vendor/fsrs.esm.js';")
 
 
 def site_page(shell):
@@ -181,20 +187,28 @@ def write_site(data_dir, out_dir):
     app = (HERE / 'app.js').read_text(encoding='utf-8')
     if app.count('/*__DATA__*/') != 1:
         raise ValueError('脚本中缺少 /*__DATA__*/ 占位符')
+    if app.count(FSRS_PLACEHOLDER) != 1:
+        raise ValueError(f'脚本中缺少 {FSRS_PLACEHOLDER} 占位符')
     page = site_page(shell)
     deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
+    # 调度器产物是构建输入之一：复制前就读进内存，缺文件时不会留下半成品目录
+    fsrs = FSRS_SOURCE.read_bytes()
 
     # 产物不提交，每次整目录重建：旧的资源不会残留
     if out.exists():
         shutil.rmtree(out)
     assets = out / 'assets'
     (assets / 'audio').mkdir(parents=True)
+    (assets / 'vendor').mkdir(parents=True)
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (assets / 'app.css').write_text(css, encoding='utf-8')
-    (assets / 'app.js').write_text(app.replace('/*__DATA__*/', DATA_IMPORT), encoding='utf-8')
+    (assets / 'app.js').write_text(
+        app.replace(FSRS_PLACEHOLDER, FSRS_IMPORT).replace('/*__DATA__*/', DATA_IMPORT),
+        encoding='utf-8')
     (assets / 'deck.js').write_text(deck_js(deck), encoding='utf-8')
+    (assets / 'vendor' / FSRS_SOURCE.name).write_bytes(fsrs)
     for name in audio:
         shutil.copyfile(data / 'audio' / name, assets / 'audio' / name)
     return len(deck), len(audio)

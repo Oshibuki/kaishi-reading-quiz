@@ -48,7 +48,9 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
-静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存。
+静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存；
+以及调度器随站点本地提供——断网（只放行 `127.0.0.1`）加载页面时 `assets/vendor/fsrs.esm.js` 由页面脚本自己 import 到，
+能建出第一张调度卡，且全程没有外部请求。
 
 `language*.spec.ts` 验证中英文切换：英文模式下各页与页脚文案、词头与读音保持日语、状态不丢、选择记忆、
 缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。

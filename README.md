@@ -106,6 +106,7 @@ npx playwright install chromium
 ## 实现说明
 
 - 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件分三份：`build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（逻辑，ES 模块）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、脚本、数据模块和录音。
+- FSRS 调度器以编译产物 `build/vendor/fsrs.esm.js` 提交入库（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`；`build/app.js` 第一行的 `/*__FSRS__*/` 占位符在构建时换成相对路径的 `import`。运行时因此没有任何 npm 依赖与外部请求，调度卡由页面自己算。
 - 数据是 ES 模块：`deck.js` 只 `export const DECK` / `ALIASES`（约 640 KB），页面 `import` 它。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。
 - `data/` 是提交的源数据（`deck.json` 与 `audio/*.mp3`），`dist/` 是生成产物（已 gitignore）。两者都由 `build/build.py` 处理，源文件与数据都靠 HTTP 加载，没有单文件产物，也不支持离线打开。
 - 进度、当前视图和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
