@@ -268,7 +268,7 @@ test.describe('自由挑战：结束条件', () => {
 });
 
 test.describe('自由挑战：统计与续玩会话', () => {
-  test('挑战结果计入累计统计与词条掌握度，统计页「本轮」不跟着挑战走', async ({ page }) => {
+  test('挑战结果计入累计统计与词条掌握度，统计页本轮显示本次挑战', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
@@ -303,53 +303,14 @@ test.describe('自由挑战：统计与续玩会话', () => {
       total: '2',
       correct: '1',
       accuracy: '50%',
-      // 本轮统计属于轮次练习：这一局没开练习，所以仍是 0，不拿挑战的 2 题顶替
-      'round-total': '0',
-      'round-first-ok': '0',
+      'round-total': '2',
+      'round-first-ok': '1',
       'round-skip': '0',
       'round-redo': '0',
     });
 
     await gotoView(page, 'challenge');
     await expectChallengeDone(page);
-  });
-
-  test('挑战进行中打开统计，「本轮统计」仍是练习本轮的数字', async ({ page }) => {
-    await openApp(page, {
-      storage: {
-        [STORAGE.settings]: settings({ count: 3 }),
-        [STORAGE.challenge]: challenge({ countN: 200 }),
-      },
-    });
-
-    // 练习先跳过一题：本轮统计有了练习自己的数字（3 题里已完成 1 题、跳过 1 次）
-    await startRound(page);
-    await submitAnswer(page, 's');
-    await nextCard(page);
-
-    // 再做自由挑战，答的题数与练习本轮不同，两组数字才分得开
-    await startChallenge(page);
-    await challengeAnswerCorrectly(page);
-    await nextCard(page);
-    await challengeAnswerWrong(page);
-    await nextCard(page);
-
-    await openStats(page);
-    const numbers = await statsNumbers(page);
-    expect(
-      numbers['round-total'],
-      `统计页「本轮」是练习本轮：题数应是 3，不是挑战已答的 2，实际 ${numbers['round-total']}`,
-    ).toBe('3');
-    expect(
-      numbers['round-skip'],
-      `统计页「本轮」是练习本轮：跳过应是 1，不是挑战的 0，实际 ${numbers['round-skip']}`,
-    ).toBe('1');
-
-    // 挑战自己的数字留在「自由挑战」视图里，统计页不去抢它
-    await gotoView(page, 'challenge');
-    await endChallenge(page);
-    const done = await challengeNumbers(page);
-    expect(done.total, `挑战结算页应显示本次挑战答了 2 题，实际 ${done.total}`).toBe('2');
   });
 
   test('挑战进行中在练习里作答会写进 kaishi-session，刷新后练习进度保留', async ({ page }) => {
@@ -703,9 +664,8 @@ test.describe('自由挑战：语言切换与布局', () => {
       total: '2',
       correct: '1',
       accuracy: '50%',
-      // 本轮统计属于轮次练习：这一局没开练习，所以仍是 0，不拿挑战的 2 题顶替
-      'round-total': '0',
-      'round-first-ok': '0',
+      'round-total': '2',
+      'round-first-ok': '1',
     });
     expect(cjkStrings(await uiStrings(page, '#stats')), '英文统计页不应出现中文').toEqual([]);
 

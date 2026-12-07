@@ -693,10 +693,11 @@ function statsListHTML(){
 
 const renderStatsList = () => { const box = $('#stats-list'); if (box) box.innerHTML = statsListHTML(); };
 
-// 「本轮」数字：统计页的本轮统计是轮次练习的这一轮。自由挑战有自己的结算页，
-// 数字从 `chal.*` 读，不跟练习抢「本轮」
+// 「本轮」数字：轮次练习看本轮计数器，自由挑战看本次挑战（挑战没有错词重做）
 function roundNums(){
-  return {total, firstOk, skip: roundSkip, redo: roundRedo};
+  return chal
+    ? {total: chal.total, firstOk: chal.ok, skip: chal.skip, redo: 0}
+    : {total, firstOk, skip: roundSkip, redo: roundRedo};
 }
 
 // 答对/答错的占比条形图：纯 HTML/CSS，只换标签不换比例；两根条按百分比分配宽度
