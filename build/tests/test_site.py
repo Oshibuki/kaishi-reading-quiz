@@ -1,7 +1,7 @@
 """`build.py site` 子命令的外部行为测试。
 
 只通过命令行调用 build/build.py site，断言磁盘上的产物（dist/ 里的页面与静态资源），
-不导入构建模块，也不断言内部实现细节。
+不导入构建模块，也不断言 build.py 的内部实现细节。
 """
 import json
 import subprocess
@@ -76,7 +76,7 @@ class SiteCommandTest(unittest.TestCase):
             self.assertIn("import {DECK, ALIASES} from './deck.js';", app)
             self.assertNotIn('/*__DATA__*/', app, '数据占位符应被导入语句替换')
             self.assertNotIn('const DECK=', app, 'DECK 应由 deck.js 导入，不再内联')
-            self.assertNotIn('const AUDIO=', app, '站点构建不再有 AUDIO 映射表')
+            self.assertNotIn('AUDIO', app, '脚本里不应残留 AUDIO 映射（单文件构建已删除）')
             self.assertNotIn('data:audio', app, '脚本里不应出现 base64 录音')
             self.assertIn("'assets/audio/'", app, '录音应按需从 assets/audio/ 取')
 
@@ -150,7 +150,8 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertFalse((out / 'index.html').exists(), '失败时不应留下半成品')
 
-
+    def test_deck_module_carries_the_single_alias_table(self):
+        """别名表只此一份：由构建注入 deck.js，形如 {'連れて来る': '連れてくる'}。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
@@ -159,7 +160,8 @@ class SiteCommandTest(unittest.TestCase):
             aliases = json.loads(deck_js.split('export const ALIASES=', 1)[1].rstrip().rstrip(';'))
             self.assertEqual(aliases, {'連れて来る': '連れてくる'})
 
-
+    def test_stylesheet_is_copied_byte_for_byte(self):
+        """样式表原样复制：dist/assets/app.css 与 build/app.css 逐字节相同。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
@@ -167,7 +169,7 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((out / 'assets' / 'app.css').read_bytes(),
                              (ROOT / 'build' / 'app.css').read_bytes())
 
-
+    def test_shipped_page_is_structure_only(self):
         """站点页面只剩结构：样式与脚本都外置，页面里没有任何内联数据。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
