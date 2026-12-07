@@ -11,6 +11,7 @@
 - **进度保存**：刷新页面或关闭后重新打开，都会回到原来的题目。未完成的一轮可以暂停，之后点「继续上一轮」接着做。
 - **键盘操作**：回车提交或进入下一题；输入 `s` 跳过（会显示答案）；输入 `d` 本轮不再出现该词。
 - **错题重做**：答错的词会在之后几题中再次出现，直到答对或达到重做次数上限。
+- **中英文界面**：顶部「中文 / EN」开关切换整页语言。英文模式用牌组自带的英文释义、注释和例句译文，词头与读音仍是日语原文；缺少英文内容时显示 `—`。首次访问按浏览器语言选择（`en*` 用英文，其余中文），之后记住选择。
 
 ## 使用
 
@@ -20,11 +21,18 @@
 
 ### 本地使用
 
-直接用浏览器打开 `index.html`。字体需要联网加载，断网时会回退到系统字体，功能不受影响。
+直接用浏览器打开 `index.html`。页面使用系统字体，无需联网加载。
 
 ## 重新生成页面
 
-`index.html` 已经内嵌了词条数据和录音。如果想换成别的牌组版本，或者修改了模板，可以运行：
+`index.html` 已经内嵌了词条数据和录音。仓库里没有中文卡包，现有中文数据来自已生成的页面，可以在此基础上附加英文义项：
+
+```bash
+python3 build/build.py --zh-html index.html \
+  --en-apkg "/path/to/Kaishi.1.5k.v2.4.3.apkg" -o index.html
+```
+
+也可以用中文卡包重新生成（旧用法）：
 
 ```bash
 python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
@@ -34,8 +42,15 @@ python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
 
 - Python 3.8 及以上（只使用标准库）
 - 命令行可用的 [ffmpeg](https://ffmpeg.org/)，用于把录音压缩为 24kbps 单声道 mp3
+- 命令行可用的 `zstd`，用于读取新版（`collection.anki21b`）卡包
 
-脚本支持 Anki 2.1 旧格式的 `.apkg`（内含 `collection.anki2` 和 JSON 格式的 `media` 文件）。生成的文件约 6.7MB，全部内容都在一个 HTML 文件里。
+脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据注入页面。生成的文件约 7 MB，全部内容都在一个 HTML 文件里。
+
+构建测试：
+
+```bash
+python3 -m unittest discover -s build/tests -v
+```
 
 ## 实现说明
 
@@ -52,8 +67,12 @@ python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
 
 ```
 index.html            页面（已生成，可直接使用）
-build/build.py        从 .apkg 生成 index.html 的脚本
+build/build.py        构建入口：读取中英文数据并生成 index.html
+build/apkg.py         读取新旧格式 .apkg，按字段名映射
+build/merge.py        中英文义项合并与异形词归一
+build/text.py         模板占位符替换与字段清理
 build/template.html   页面模板（不含数据）
+build/tests/          构建脚本的行为测试
 README.md
 ```
 
@@ -63,7 +82,7 @@ README.md
 - **[maimemo/kaishi-zh-cn](https://github.com/maimemo/kaishi-zh-cn)**：Kaishi 1.5k 的中文汉化版，本页面使用的牌组是在该汉化版基础上改造的「读音测试」版本（卡片字段与笔记类型保持不变）。感谢汉化团队对释义、例句和校对的付出。
 - **JPDB「大辞林 1000」测试**（Marv 制作）：本项目出题方式和筛选条件的参考。
 - **[kanabr](https://github.com/L-M-Sherlock/kanabr)**：参考项目，用于设计模仿练习的思路。
-- 字体：[Shippori Mincho](https://fonts.google.com/specimen/Shippori+Mincho) 与 [Noto Sans SC](https://fonts.google.com/specimen/Noto+Sans+SC)，通过 Google Fonts 加载。
+- 字体：优先使用各平台系统字体（中文：PingFang SC / Microsoft YaHei / Noto Sans CJK SC 等；日语：Hiragino Mincho / Yu Mincho / Noto Serif CJK JP 等），无需联网加载。
 
 ## 许可证
 

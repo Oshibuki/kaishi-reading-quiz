@@ -1,0 +1,148 @@
+import { test, expect } from '@playwright/test';
+import { openApp, expectHome, settings, STORAGE, readStored, type StoredSession } from './helpers/app';
+import {
+  acceptedReadings,
+  answerCorrectly,
+  currentHeadword,
+  deckWords,
+  expectDone,
+  expectQuiz,
+  goHome,
+  missedWords,
+  nextCard,
+  progress,
+  reloadApp,
+  resumeLabel,
+  resumeRound,
+  startRound,
+  submitAnswer,
+  toKatakana,
+  verdict,
+  WRONG_READING,
+} from './helpers/quiz';
+
+test.describe('结算与继续上一轮', () => {
+  test('完成一轮后结算：题数、首次答对、错词列表与下一步入口', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+
+    await answerCorrectly(page);
+    await nextCard(page);
+
+    const wrongWord = await currentHeadword(page);
+    await submitAnswer(page, WRONG_READING);
+    await nextCard(page);
+
+    // 错词会被插回队列；把剩下的题做完（有上限，避免死循环）
+    for (let guard = 0; guard < 10 && (await page.locator('#qf').count()) > 0; guard += 1) {
+      await answerCorrectly(page);
+      await nextCard(page);
+    }
+
+    await expectDone(page);
+    await expect(page.locator('#app .lede').first()).toHaveText('共 3 题，首次答对 2 题。');
+    expect(await missedWords(page)).toEqual([wrongWord]);
+    await expect(page.getByRole('button', { name: '再练一轮' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '返回设置' })).toBeVisible();
+
+    await page.getByRole('button', { name: '再练一轮' }).click();
+    await expectQuiz(page);
+    expect(await progress(page)).toEqual({ done: 0, total: 3, remaining: 3 });
+  });
+
+  test('返回设置保留进度，点「继续上一轮」回到刚才那道题', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+
+    await answerCorrectly(page);
+    await nextCard(page);
+    const pausedAt = await currentHeadword(page);
+
+    await goHome(page);
+    await expectHome(page);
+    await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 1 / 10');
+
+    await resumeRound(page);
+    await expectQuiz(page);
+    expect(await currentHeadword(page)).toBe(pausedAt);
+    expect(await progress(page)).toEqual({ done: 1, total: 10, remaining: 9 });
+  });
+
+  test('刷新页面后回到原来的题目', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+
+    await answerCorrectly(page);
+    await nextCard(page);
+    const expected = await currentHeadword(page);
+
+    await reloadApp(page);
+
+    await expectQuiz(page);
+    expect(await currentHeadword(page)).toBe(expected);
+    expect(await progress(page)).toEqual({ done: 1, total: 10, remaining: 9 });
+  });
+
+  test('预置会话（localStorage）时首页直接提供继续上一轮', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const [first, second] = await deckWords(page, 2);
+
+    // 用户答题中途点「返回设置」后的会话形状
+    const session: StoredSession = {
+      phase: 'home',
+      total: 4,
+      firstOk: 1,
+      Q: [
+        [first, 0],
+        [second, 0],
+      ],
+      missed: [],
+      last: null,
+      lr: null,
+    };
+    await page.evaluate(
+      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
+      [STORAGE.session, session] as const,
+    );
+    await reloadApp(page);
+
+    await expectHome(page);
+    await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
+
+    await resumeRound(page);
+    await expectQuiz(page);
+    expect(await currentHeadword(page)).toBe(first);
+    expect(await progress(page)).toEqual({ done: 2, total: 4, remaining: 2 });
+  });
+
+  test('键盘：回车提交、答案视图回车进入下一题、输入 s 跳过', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+
+    const word = await currentHeadword(page);
+    const reading = (await acceptedReadings(page, word))[0];
+    await page.locator('#in').fill(toKatakana(reading));
+    await page.keyboard.press('Enter');
+    expect((await verdict(page)).kind).toBe('ok');
+
+    // 答案视图里没有输入框，回车仍然进入下一题
+    await page.keyboard.press('Enter');
+    await expectQuiz(page);
+    expect(await progress(page)).toEqual({ done: 1, total: 10, remaining: 9 });
+
+    await page.locator('#in').fill('s');
+    await page.keyboard.press('Enter');
+    expect((await verdict(page)).kind).toBe('skip');
+  });
+
+  test('一轮开始时的会话数据来自页面内嵌词表，不依赖真实用户历史', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+
+    const session = await readStored<StoredSession>(page, STORAGE.session);
+    expect(session?.Q).toHaveLength(10);
+    expect(session?.Q.every(([w]) => typeof w === 'string' && w.length > 0)).toBe(true);
+    expect(session?.missed).toEqual([]);
+    expect(await readStored(page, STORAGE.stats)).toBeNull();
+  });
+});

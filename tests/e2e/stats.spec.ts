@@ -1,0 +1,669 @@
+import { test, expect } from '@playwright/test';
+import {
+  openApp,
+  expectHome,
+  settings,
+  setLanguage,
+  readStored,
+  uiStrings,
+  cjkStrings,
+  STORAGE,
+  type StoredSession,
+  type StoredStats,
+  type WordStats,
+} from './helpers/app';
+import {
+  answerCorrectly,
+  currentHeadword,
+  deckWords,
+  expectDone,
+  expectQuiz,
+  goHome,
+  nextCard,
+  reloadApp,
+  resumeRound,
+  startRound,
+  submitAnswer,
+  WRONG_READING,
+} from './helpers/quiz';
+import {
+  askClearStats,
+  backFromStats,
+  chartBars,
+  clearCancelButton,
+  clearConfirmButton,
+  clearStats,
+  clearStatsButton,
+  expectStats,
+  listHeaders,
+  listWords,
+  masteryRows,
+  openStats,
+  pagerButton,
+  pagerStatus,
+  searchWords,
+  statsNumbers,
+  storedMastery,
+} from './helpers/stats';
+
+test.describe('统计页：入口与数字', () => {
+  test('首页可进入统计页，看到累计与本轮数字，并能返回首页', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+
+    // 一轮三题：答对一题、跳过一题、答错一题
+    await answerCorrectly(page);
+    await nextCard(page);
+    await submitAnswer(page, 's');
+    await nextCard(page);
+    await submitAnswer(page, WRONG_READING);
+    await nextCard(page);
+
+    await goHome(page);
+    await openStats(page);
+
+    expect(await statsNumbers(page)).toEqual({
+      // 累计作答 2 次（跳过不算作答），答对 1 次
+      total: '2',
+      correct: '1',
+      accuracy: '50%',
+      // 本轮三题，首次答对 1 题，跳过 1 次，错词被重排回本题 1 次
+      'round-total': '3',
+      'round-first-ok': '1',
+      'round-skip': '1',
+      'round-redo': '1',
+    });
+
+    await backFromStats(page);
+    await expectHome(page);
+  });
+
+  test('结算页可进入统计页，并能返回结算页', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 2 }) } });
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    await expectDone(page);
+
+    await openStats(page);
+
+    expect(await statsNumbers(page)).toEqual({
+      total: '2',
+      correct: '2',
+      accuracy: '100%',
+      'round-total': '2',
+      'round-first-ok': '2',
+      'round-skip': '0',
+      'round-redo': '0',
+    });
+
+    await backFromStats(page);
+    await expectDone(page);
+  });
+});
+
+test.describe('统计页的条形图', () => {
+  test('用条形图展示答对与答错的占比，切语言只换标签不换比例', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: { v: 2, n: 12, ok: 7, w: { 私: { ok: 7, bad: 5, last: 'ok', streak: 1 } } },
+      },
+    });
+    await openStats(page);
+
+    // 7/12 = 58%，5/12 = 42%
+    expect(await chartBars(page)).toEqual([
+      { name: 'ok', label: '答对', width: '58%', value: '58%' },
+      { name: 'bad', label: '答错', width: '42%', value: '42%' },
+    ]);
+
+    await setLanguage(page, 'en');
+
+    expect(await chartBars(page), '切语言后比例不变、标签变英文').toEqual([
+      { name: 'ok', label: 'Correct', width: '58%', value: '58%' },
+      { name: 'bad', label: 'Wrong', width: '42%', value: '42%' },
+    ]);
+    const texts = [...(await uiStrings(page, '#app')), ...(await uiStrings(page, '#tally'))];
+    expect(cjkStrings(texts), `英文统计页不应出现中文：${JSON.stringify(texts)}`).toEqual([]);
+  });
+
+  test('还没有统计时条形图为 0%，清空统计后归零', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await openStats(page);
+    expect(await chartBars(page)).toEqual([
+      { name: 'ok', label: '答对', width: '0%', value: '0%' },
+      { name: 'bad', label: '答错', width: '0%', value: '0%' },
+    ]);
+
+    await backFromStats(page);
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    await goHome(page);
+    await openStats(page);
+    expect(await chartBars(page), '答对 1 题时全部占比在答对一侧').toEqual([
+      { name: 'ok', label: '答对', width: '100%', value: '100%' },
+      { name: 'bad', label: '答错', width: '0%', value: '0%' },
+    ]);
+
+    await clearStats(page);
+    expect(await chartBars(page), '清空统计后条形图归零').toEqual([
+      { name: 'ok', label: '答对', width: '0%', value: '0%' },
+      { name: 'bad', label: '答错', width: '0%', value: '0%' },
+    ]);
+  });
+});
+
+test.describe('统计页的词条列表', () => {
+  test('默认只列前 50 个词条，可翻页，可按词头搜索', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const words = await deckWords(page, 60);
+    // 每个词的作答次数不同，排序才有确定的顺序
+    const w: Record<string, { ok: number; bad: number }> = {};
+    words.forEach((word, i) => { w[word] = { ok: i + 1, bad: 0 }; });
+    await page.evaluate(
+      ([key, stats]) => localStorage.setItem(key, JSON.stringify(stats)),
+      [STORAGE.stats, { v: 2, n: 0, ok: 0, w }] as const,
+    );
+    await reloadApp(page);
+    await openStats(page);
+
+    // 默认第一页 50 行，作答次数多的在前
+    expect(await listWords(page)).toHaveLength(50);
+    expect((await listWords(page))[0], '作答次数最多的词应排在最前').toBe(words[59]);
+    await expect(pagerStatus(page)).toHaveText('第 1 / 2 页');
+
+    await pagerButton(page, 'next').click();
+    expect(await listWords(page)).toHaveLength(10);
+    await expect(pagerStatus(page)).toHaveText('第 2 / 2 页');
+
+    // 搜索：只留匹配的词条，并回到第一页
+    const query = words[0];
+    const expected = words
+      .map((word, i) => ({ word, i }))
+      .filter(({ word }) => word.includes(query))
+      .sort((a, b) => b.i - a.i)
+      .map(({ word }) => word);
+    await searchWords(page, query);
+    expect(await listWords(page)).toEqual(expected);
+    await expect(pagerStatus(page)).toHaveCount(0);
+
+    // 清空搜索后回到第一页
+    await searchWords(page, '');
+    await expect(pagerStatus(page)).toHaveText('第 1 / 2 页');
+    expect(await listWords(page)).toHaveLength(50);
+
+    // 没有匹配时给出空状态提示
+    await searchWords(page, 'zzzzz');
+    expect(await listWords(page)).toEqual([]);
+    await expect(page.getByText('没有匹配的词条。')).toBeVisible();
+  });
+});
+
+test.describe('统计页的语言', () => {
+  test('切到英文后数字不变、标签变英文，词头仍是日语且不出现中文界面文案', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: {
+          v: 2,
+          n: 12,
+          ok: 7,
+          w: { 私: { ok: 5, bad: 0 }, 連れてくる: { ok: 2, bad: 0 } },
+        },
+      },
+    });
+    await openStats(page);
+
+    await expect(page.getByText('累计题数', { exact: true })).toBeVisible();
+    await expect(page.getByText('错词重做次数', { exact: true })).toBeVisible();
+    expect(await listWords(page)).toEqual(['私', '連れてくる']);
+    const before = await statsNumbers(page);
+
+    await setLanguage(page, 'en');
+
+    expect(await statsNumbers(page), '切换语言不应改变数字').toEqual(before);
+    expect(await listWords(page), '词头应保持日语原文').toEqual(['私', '連れてくる']);
+    await expect(page.getByText('Questions answered', { exact: true })).toBeVisible();
+    await expect(page.getByText('Redo attempts', { exact: true })).toBeVisible();
+
+    const texts = [...(await uiStrings(page, '#app')), ...(await uiStrings(page, '#tally'))];
+    expect(cjkStrings(texts), `英文模式下不应出现中文界面文案：${JSON.stringify(texts)}`).toEqual([]);
+  });
+});
+
+test.describe('统计的存储结构', () => {
+  test('旧结构把 w[词] 存成数字，加载后自动迁移且不丢历史数据', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        // 旧版本写下的形状：w[词] 是答对次数
+        [STORAGE.stats]: { n: 12, ok: 7, w: { 私: 5, 連れて来る: 2 } },
+      },
+    });
+
+    const stored = await readStored<StoredStats>(page, STORAGE.stats);
+    expect(stored, '迁移后应保留累计题数与答对数').toMatchObject({ n: 12, ok: 7 });
+    expect(stored?.w['私'], '旧的数字应变成答对次数，历史不丢').toEqual({
+      ok: 5,
+      bad: 0,
+      last: null,
+      streak: 0,
+    });
+    expect(stored?.w['連れてくる'], '异形词应归并到规范词头').toEqual({
+      ok: 2,
+      bad: 0,
+      last: null,
+      streak: 0,
+    });
+    expect(stored?.w['連れて来る'], '归并后不应留下异形词的键').toBeUndefined();
+
+    await openStats(page);
+    expect(await statsNumbers(page)).toMatchObject({
+      total: '12',
+      correct: '7',
+      accuracy: '58%',
+      'round-total': '0',
+      'round-first-ok': '0',
+    });
+
+    // 迁移只做一次：刷新后仍是同一份数据
+    await reloadApp(page);
+    expect(await readStored<StoredStats>(page, STORAGE.stats)).toEqual(stored);
+  });
+
+  test('v2 记录缺少 last/streak 时补齐缺省值，已有值不动且迁移只写一次', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        // ticket 05 写下的形状：每词只有答对与答错
+        [STORAGE.stats]: {
+          v: 2,
+          n: 5,
+          ok: 4,
+          w: { 私: { ok: 2, bad: 1 }, 学校: { ok: 1, bad: 1, last: 'ok', streak: 2 } },
+        },
+      },
+    });
+
+    const stored = await readStored<StoredStats>(page, STORAGE.stats);
+    expect(stored?.w['私'], '缺失的最近结果与连续答对应补成未知与 0').toEqual({
+      ok: 2,
+      bad: 1,
+      last: null,
+      streak: 0,
+    });
+    expect(stored?.w['学校'], '已有掌握度的记录不应被重置').toEqual({
+      ok: 1,
+      bad: 1,
+      last: 'ok',
+      streak: 2,
+    });
+
+    // 幂等：补齐后再刷新，存储内容也不再变化
+    await reloadApp(page);
+    expect(await readStored<StoredStats>(page, STORAGE.stats), '补齐缺省值只应写一次').toEqual(stored);
+  });
+});
+
+test.describe('统计页的窄屏', () => {
+  test('320px 英文模式下统计页不横向溢出', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: { v: 2, n: 12, ok: 7, w: { 連れてくる: { ok: 5, bad: 0 } } },
+      },
+    });
+    await setLanguage(page, 'en');
+    await openStats(page);
+
+    const overflow = await page.evaluate(() => {
+      const doc = document.documentElement;
+      return doc.scrollWidth - doc.clientWidth;
+    });
+    expect(overflow, '统计页在 320px 下不应超出视口宽度').toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('统计的持久化', () => {
+  test('刷新后累计与本轮统计仍在，统计页也能恢复', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    await submitAnswer(page, 's');
+    await nextCard(page);
+
+    const expected = {
+      total: '1',
+      correct: '1',
+      accuracy: '100%',
+      'round-total': '3',
+      'round-first-ok': '1',
+      'round-skip': '1',
+      'round-redo': '0',
+    };
+
+    // 刷新后回到答题页，数字来自 localStorage 而不是内存
+    await reloadApp(page);
+    await goHome(page);
+    await openStats(page);
+    expect(await statsNumbers(page)).toEqual(expected);
+
+    // 在统计页刷新：仍停在统计页，数字不变
+    await reloadApp(page);
+    await expectStats(page);
+    expect(await statsNumbers(page)).toEqual(expected);
+    await backFromStats(page);
+    await expectHome(page);
+  });
+});
+
+test.describe('词条掌握度', () => {
+  test('答对与答错更新对应词条的掌握度，跳过不写掌握度', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+
+    // 第一题答对：累计答对 1、连续答对 1、最近结果答对
+    const first = await answerCorrectly(page);
+    expect(await storedMastery(page, first), `「${first}」答对后应记下掌握度`).toEqual({
+      ok: 1,
+      bad: 0,
+      last: 'ok',
+      streak: 1,
+    });
+    await nextCard(page);
+
+    // 第二题跳过：不写掌握度记录
+    const second = await currentHeadword(page);
+    await submitAnswer(page, 's');
+    expect(await storedMastery(page, second), '跳过不应更新掌握度').toBeUndefined();
+    await nextCard(page);
+
+    // 第三题答错：累计答错 1、连续答对清零、最近结果为答错
+    const third = await currentHeadword(page);
+    await submitAnswer(page, WRONG_READING);
+    expect(await storedMastery(page, third), `「${third}」答错后应记下答错`).toEqual({
+      ok: 0,
+      bad: 1,
+      last: 'bad',
+      streak: 0,
+    });
+    await nextCard(page);
+
+    // 错词重做答对：连续答对从 0 重新累计到 1，最近结果变回答对
+    expect(await currentHeadword(page), '答错的词应被重排回本轮').toBe(third);
+    await answerCorrectly(page);
+    expect(await storedMastery(page, third), '重做答对后连续答对应从 1 开始').toEqual({
+      ok: 1,
+      bad: 1,
+      last: 'ok',
+      streak: 1,
+    });
+  });
+
+  test('跳过不改动已有记录的最近结果与连续答对', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 2 }) } });
+    await startRound(page);
+    const word = await currentHeadword(page);
+
+    // 预置一条已有掌握度记录，再跳过这个词
+    await page.evaluate(
+      ([key, w]) =>
+        localStorage.setItem(
+          key,
+          JSON.stringify({ v: 2, n: 4, ok: 3, w: { [w]: { ok: 3, bad: 1, last: 'bad', streak: 0 } } }),
+        ),
+      [STORAGE.stats, word] as const,
+    );
+    await reloadApp(page);
+    await expectQuiz(page);
+    await submitAnswer(page, 's');
+
+    expect(await storedMastery(page, word), '跳过不应改动已有掌握度').toEqual({
+      ok: 3,
+      bad: 1,
+      last: 'bad',
+      streak: 0,
+    });
+  });
+});
+
+test.describe('统计页的掌握度表格', () => {
+  test('每行显示累计答对、累计答错、最近结果与连续答对', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: {
+          v: 2,
+          n: 9,
+          ok: 6,
+          w: {
+            私: { ok: 5, bad: 2, last: 'bad', streak: 0 },
+            連れて来る: { ok: 3, bad: 0, last: 'ok', streak: 3 },
+            // ticket 05 写下的记录：只有答对与答错，最近结果未知
+            学校: { ok: 1, bad: 1 },
+          },
+        },
+      },
+    });
+    await openStats(page);
+
+    expect(await masteryRows(page)).toEqual([
+      { word: '私', ok: '5', bad: '2', last: '答错', streak: '0' },
+      { word: '連れてくる', ok: '3', bad: '0', last: '答对', streak: '3' },
+      { word: '学校', ok: '1', bad: '1', last: '—', streak: '0' },
+    ]);
+  });
+
+  test('分页与搜索时掌握度仍与词条同一行', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const words = await deckWords(page, 60);
+    const w: Record<string, WordStats> = {};
+    words.forEach((word, i) => {
+      w[word] = { ok: i + 1, bad: 0, last: 'ok', streak: i + 1 };
+    });
+    await page.evaluate(
+      ([key, stats]) => localStorage.setItem(key, JSON.stringify(stats)),
+      [STORAGE.stats, { v: 2, n: 0, ok: 0, w }] as const,
+    );
+    await reloadApp(page);
+    await openStats(page);
+
+    // 第一页：作答次数多的在前，掌握度跟着同一行走
+    const page1 = await masteryRows(page);
+    expect(page1).toHaveLength(50);
+    expect(page1[0]).toEqual({ word: words[59], ok: '60', bad: '0', last: '答对', streak: '60' });
+    expect(page1[49]).toEqual({ word: words[10], ok: '11', bad: '0', last: '答对', streak: '11' });
+
+    await pagerButton(page, 'next').click();
+    const page2 = await masteryRows(page);
+    expect(page2).toHaveLength(10);
+    expect(page2[0]).toEqual({ word: words[9], ok: '10', bad: '0', last: '答对', streak: '10' });
+    expect(page2[9]).toEqual({ word: words[0], ok: '1', bad: '0', last: '答对', streak: '1' });
+
+    // 搜索：只剩匹配的词条，掌握度仍正确
+    await searchWords(page, words[0]);
+    expect(await masteryRows(page)).toEqual([
+      { word: words[0], ok: '1', bad: '0', last: '答对', streak: '1' },
+    ]);
+  });
+
+  test('掌握度列的中英文标签随语言切换，词头仍是日语', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: {
+          v: 2,
+          n: 6,
+          ok: 4,
+          w: { 私: { ok: 4, bad: 2, last: 'ok', streak: 2 } },
+        },
+      },
+    });
+    await openStats(page);
+
+    expect(await listHeaders(page)).toEqual([
+      '词条',
+      '作答次数',
+      '累计答对',
+      '累计答错',
+      '最近结果',
+      '连续答对',
+    ]);
+    expect((await masteryRows(page))[0]).toEqual({
+      word: '私',
+      ok: '4',
+      bad: '2',
+      last: '答对',
+      streak: '2',
+    });
+
+    await setLanguage(page, 'en');
+
+    expect(await listHeaders(page)).toEqual([
+      'Word',
+      'Answered',
+      'Correct',
+      'Wrong',
+      'Last result',
+      'Streak',
+    ]);
+    expect((await masteryRows(page))[0]).toEqual({
+      word: '私',
+      ok: '4',
+      bad: '2',
+      last: 'Correct',
+      streak: '2',
+    });
+
+    const texts = [...(await uiStrings(page, '#app')), ...(await uiStrings(page, '#tally'))];
+    expect(cjkStrings(texts), `英文模式下不应出现中文界面文案：${JSON.stringify(texts)}`).toEqual([]);
+  });
+});
+
+test.describe('清空统计', () => {
+  test('清空需要二次确认，取消后统计不变', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: {
+          v: 2,
+          n: 5,
+          ok: 4,
+          w: { 私: { ok: 4, bad: 1, last: 'ok', streak: 2 } },
+        },
+      },
+    });
+    await openStats(page);
+    const numbersBefore = await statsNumbers(page);
+    const rowsBefore = await masteryRows(page);
+    const storedBefore = await readStored<StoredStats>(page, STORAGE.stats);
+
+    // 第一下只是要求确认：统计这时还没被清掉
+    await askClearStats(page);
+    expect(await statsNumbers(page), '确认前不应清空累计').toEqual(numbersBefore);
+    expect(await masteryRows(page), '确认前不应清空掌握度').toEqual(rowsBefore);
+
+    await clearCancelButton(page).click();
+    await expect(clearConfirmButton(page), '取消后确认区应消失').toHaveCount(0);
+    expect(await statsNumbers(page), '取消后累计不变').toEqual(numbersBefore);
+    expect(await masteryRows(page), '取消后掌握度不变').toEqual(rowsBefore);
+    expect(await readStored<StoredStats>(page, STORAGE.stats), '取消后存储不变').toEqual(storedBefore);
+  });
+
+  test('确认后清空累计与掌握度，不影响当前会话、当前题目与设置', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    const word = await currentHeadword(page);
+    await goHome(page);
+
+    await openStats(page);
+    const sessionBefore = await readStored<StoredSession>(page, STORAGE.session);
+    expect(sessionBefore?.Q.length, '此时会话里应还剩两题').toBe(2);
+
+    await clearStats(page);
+
+    expect(await statsNumbers(page), '累计答对答错应归零，正确率变成占位符').toMatchObject({
+      total: '0',
+      correct: '0',
+      accuracy: '—',
+    });
+    expect(await masteryRows(page), '清空后不应留下词条掌握度').toEqual([]);
+    await expect(page.getByText('还没有统计数据。')).toBeVisible();
+    expect(await readStored<StoredStats>(page, STORAGE.stats), '存储里只留空的统计结构').toEqual({
+      v: 2,
+      n: 0,
+      ok: 0,
+      w: {},
+    });
+
+    // 清空只动统计：会话与设置原封不动
+    expect(await readStored<StoredSession>(page, STORAGE.session), '清空统计不应改动会话').toEqual(
+      sessionBefore,
+    );
+    expect(await readStored(page, STORAGE.settings), '清空统计不应改动设置').toEqual(
+      settings({ count: 3 }),
+    );
+
+    // 回到首页仍能继续上一轮，且还是原来那道题
+    await backFromStats(page);
+    await expectHome(page);
+    await resumeRound(page);
+    expect(await currentHeadword(page), '清空统计不应改变当前题目').toBe(word);
+  });
+});
+
+test.describe('统计页清空确认的语言', () => {
+  test('英文模式下清空入口与确认区不出现中文文案', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: { v: 2, n: 3, ok: 2, w: { 私: { ok: 2, bad: 1, last: 'ok', streak: 1 } } },
+      },
+    });
+    await setLanguage(page, 'en');
+    await openStats(page);
+
+    await expect(clearStatsButton(page)).toHaveText('Clear stats');
+    await askClearStats(page);
+    await expect(clearConfirmButton(page)).toHaveText('Clear everything');
+    await expect(clearCancelButton(page)).toHaveText('Cancel');
+
+    const texts = [...(await uiStrings(page, '#app')), ...(await uiStrings(page, '#tally'))];
+    expect(cjkStrings(texts), `英文模式下不应出现中文界面文案：${JSON.stringify(texts)}`).toEqual([]);
+
+    await clearCancelButton(page).click();
+    await expect(clearConfirmButton(page)).toHaveCount(0);
+  });
+});
+
+test.describe('掌握度表格的数据规模', () => {
+  test('1476 条词条时默认只渲染一页（50 行）', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+
+    // 用页面内嵌词表铺满 1476 条掌握度（DECK 是测试夹具，见 helpers/quiz.ts）
+    const total = await page.evaluate((key) => {
+      const deck = eval('DECK') as { w: string }[];
+      const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
+      deck.forEach((entry, i) => {
+        w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
+      });
+      localStorage.setItem(key, JSON.stringify({ v: 2, n: 0, ok: 0, w }));
+      return deck.length;
+    }, STORAGE.stats);
+    expect(total, '生成页应内嵌 1476 个词条').toBe(1476);
+
+    await reloadApp(page);
+    await openStats(page);
+
+    expect(await masteryRows(page), '默认只渲染一页').toHaveLength(50);
+    await expect(pagerStatus(page)).toHaveText('第 1 / 30 页');
+  });
+});
