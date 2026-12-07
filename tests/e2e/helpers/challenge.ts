@@ -1,9 +1,10 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { acceptedReadings, currentHeadword, WRONG_READING } from './quiz';
+import { gotoView } from './nav';
 
 /**
  * 自由挑战的对外契约：
- * - 首页入口与设置在 `#ch-opts` 表单里，开始按钮是 `[data-act="ch-start"]`
+ * - 自由挑战是顶级视图之一，条件是 `#ch-opts` 表单，开始按钮是 `[data-act="ch-start"]`
  * - 答题中 `[data-chal="progress"]` 给出本次已答题数与答对数，
  *   设了时间条件时 `[data-chal="remaining"]` 给出剩余时间（mm:ss）
  * - 结算页是 `#ch-done`，数字用 `[data-chal="名字"]` 标出，测试只按名字读数
@@ -37,24 +38,26 @@ export function challenge(overrides: Partial<ChallengeSettings> = {}): Challenge
   return { ...BASE_CHALLENGE, ...overrides };
 }
 
-/** 首页的自由挑战入口（开始按钮）。 */
+/** 自由挑战视图里的开始按钮。 */
 export function challengeEntry(page: Page): Locator {
   return page.locator('#ch-opts [data-act="ch-start"]');
 }
 
-/** 首页自由挑战设置里的某个控件。 */
+/** 自由挑战条件表单里的某个控件。 */
 export function challengeForm(page: Page, name: keyof ChallengeSettings): Locator {
   return page.locator(`#ch-opts [name="${name}"]`);
 }
 
-/** 首页有自由挑战入口。 */
-export async function expectChallengeHome(page: Page): Promise<void> {
-  await expect(page.locator('#ch-opts'), '首页应有自由挑战入口').toBeVisible();
-  await expect(challengeEntry(page), '首页应有开始自由挑战的按钮').toBeVisible();
+/** 切到「自由挑战」视图，断言结束条件表单与开始按钮都在。 */
+export async function expectChallengeForm(page: Page): Promise<void> {
+  await gotoView(page, 'challenge');
+  await expect(page.locator('#ch-opts'), '自由挑战视图应有结束条件设置表单').toBeVisible();
+  await expect(challengeEntry(page), '自由挑战视图应有开始按钮').toBeVisible();
 }
 
-/** 从首页开始自由挑战，等待进入连续答题。 */
+/** 切到「自由挑战」视图并开始挑战，等待进入连续答题。 */
 export async function startChallenge(page: Page): Promise<void> {
+  await gotoView(page, 'challenge');
   await challengeEntry(page).click();
   await expectChallengeQuiz(page);
 }
