@@ -18,7 +18,7 @@ const I18N = {
     howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
     howStep2:'回车提交；这个词的任一读音答对就算通过。',
     howStep3:'答完会列出全部读音、释义和例句；再按一次回车进入下一题。',
-    howTip:'输入 <kbd>s</kbd> 跳过、<kbd>d</kbd> 本轮不再出现；进度会自动保存，刷新后可继续。',
+    howTip:'输入 {s} 跳过、{d} 本轮不再出现；进度会自动保存，刷新后可继续。',
     githubLink:'在 GitHub 上查看源码',
     githubLabel:'在 GitHub 上查看源码（在新标签页打开）',
     scopeLegend:'词条范围',
@@ -81,7 +81,7 @@ const I18N = {
     howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
     howStep2:'Press Enter. Any accepted reading of the word counts as correct.',
     howStep3:'After each answer, every reading, meaning and example sentence is listed. Press Enter again for the next word.',
-    howTip:'Type <kbd>s</kbd> to skip, or <kbd>d</kbd> to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
+    howTip:'Type {s} to skip, or {d} to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
     githubLink:'View source on GitHub',
     githubLabel:'View source on GitHub (opens in a new tab)',
     scopeLegend:'Deck scope',
@@ -178,10 +178,8 @@ function applyLang(){
   for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
   // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
   const gh = $('#gh-link'), ghText = $('#gh-text');
-  if (gh && ghText) {
-    gh.setAttribute('aria-label', msg('githubLabel'));
-    ghText.textContent = msg('githubLink');
-  }
+  gh.setAttribute('aria-label', msg('githubLabel'));
+  ghText.textContent = msg('githubLink');
   renderNav();
 }
 
@@ -524,7 +522,7 @@ function homeHTML(){
     <li>${msg('howStep2')}</li>
     <li>${msg('howStep3')}</li>
   </ol>
-  <p class="hint">${msg('howTip')}</p>
+  <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
 </section>
 <form id="opts">
   <fieldset>

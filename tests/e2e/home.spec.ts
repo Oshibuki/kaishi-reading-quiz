@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { openApp, expectHome, settings, setting, STORAGE, tally } from './helpers/app';
+import { answerCorrectly, expectDone, nextCard, startRound } from './helpers/quiz';
+import { gotoView } from './helpers/nav';
 
 test.describe('中文首页（设置）', () => {
   test('默认设置与题量可见，开始按钮显示将出 20 题', async ({ page }) => {
@@ -59,5 +61,24 @@ test.describe('中文首页（设置）', () => {
     const tip = page.locator('.how .hint');
     await expect(tip).toContainText('跳过');
     await expect(tip).toContainText('进度会自动保存');
+  });
+
+  test('引导卡只出现在练习设置页，不进入答题、判定、结算与自由挑战', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 1 }) } });
+
+    await expect(page.locator('.how')).toHaveCount(1);
+
+    await startRound(page);
+    await expect(page.locator('.how')).toHaveCount(0);
+
+    await answerCorrectly(page);
+    await expect(page.locator('.how')).toHaveCount(0);
+
+    await nextCard(page);
+    await expectDone(page);
+    await expect(page.locator('.how')).toHaveCount(0);
+
+    await gotoView(page, 'challenge');
+    await expect(page.locator('.how')).toHaveCount(0);
   });
 });

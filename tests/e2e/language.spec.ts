@@ -56,7 +56,7 @@ test.describe('语言开关', () => {
       ...(await uiStrings(page, '#tally')),
       ...(await uiStrings(page, '#sub')),
       ...(await uiStrings(page, '#title')),
-      ...(await uiStrings(page, '#foot')),
+      ...(await uiStrings(page, '.foot')),
     ];
     expect(cjkStrings(texts), `英文模式下不应出现中文界面文案：${JSON.stringify(texts)}`).toEqual([]);
 
