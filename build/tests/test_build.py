@@ -32,6 +32,18 @@ def run_build(*args):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
 
 
+def run_build_without_ffmpeg(*args):
+    """在没有 ffmpeg 的环境里跑构建：PATH 指向空目录。
+
+    CI 的 ubuntu 镜像里没有 ffmpeg，开发者本机却常常装了——用空 PATH 让两边一致，
+    这样「没有 ffmpeg 时会怎样」在本机也能验证。Python 用绝对路径启动，不受影响。
+    """
+    with tempfile.TemporaryDirectory() as empty_bin:
+        env = dict(os.environ, PATH=empty_bin)
+        cmd = [sys.executable, str(BUILD)] + [str(a) for a in args]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=env)
+
+
 def extract_deck(out_dir):
     """读出 data 子命令写下的词条（源数据的公开契约）。"""
     return json.loads((Path(out_dir) / 'deck.json').read_text(encoding='utf-8'))
@@ -231,6 +243,57 @@ class ChineseApkgAudioTest(unittest.TestCase):
             self.assertEqual([e['w'] for e in deck], ['私', 'あなた'])
             self.assertEqual([e['r'][0][6] for e in deck], ['0', None],
                              '有录音的义项指向音频键，没有录音的义项为空')
+
+
+class ChineseApkgWithoutFfmpegTest(unittest.TestCase):
+    """没有 ffmpeg 时的中文卡包路径：只有真要转码录音才需要 ffmpeg。
+
+    CI 的 runner 没装 ffmpeg，开发者本机常有；这些用例把 ffmpeg 从环境里拿掉，
+    断言「没有录音的卡包不需要 ffmpeg」——它只读卡包，不该因为转码工具缺失而失败。
+    """
+
+    ORDER = ['Sentence Meaning', 'Word', 'Pos', 'Word Reading', 'Notes',
+             'Word Meaning', 'Frequency', 'Sentence', 'Word Audio']
+
+    def test_deck_without_recordings_is_read_without_ffmpeg(self):
+        """卡包里没有录音时，读取数据不该要求 ffmpeg。"""
+        zh_notes = [
+            note(**{'Word': '下', 'Word Reading': 'した', 'Word Meaning': '下面',
+                    'Pos': '名词', 'Sentence': '<b>下</b>を見る。',
+                    'Sentence Meaning': '看下面。', 'Frequency': '10'}),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            zh = td / 'zh.apkg'
+            make_old_apkg(zh, zh_notes, self.ORDER)
+            out = td / 'data'
+            r = run_build_without_ffmpeg('data', '--zh-apkg', zh, '--out', out)
+
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = extract_deck(out)
+            self.assertEqual([e['w'] for e in deck], ['下'])
+            self.assertEqual(deck[0]['r'][0][1], '下面')
+            self.assertEqual(sorted(p.name for p in (out / 'audio').glob('*')), [])
+
+    def test_deck_with_recordings_reports_missing_ffmpeg(self):
+        """真有录音要转码时，缺 ffmpeg 仍要给出可读提示，而不是崩栈，也不留下半成品。"""
+        zh_notes = [
+            note(**{'Word': '私', 'Word Reading': 'わたし', 'Word Meaning': '我',
+                    'Word Audio': '[sound:say.mp3]', 'Frequency': '19'}),
+        ]
+        media = {'say.mp3': (DATA / 'audio' / '0.mp3').read_bytes()}
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            zh = td / 'zh.apkg'
+            make_old_apkg(zh, zh_notes, self.ORDER, media=media)
+            out = td / 'data'
+            r = run_build_without_ffmpeg('data', '--zh-apkg', zh, '--out', out)
+
+            self.assertNotEqual(r.returncode, 0, '缺 ffmpeg 又有录音时不应假装成功')
+            self.assertIn('需要先安装 ffmpeg', r.stderr,
+                          '错误提示应说明缺的是 ffmpeg，并给出安装指引')
+            self.assertNotIn('Traceback', r.stderr, '缺 ffmpeg 应是可读错误，不是崩栈')
+            self.assertFalse((out / 'deck.json').exists(), '失败时不应留下半成品数据')
 
 
 @unittest.skipUnless(REAL_EN_APKG.exists() and shutil.which('zstd'),
