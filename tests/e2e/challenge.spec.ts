@@ -35,7 +35,7 @@ import {
   challengeProgress,
   challengeReason,
   expectChallengeDone,
-  expectChallengeHome,
+  expectChallengeForm,
   expectChallengeQuiz,
   endChallenge,
   remainingTime,
@@ -43,13 +43,17 @@ import {
   startChallenge,
 } from './helpers/challenge';
 import { overflowAt, WIDTHS } from './helpers/layout';
+import { expectCurrentView, gotoView } from './helpers/nav';
 
 test.describe('自由挑战：入口与结束条件设置', () => {
-  test('首页有自由挑战入口，默认按题数结束，可以开始连续答题', async ({ page }) => {
+  test('自由挑战是独立视图，默认按题数结束，可以开始连续答题', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
 
+    // 条件表单不再挂在练习设置页底部
     await expectHome(page);
-    await expectChallengeHome(page);
+    await expect(page.locator('#ch-opts'), '练习设置页不该再有挑战条件表单').toHaveCount(0);
+
+    await expectChallengeForm(page);
     await expect(challengeForm(page, 'countOn'), '默认设好题数条件').toBeChecked();
     await expect(challengeForm(page, 'countN')).toHaveValue('20');
     await expect(challengeForm(page, 'timeOn')).not.toBeChecked();
@@ -67,6 +71,7 @@ test.describe('自由挑战：入口与结束条件设置', () => {
         [STORAGE.challenge]: challenge({ countOn: false }),
       },
     });
+    await gotoView(page, 'challenge');
 
     await expect(challengeEntry(page), '没有结束条件时开始按钮应不可用').toBeDisabled();
     await expect(page.locator('#ch-need'), '应提示至少设置一项结束条件').toBeVisible();
@@ -329,13 +334,20 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
 
     await startChallenge(page);
+    // 挑战期间的一个快照：此后挑战不再写会话，结束时应当一字不差
+    const during = await readStored<StoredSession>(page, STORAGE.session);
+    expect(
+      { Q: during?.Q, total: during?.total, firstOk: during?.firstOk },
+      '进挑战视图不应动到已有的续玩进度',
+    ).toEqual({ Q: before?.Q, total: before?.total, firstOk: before?.firstOk });
+
     await challengeAnswerCorrectly(page);
     await nextCard(page);
     await challengeAnswerWrong(page);
     await endChallenge(page);
 
     expect(await readStored<StoredSession>(page, STORAGE.session), '挑战不应改写续玩会话').toEqual(
-      before,
+      during,
     );
   });
 
@@ -394,7 +406,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await expectHome(page);
   });
 
-  test('刷新后挑战结束回到首页，已答的题仍留在累计统计里', async ({ page }) => {
+  test('刷新后挑战结束，回到「自由挑战」的条件表单，已答的题仍留在累计统计里', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
@@ -406,12 +418,17 @@ test.describe('自由挑战：统计与续玩会话', () => {
 
     await reloadApp(page);
 
-    await expectHome(page);
-    await expectChallengeHome(page);
+    // 挑战不持久化：视图还在「自由挑战」，内容回到条件表单
+    await expectCurrentView(page, 'challenge');
+    await expect(page.locator('#ch-opts'), '刷新后应回到挑战条件表单').toBeVisible();
     await expect(page.locator('#app [data-chal="progress"]'), '刷新后不应恢复挑战').toHaveCount(0);
     await expect(page.locator('#ch-done')).toHaveCount(0);
     await expect(resumeLabel(page), '挑战不产生续玩会话').toHaveCount(0);
     await expect(tally(page)).toHaveText('累计 1 题 · 正确率 100%');
+
+    // 练习视图照旧是设置页
+    await gotoView(page, 'practice');
+    await expectHome(page);
   });
 });
 
@@ -521,8 +538,8 @@ test.describe('自由挑战：语言切换与布局', () => {
         },
       });
 
-      await expectChallengeHome(page);
-      expect(await overflowAt(page), `含挑战设置的首页在 ${width}px 下溢出`).toEqual([]);
+      await expectChallengeForm(page);
+      expect(await overflowAt(page), `自由挑战条件表单在 ${width}px 下溢出`).toEqual([]);
 
       await startChallenge(page);
       expect(await overflowAt(page), `挑战答题页在 ${width}px 下溢出`).toEqual([]);
