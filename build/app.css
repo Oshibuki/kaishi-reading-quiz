@@ -140,6 +140,14 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .card{border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--card);padding:16px}
 .card b{display:block;font-size:var(--type-title);line-height:32px;font-weight:700;font-variant-numeric:tabular-nums}
 .card span{display:block;margin-top:4px;color:var(--on-surface-variant);font-size:var(--type-caption);line-height:16px}
+/* 错词复习入口：统计视图最上方，数量用胶囊徽标，够 44px 触控与 16px 正文基线 */
+.review{margin:0 0 24px}
+.review-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px;color:var(--primary)}
+.review-count{display:flex;align-items:center;gap:12px;margin:0}
+.review-count .meta{margin:0;font-size:var(--type-body);line-height:24px}
+.review .review-badge{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0;padding:0 12px;border-radius:var(--shape-full);background:var(--primary);color:var(--on-primary);font-size:var(--type-title);line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.review .nav{margin-top:16px}
+.review .hint{margin:12px 0 0}
 .srch{margin:12px 0 0}
 .srch input{font:inherit;font-size:var(--type-body);min-height:56px;width:100%;max-width:100%;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-xs);padding:0 16px}
 .tbl-wrap{margin:12px 0 0;overflow-x:auto}

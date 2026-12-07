@@ -53,6 +53,9 @@ const I18N = {
     next:'下一题', seeResults:'查看结果',
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
     reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
+    // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
+    reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
+    reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
     practiceAgain:'再练一轮', backToSettings:'返回设置',
     statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
@@ -115,6 +118,8 @@ const I18N = {
     next:'Next', seeResults:'See results',
     doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
+    reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
+    reviewEmpty:'Practice a round first — words you get wrong show up here.',
     practiceAgain:'Practice again', backToSettings:'Back to settings',
     statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
@@ -207,6 +212,56 @@ let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', coun
 const canon = w => ALIASES[w] || w;
 for (const d of DECK) if (d.ew && d.ew !== d.w) ALIASES[d.ew] = d.w;
 const BY_WORD = new Map(DECK.map(d => [d.w, d]));
+
+// ---- 错词复习的调度卡（kaishi-fsrs）：只存卡，复习进度留在 kaishi-session
+// 形状 {v:1, cards:{规范词头:{due, stability, difficulty, elapsed_days, scheduled_days,
+// learning_steps, reps, lapses, state, last_review}}}；日期一律存 epoch 毫秒，读取兼容 ISO 字符串。
+// fuzz 关掉：到期天数要可复现，否则同一份数据每次算出不同的 due。
+const FS_V = 1;
+const FSRS = fsrs(generatorParameters({enable_fuzz: false}));
+const asDate = v => { const ms = typeof v === 'number' ? v : Date.parse(String(v)); return Number.isFinite(ms) ? new Date(ms) : null; };
+const asNum = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+// 读回来的一张卡：没有可用的 due 就是坏数据，整张丢掉，不抛错
+function asCard(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  const due = asDate(raw.due);
+  if (!due) return null;
+  return {due, stability: asNum(raw.stability), difficulty: asNum(raw.difficulty),
+    elapsed_days: asNum(raw.elapsed_days), scheduled_days: asNum(raw.scheduled_days),
+    learning_steps: asNum(raw.learning_steps), reps: asNum(raw.reps), lapses: asNum(raw.lapses),
+    state: asNum(raw.state), last_review: asDate(raw.last_review) || undefined};
+}
+const outCard = c => ({due: c.due.getTime(), stability: c.stability, difficulty: c.difficulty,
+  elapsed_days: c.elapsed_days || 0, scheduled_days: c.scheduled_days, learning_steps: c.learning_steps,
+  reps: c.reps, lapses: c.lapses, state: c.state,
+  last_review: c.last_review ? c.last_review.getTime() : null});
+// 键一律是规范词头：异形词留下的多条旧记录归并到同一张卡，进展更多的那张留下
+function loadCards(raw){
+  const cards = new Map();
+  const src = (raw && typeof raw === 'object' && raw.cards && typeof raw.cards === 'object') ? raw.cards : {};
+  for (const key of Object.keys(src)) {
+    const card = asCard(src[key]);
+    if (!card) continue;
+    const k = canon(key), prev = cards.get(k);
+    if (!prev || card.reps > prev.reps) cards.set(k, card);
+  }
+  return cards;
+}
+let FS = loadCards(LS.g('kaishi-fsrs', null));
+const saveCards = () => LS.s('kaishi-fsrs', {v: FS_V, cards: Object.fromEntries([...FS].map(([k, c]) => [k, outCard(c)]))});
+// 待复习数量的唯一口径：due <= 现在 的卡数。统计入口的徽标与（#38 的）复习题目池都从这里取
+const dueKeys = () => [...FS].filter(([, c]) => c.due.getTime() <= Date.now()).map(([k]) => k);
+const dueCount = () => dueKeys().length;
+
+// 答错即入队：新词条建空卡后按 Again 评一次，已有卡只更新它（不新建第二张）。
+// 两种情况都把 due 拉回当前时间，这样数量立刻 +1、该词仍待复习。
+function rememberWrong(d){
+  const key = canon(d.w), now = new Date();
+  const next = FSRS.next(FS.get(key) || createEmptyCard(now), now, Rating.Again).card;
+  next.due = now;
+  FS.set(key, next);
+  saveCards();
+}
 
 // 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:掌握度}}
 // 掌握度 = {ok:累计答对, bad:累计答错, last:最近结果('ok'|'bad'|null), streak:连续答对}
@@ -317,6 +372,8 @@ function judge(ok, typed){
   lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
   recordAnswer(cur.d, ok);
   if (ok && !cur.miss) firstOk++;
+  // 本词本轮第一次作答就答错：建卡入队。同一轮重做（miss > 0）不再触发，卡里不会多出一条
+  if (!ok && cur.miss === 0) rememberWrong(cur.d);
   Q.shift();
   if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); roundRedo++; } }
   phase = 'answer'; draw(true);
@@ -478,7 +535,7 @@ function chJudge(ok, typed){
   chal.card = d; chal.res = {kind:'ans', ok, typed};
   chal.total++;
   if (ok) chal.ok++;
-  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); }
+  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); rememberWrong(d); }
   recordAnswer(d, ok);
   const due = chDue();
   if (due) return chEnd(due);
@@ -741,11 +798,24 @@ function accChartHTML(){
   return `<div class="chart" data-chart="accuracy">${row('ok', ok, msg('masteryOk'))}${row('bad', bad, msg('masteryBad'))}</div>`;
 }
 
+// 统计视图最上方的错词复习入口：标题 + 待复习数量 + 「开始复习」
+// 数量为 0 时按钮禁用并显示空态引导；复习答题本身是下一个工单（#38）
+function reviewEntryHTML(){
+  const due = dueCount();
+  return `<section class="card review" data-review="entry" aria-labelledby="review-title">
+  <h2 class="review-h" id="review-title">${msg('reviewTitle')}</h2>
+  <p class="review-count"><span class="meta" data-review="label">${msg('reviewDue')}</span><span class="review-badge" data-review="due">${due}</span></p>
+  <div class="nav"><button class="btn primary" type="button" data-act="review-start"${due ? '' : ' disabled'}>${msg('reviewStart')}</button></div>
+  ${due ? '' : `<p class="hint" data-review="empty">${msg('reviewEmpty')}</p>`}
+</section>`;
+}
+
 function statsHTML(){
   const acc = ST.n ? Math.round(ST.ok * 100 / ST.n) + '%' : '—';
   const round = roundNums();
   const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
   return `<section id="stats">
+  ${reviewEntryHTML()}
   <h2 class="head sm">${msg('statsTitle')}</h2>
   <h3 class="sum-h">${msg('statsAllTime')}</h3>
   <ul class="cards">${card('total', ST.n, msg('statsTotal'))}${card('correct', ST.ok, msg('statsCorrect'))}${card('accuracy', acc, msg('statsAccuracy'))}</ul>
@@ -911,6 +981,8 @@ document.addEventListener('click', e => {
   else if (a === 'stats-prev') { statsPage = Math.max(1, statsPage - 1); renderStatsList(); }
   else if (a === 'stats-next') { statsPage += 1; renderStatsList(); }
   else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
+  // 复习答题是下一个工单（#38）：入口按钮先存在，点击暂不进入答题页
+  else if (a === 'review-start') return;
   else if (a === 'skip') resolve('skip');
   else if (a === 'drop') resolve('drop');
   else if (a === 'next') next();
