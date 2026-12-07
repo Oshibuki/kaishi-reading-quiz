@@ -4,6 +4,24 @@
 
 拆分构建产物（#10–#16）之后，P0 三项与「待提交 README」已收口；未做的三项迁到 GitHub Issues #17–#19。
 
+## 2026-12-07 retro（第二轮：闸门与环境）
+
+- [x] **加源码形状检查**（`build/tests/test_source_shape.py`）
+  - 内容：`build/**/*.py` 全部可解析；docstring 之外没有裸字符串语句。
+  - 验证：变异测试——在 `build/text.py` 里塞一句孤立 docstring，用例转红并报 `text.py:38`，还原后转绿。
+
+- [x] **加 `npm run check:ci`**（`build/tests/run_without_external_tools.py`）
+  - 内容：构造剔除 ffmpeg/ffprobe/ffplay 的 PATH，再跑整套 Python 测试，复现 CI runner 的工具集。
+  - 验证：`npm run check:ci` → 50 tests OK（skipped=1，只跳过 ffmpeg 录音用例）+ 83 Playwright。
+
+- [x] **删除死脚本**：`pretest:e2e` / `test:e2e` / `test:install`（引用数均为 0，与 `pretest` / `test` / README 的 `npx` 重复）。
+
+- [x] **node 工具链进 PATH**：把 node/npm/npx 软链到 `~/.local/bin`（已在 PATH 中），不再需要每次加前缀。
+
+- [x] **code-review 技能加「前提自检」硬规则**：每条 finding 必须说明为确认真实性检查了什么，前提不成立就自行丢弃。
+
+- [ ] **#18 只写判断类规则**：机械项已由上一条形状检查与既有测试覆盖，`CODING_STANDARDS.md` 不再重复它们。
+
 ## P0：测试可信度
 
 - [x] **禁止 Playwright 复用陈旧静态服务器**（#13）

@@ -68,6 +68,12 @@ python3 build/build.py site
 npm run check
 ```
 
+本机装了 ffmpeg 时，`npm run check` 会比 CI 多跑几条依赖 ffmpeg 的用例，**不代表 CI 结果**。要复现 runner 的工具集（没有 ffmpeg）：
+
+```bash
+npm run check:ci
+```
+
 也可以分开跑：
 
 ```bash
@@ -121,7 +127,7 @@ dist/                   生成：站点产物（gitignore）
   assets/               app.css / app.js / deck.js / audio/*.mp3
 tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
 .github/workflows/ci.yml  统一检查与 GitHub Pages 发布
-package.json            npm 脚本（site / serve / test / check）与测试依赖
+package.json            npm 脚本（site / serve / test / check / check:ci）与测试依赖
 playwright.config.ts    浏览器测试配置
 docs/adr/               架构决策记录（0004 记录了拆分构建产物）
 docs/agents/            agent 工作约定

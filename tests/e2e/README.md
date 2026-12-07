@@ -10,9 +10,11 @@ npx playwright install chromium   # 首次，下载/复用浏览器
 npm run check                     # 构建脚本测试 + npm test，CI 跑的就是这条
 ```
 
+本机装了 ffmpeg 时，`npm run check` 会多跑几条依赖 ffmpeg 的用例，和 CI 的 runner 不一致。要复现 runner 的工具集（没有 ffmpeg）用 `npm run check:ci`。
+
 只跑浏览器测试时用 `npm test`：它的 `pretest` 先执行 `npm run site`（`python3 build/build.py site`），所以测的永远是当前模板与数据生成的页面，不会跑在过期产物上。
 
-`npm test` 随后自己起一个只读静态服务器（`tests/e2e/static-server.js`，根目录 `dist/`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时直接失败（`reuseExistingServer: false`，避免复用旧服务器），可用 `KAISHI_TEST_PORT` 换一个。
+`npm test` 随后自己起一个只读静态服务器（`tests/e2e/static-server.js`，根目录 `dist/`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时直接失败（`reuseExistingServer: false`，避免复用旧服务器），可用 `KAISHI_TEST_PORT` 换一个——多个 worktree 并行跑测试时每个都要给不同的端口。
 
 ## 为什么用静态服务器
 
