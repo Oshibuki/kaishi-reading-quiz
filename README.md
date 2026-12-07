@@ -20,7 +20,7 @@
 
 ### 本地使用
 
-直接用浏览器打开 `index.html`。字体需要联网加载，断网时会回退到系统字体，功能不受影响。
+直接用浏览器打开 `index.html`。页面使用系统字体，无需联网加载。
 
 ## 重新生成页面
 
@@ -63,7 +63,7 @@ README.md
 - **[maimemo/kaishi-zh-cn](https://github.com/maimemo/kaishi-zh-cn)**：Kaishi 1.5k 的中文汉化版，本页面使用的牌组是在该汉化版基础上改造的「读音测试」版本（卡片字段与笔记类型保持不变）。感谢汉化团队对释义、例句和校对的付出。
 - **JPDB「大辞林 1000」测试**（Marv 制作）：本项目出题方式和筛选条件的参考。
 - **[kanabr](https://github.com/L-M-Sherlock/kanabr)**：参考项目，用于设计模仿练习的思路。
-- 字体：[Shippori Mincho](https://fonts.google.com/specimen/Shippori+Mincho) 与 [Noto Sans SC](https://fonts.google.com/specimen/Noto+Sans+SC)，通过 Google Fonts 加载。
+- 字体：优先使用各平台系统字体（中文：PingFang SC / Microsoft YaHei / Noto Sans CJK SC 等；日语：Hiragino Mincho / Yu Mincho / Noto Serif CJK JP 等），无需联网加载。
 
 ## 许可证
 
