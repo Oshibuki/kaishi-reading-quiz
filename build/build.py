@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""把 Anki 牌组（.apkg）转换为单个 HTML 读音练习页面。
+"""构建 Kaishi 读音练习的源数据与站点。
 
 用法：
-    # 从已生成的页面出发，附加英文义项
-    python3 build/build.py --zh-html index.html --en-apkg "Kaishi.1.5k.v2.4.3.apkg" -o index.html
+    # 从已生成的页面抽取可提交的源数据（data/deck.json + data/audio/<key>.mp3）
+    python3 build/build.py data --from-html <已生成的页面>
 
-    # 只从中文卡包重新生成（旧用法）
-    python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
+    # 从卡包重新生成源数据，可附加英文义项
+    python3 build/build.py data --zh-apkg "Kaishi 1.5k zh-CN.apkg" --en-apkg "Kaishi.1.5k.v2.4.3.apkg"
+
+    # 从 data/ 与 build/ 组装站点：dist/index.html + 外置样式/脚本/数据模块 + 逐段录音
+    python3 build/build.py site
 
 依赖：Python 3.8+（仅标准库）、从卡包提取录音时需要的 ffmpeg，
 以及读取新版 zstd 卡包时需要的命令行 zstd。
@@ -33,16 +36,19 @@ HERE = Path(__file__).resolve().parent
 
 
 def encode_audio(src, dst, bitrate):
-    # 单声道、22.05kHz，把体积压到能放进单个 HTML 文件里
+    # 单声道、22.05kHz：一段录音一个文件，压小些让按需加载更轻
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(src),
                     '-ac', '1', '-ar', '22050', '-b:a', bitrate, str(dst)], check=True)
 
 
-def load_zh_apkg(apkg_path, bitrate):
-    """从中文 .apkg 生成 (deck, audio)，保持原有行为。"""
+def require_ffmpeg():
+    """转码录音需要 ffmpeg；只读卡包、不转码时不该要求它。"""
     if not shutil.which('ffmpeg'):
         raise apkg.ApkgError('需要先安装 ffmpeg（https://ffmpeg.org/）')
 
+
+def load_zh_apkg(apkg_path, bitrate):
+    """从中文 .apkg 生成 (deck, audio)；audio 的每个值是 base64 data URL。"""
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str)
         with zipfile.ZipFile(apkg_path) as z:
@@ -57,6 +63,9 @@ def load_zh_apkg(apkg_path, bitrate):
 
         used = sorted({n['aud'] for n in notes
                        if n['aud'] is not None and (tmp / str(n['aud'])).exists()})
+        # 没有录音就没有转码这一步，也就没有 ffmpeg 这个前置依赖
+        if used:
+            require_ffmpeg()
         audio_dir = tmp / 'audio'
         audio_dir.mkdir()
 
@@ -84,7 +93,9 @@ def load_zh_apkg(apkg_path, bitrate):
     for word, ns in groups.items():
         senses = []
         for n in ns:
-            key = n['aud'] if n['aud'] is not None and str(n['aud']) in audio else None
+            # 录音键一律用字符串：与 data/ 里已有的键、与文件名保持一致
+            key = (str(n['aud']) if n['aud'] is not None and str(n['aud']) in audio
+                   else None)
             senses.append([clean(n.get('Word Reading', '')), clean(n.get('Word Meaning', '')),
                            clean(n.get('Pos', '')), clean(n.get('Notes', '')),
                            clean(n.get('Sentence', '')), clean(n.get('Sentence Meaning', '')),
@@ -101,47 +112,154 @@ def load_zh_apkg(apkg_path, bitrate):
     return deck, audio
 
 
-def write_page(deck, audio, output):
-    """把数据注入模板：DECK/AUDIO 是牌组数据，ALIASES 是唯一的别名表来源。"""
-    template = (HERE / 'template.html').read_text(encoding='utf-8')
-    assert template.count('/*__DATA__*/') == 1, '模板中缺少 /*__DATA__*/ 占位符'
-    data_js = (f'const DECK={js_json(deck)};\n'
-               f'const AUDIO={js_json(audio)};\n'
-               f'const ALIASES={js_json(ALIASES)};')
-    Path(output).write_text(template.replace('/*__DATA__*/', data_js), encoding='utf-8')
+AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
 
 
-def main():
-    ap = argparse.ArgumentParser(description='生成 Kaishi 读音练习页面')
-    ap.add_argument('apkg', nargs='?', help='中文牌组文件路径（.apkg），旧用法')
-    ap.add_argument('--zh-html', help='从已生成的页面读取中文 DECK/AUDIO')
-    ap.add_argument('--en-apkg', help='英文牌组文件路径（.apkg），用于附加英文义项')
-    ap.add_argument('-o', '--output', default='index.html', help='输出文件，默认 index.html')
-    ap.add_argument('--bitrate', default='24k', help='录音码率，默认 24k')
-    args = ap.parse_args()
+def decode_audio(key, url):
+    """把页面里的录音 data URL 还原成 mp3 字节；键同时是文件名，只接受数字。"""
+    if not re.fullmatch(r'\d+', key):
+        raise ValueError(f'录音键「{key}」不是数字，无法用作文件名')
+    if not url.startswith(AUDIO_DATA_URL_PREFIX):
+        raise ValueError(f'录音 {key} 不是 base64 编码的 mp3 data URL')
+    return base64.b64decode(url[len(AUDIO_DATA_URL_PREFIX):])
 
-    if args.apkg and args.zh_html:
-        ap.error('不能同时指定中文卡包和 --zh-html')
-    if not args.apkg and not args.zh_html:
-        ap.error('需要中文输入：中文卡包或 --zh-html')
+
+def write_data(deck, audio, out_dir):
+    """把词条与录音写成可提交的源数据：deck.json 与 audio/<key>.mp3。"""
+    out = Path(out_dir)
+    audio_dir = out / 'audio'
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    (out / 'deck.json').write_text(dump_deck(deck), encoding='utf-8')
+    for key, blob in audio.items():
+        (audio_dir / f'{key}.mp3').write_bytes(blob)
+    # 清理不再出现在数据里的旧录音，让 audio/ 与数据一一对应
+    for stale in audio_dir.glob('*.mp3'):
+        if stale.stem not in audio:
+            stale.unlink()
+
+
+def dump_deck(deck):
+    """一条词条一行：源数据要进 git，逐行格式化让更新卡包时的 diff 可读。"""
+    if not deck:
+        return '[]\n'
+    lines = [json.dumps(e, ensure_ascii=False, separators=(',', ':')) for e in deck]
+    return '[\n' + ',\n'.join(lines) + '\n]\n'
+
+
+# 站点构建：外壳里的样式与脚本改成外置引用，数据改成 ES Module，录音一段一个文件
+CSS_PLACEHOLDER = re.compile(r'<style>\s*/\*__CSS__\*/\s*</style>')
+APP_PLACEHOLDER = re.compile(r'<script>\s*/\*__APP__\*/\s*</script>')
+CSS_LINK = '<link rel="stylesheet" href="assets/app.css">'
+APP_SCRIPT = '<script type="module" src="assets/app.js"></script>'
+# app.js 里数据占位符的位置改放导入语句：DECK/ALIASES 来自 deck.js，录音按需从 assets/audio/ 取
+DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
+
+
+def site_page(shell):
+    """页面外壳 → 站点外壳：结构与文案留在 HTML 里，样式和脚本改成外置引用。"""
+    for pattern, placeholder in ((CSS_PLACEHOLDER, '/*__CSS__*/'),
+                                 (APP_PLACEHOLDER, '/*__APP__*/')):
+        if len(pattern.findall(shell)) != 1:
+            raise ValueError(f'页面外壳中缺少 {placeholder} 占位符')
+    return CSS_PLACEHOLDER.sub(CSS_LINK, APP_PLACEHOLDER.sub(APP_SCRIPT, shell))
+
+
+def deck_js(deck):
+    """数据模块：DECK 与 ALIASES 用 export 暴露，不再有 AUDIO 映射。"""
+    return (f'export const DECK={js_json(deck)};\n'
+            f'export const ALIASES={js_json(ALIASES)};\n')
+
+
+def write_site(data_dir, out_dir):
+    """把源数据与页面源文件组装成站点：dist/index.html + dist/assets/*。
+
+    先把所有输入读齐再动输出目录，任何一步失败都不会留下半成品。
+    """
+    data, out = Path(data_dir), Path(out_dir)
+    shell = (HERE / 'index.html').read_text(encoding='utf-8')
+    css = (HERE / 'app.css').read_text(encoding='utf-8')
+    app = (HERE / 'app.js').read_text(encoding='utf-8')
+    if app.count('/*__DATA__*/') != 1:
+        raise ValueError('脚本中缺少 /*__DATA__*/ 占位符')
+    page = site_page(shell)
+    deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
+    audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
+
+    # 产物不提交，每次整目录重建：旧的资源不会残留
+    if out.exists():
+        shutil.rmtree(out)
+    assets = out / 'assets'
+    (assets / 'audio').mkdir(parents=True)
+
+    (out / 'index.html').write_text(page, encoding='utf-8')
+    (assets / 'app.css').write_text(css, encoding='utf-8')
+    (assets / 'app.js').write_text(app.replace('/*__DATA__*/', DATA_IMPORT), encoding='utf-8')
+    (assets / 'deck.js').write_text(deck_js(deck), encoding='utf-8')
+    for name in audio:
+        shutil.copyfile(data / 'audio' / name, assets / 'audio' / name)
+    return len(deck), len(audio)
+
+
+def run_site(argv):
+    ap = argparse.ArgumentParser(
+        prog='build.py site', description='从 data/ 与 build/ 生成站点（纯 Python，无外部依赖）')
+    ap.add_argument('--data', default='data', help='源数据目录，默认 data')
+    ap.add_argument('--out', default='dist', help='输出目录，默认 dist')
+    args = ap.parse_args(argv)
 
     try:
-        if args.zh_html:
-            deck, audio = read_page_data(Path(args.zh_html).read_text(encoding='utf-8'))
+        n_deck, n_audio = write_site(args.data, args.out)
+    except (ValueError, OSError) as e:
+        sys.exit(str(e))
+    print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音')
+
+
+def run_data(argv):
+    ap = argparse.ArgumentParser(
+        prog='build.py data',
+        description='从已生成的页面或卡包抽取可提交的源数据（deck.json + audio/<key>.mp3）')
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument('--from-html', help='已生成的旧版单文件页面（一次性迁移用）')
+    source.add_argument('--zh-apkg', help='中文牌组文件路径（.apkg）')
+    ap.add_argument('--en-apkg', help='英文牌组文件路径（.apkg），用于附加英文义项')
+    ap.add_argument('--bitrate', default='24k', help='从卡包转码录音时的码率，默认 24k')
+    ap.add_argument('--out', default='data', help='输出目录，默认 data')
+    args = ap.parse_args(argv)
+
+    if not (args.from_html or args.zh_apkg):
+        ap.error('需要中文数据来源：--from-html 或 --zh-apkg')
+
+    try:
+        if args.zh_apkg:
+            deck, audio = load_zh_apkg(args.zh_apkg, args.bitrate)
         else:
-            deck, audio = load_zh_apkg(args.apkg, args.bitrate)
+            deck, audio = read_page_data(Path(args.from_html).read_text(encoding='utf-8'))
+        # 两条来源都把录音以 data URL 交出，落盘前统一还原成 mp3 字节
+        audio = {key: decode_audio(key, url) for key, url in audio.items()}
 
         if args.en_apkg:
             notes = apkg.read_notes(args.en_apkg)
-            merged, unmatched = attach_english(deck, group_english(notes))
-            deck = merged
+            deck, unmatched = attach_english(deck, group_english(notes))
             for word in unmatched:
                 print(f'警告：英文词条「{word}」在中文数据中没有对应词头，已跳过')
     except (apkg.ApkgError, ValueError, OSError) as e:
         sys.exit(str(e))
 
-    write_page(deck, audio, args.output)
-    print(f'完成：{args.output}，{len(deck)} 个词条，{len(audio)} 段录音')
+    write_data(deck, audio, args.out)
+    print(f'完成：{args.out}，{len(deck)} 个词条，{len(audio)} 段录音')
+
+
+COMMANDS = {'data': run_data, 'site': run_site}
+
+
+def main(argv=None):
+    """按第一个参数分派子命令；缺失或未知子命令直接失败，不做任何构建。"""
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0] not in COMMANDS:
+        sys.exit(f'用法：build.py {{{"|".join(COMMANDS)}}} ...\n'
+                 '  data  从已生成的页面或卡包抽取可提交的源数据（data/）\n'
+                 '  site  从 data/ 与 build/ 组装站点（dist/）')
+    return COMMANDS[argv[0]](argv[1:])
 
 
 if __name__ == '__main__':

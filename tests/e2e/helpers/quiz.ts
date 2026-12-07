@@ -166,14 +166,19 @@ export type DeckEntryFull = {
 };
 
 /**
- * 读取页面内嵌的牌组数据（DECK）。
+ * 读取牌组数据（DECK）。
  *
  * 这是页面的数据夹具，不是被测行为：要做「答对」的用例必须知道正确答案。
- * DECK 在页面脚本里是全局词法绑定，用 eval 可以取到。
+ * 词表由 `dist/assets/deck.js` 以 ES 模块提供，页面从同一 URL 导入，
+ * 所以这里 `import()` 拿到的是同一个模块实例——改它等于改页面正在用的数据。
  */
 async function readDeck(page: Page): Promise<DeckEntryFull[]> {
-  const deck = await page.evaluate(() => eval('DECK') as DeckEntryFull[]);
-  expect(deck.length, '页面应内嵌词表数据').toBeGreaterThan(0);
+  const deck = await page.evaluate(async () => {
+    const url = new URL('assets/deck.js', document.baseURI).href;
+    const mod = (await import(url)) as { DECK: DeckEntryFull[] };
+    return mod.DECK;
+  });
+  expect(deck.length, '页面应能取到词表数据').toBeGreaterThan(0);
   return deck;
 }
 
@@ -192,10 +197,10 @@ export async function acceptedReadings(page: Page, word: string): Promise<string
   return entry!.a;
 }
 
-/** 内嵌词表里前若干个含汉字的词头。 */
+/** 词表里前若干个含汉字的词头。 */
 export async function deckWords(page: Page, count: number): Promise<string[]> {
   const kanji = (await readDeck(page)).filter((d) => /[\u3400-\u9fff\uf900-\ufaff]/.test(d.w));
-  expect(kanji.length, `内嵌词表里应至少有 ${count} 个含汉字的词条`).toBeGreaterThanOrEqual(count);
+  expect(kanji.length, `词表里应至少有 ${count} 个含汉字的词条`).toBeGreaterThanOrEqual(count);
   return kanji.slice(0, count).map((d) => d.w);
 }
 

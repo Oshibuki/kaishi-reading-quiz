@@ -142,12 +142,12 @@ export type StoredState = Record<string, unknown>;
 export type OpenOptions = {
   /** 页面脚本运行前写入的 localStorage 值（会自动 JSON 序列化），用于固定种子数据。 */
   storage?: StoredState;
-  /** 要加载的页面，默认已生成的 index.html。 */
+  /** 要加载的页面，默认 dist/ 的 index.html。 */
   url?: string;
 };
 
 /**
- * 打开生成页并为本次测试准备干净的 localStorage。
+ * 打开 dist/ 站点并为本次测试准备干净的 localStorage。
  *
  * 每个测试都用新的浏览器上下文，不带任何真实用户数据；需要初始状态时通过
  * `storage` 预置，页面脚本会在首次渲染前读到这些值。只铺底一次，刷新页面后

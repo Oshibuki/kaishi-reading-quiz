@@ -1,0 +1,817 @@
+/*__DATA__*/
+
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LS = {
+  g(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e){ return d } },
+  s(k, v){ try { localStorage.setItem(k, JSON.stringify(v)) } catch(e){} }
+};
+
+// ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
+const I18N = {
+  zh: {
+    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言',
+    tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
+    homeLede:'看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。',
+    scopeLegend:'词条范围',
+    scopeKanji:'只含汉字的词（去掉纯假名词条）',
+    scopeRead:'读音不超过 3 个',
+    scopeLen:'词长不超过 4 个字',
+    scopeHint:'符合条件 {n} 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致；「收录于大辞林」需要大辞林数据，卡包里没有，因此未启用。',
+    setupLegend:'出题方式',
+    orderFreq:'优先未答对过的词，再按频率', orderRand:'随机',
+    countUnit:'{n} 题', countAll:'全部',
+    autoLabel:'答完自动朗读读音和例句',
+    resume:'继续上一轮 · 已完成 {done} / {total}',
+    restartNew:'放弃进度，开始新一轮 · {n} 题',
+    start:'开始 · {n} 题',
+    progress:'已完成 {done} / {total}，剩余 {left}',
+    quizPrompt:'打出读音（平假名或片假名），回车提交',
+    readingLabel:'读音',
+    submit:'提交',
+    skip:'跳过（输入 s）',
+    drop:'不再出现（输入 d）',
+    backHome:'返回设置（进度会保留）',
+    verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
+    sealOk:'正', sealBad:'误', sealSkip:'跳',
+    yourAnswer:'你的答案：{typed}',
+    // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
+    readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
+    playReading:'播放读音', readSentence:'朗读例句',
+    next:'下一题', seeResults:'查看结果',
+    doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
+    reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
+    practiceAgain:'再练一轮', backToSettings:'返回设置',
+    statsOpen:'查看统计', statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
+    statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
+    statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
+    statsRoundRedo:'错词重做次数',
+    statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
+    statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
+    masteryOk:'答对', masteryBad:'答错',
+    statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
+    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页', statsBack:'返回',
+    statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
+    statsClearConfirm:'确认清空', statsClearCancel:'取消',
+    chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
+    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'结束',
+    chAccOn:'正确率达到', chAccEnd:'结束', chMinutes:'{n} 分钟',
+    chNeed:'至少设置一项结束条件。', chStart:'开始自由挑战', chEnd:'结束挑战',
+    chProgress:'已答 {n} 题 · 答对 {k} 题', chRemaining:'剩余',
+    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{t}', chCondAcc:'正确率 {p}%',
+    chDoneTitle:'挑战结束',
+    chReasonCount:'已答满 {n} 题，本次挑战结束。', chReasonTime:'时间到，本次挑战结束。',
+    chReasonAcc:'正确率达到 {p}%，本次挑战结束。', chReasonManual:'已手动结束本次挑战。',
+    chDoneTotal:'本次题数', chDoneOk:'答对', chDoneBad:'答错', chDoneSkip:'跳过',
+    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
+  },
+  en: {
+    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
+    tallyNone:'Not started', tally:'{n} answered · {p}% correct',
+    homeLede:'The page shows a Japanese headword; type its reading. Any accepted reading passes. After each answer it lists every reading, meaning and example sentence, and reads them aloud.',
+    scopeLegend:'Deck scope',
+    scopeKanji:'Only words that contain kanji (drop kana-only entries)',
+    scopeRead:'At most 3 readings',
+    scopeLen:'Of at most 4 characters',
+    scopeHint:'{n} words match. The first three filters mirror the JPDB Daijirin 1000 test; "listed in Daijirin" needs Daijirin data, which this deck does not carry, so it stays off.',
+    setupLegend:'Question set',
+    orderFreq:'Least-answered words first, then by frequency', orderRand:'Random',
+    countUnit:'{n} questions', countAll:'All',
+    autoLabel:'Read the readings and example sentences aloud after answering',
+    resume:'Resume last round · {done} of {total} done',
+    restartNew:'Discard progress and start a new round · {n} questions',
+    start:'Start · {n} questions',
+    progress:'{done} of {total} done, {left} left',
+    quizPrompt:'Type the reading (hiragana or katakana), then press Enter',
+    readingLabel:'Reading',
+    submit:'Submit',
+    skip:'Skip (type s)',
+    drop:'Skip for this round (type d)',
+    backHome:'Back to settings (progress is kept)',
+    verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
+    sealOk:'OK', sealBad:'X', sealSkip:'–',
+    yourAnswer:'Your answer: {typed}',
+    readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
+    playReading:'Play reading', readSentence:'Read the sentence',
+    next:'Next', seeResults:'See results',
+    doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
+    reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
+    practiceAgain:'Practice again', backToSettings:'Back to settings',
+    statsOpen:'View stats', statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
+    statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
+    statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
+    statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
+    statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
+    statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
+    masteryOk:'Correct', masteryBad:'Wrong',
+    statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
+    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}', statsBack:'Back',
+    statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
+    statsClearConfirm:'Clear everything', statsClearCancel:'Cancel',
+    chLegend:'Free challenge', chLede:'Questions keep coming; there is no fixed length. Set at least one way to finish, and you can end the challenge whenever you like. Results count towards your all-time stats and word mastery, but progress is not saved.',
+    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'',
+    chAccOn:'Stop at', chAccEnd:'accuracy', chMinuteOne:'{n} minute', chMinutes:'{n} minutes',
+    chNeed:'Set at least one way to finish.', chStart:'Start free challenge', chEnd:'End challenge',
+    chProgress:'Answered {n} · correct {k}', chRemaining:'Left',
+    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{t}', chCondAcc:'{p}% accuracy',
+    chDoneTitle:'Challenge complete',
+    chReasonCount:'Reached {n} questions.', chReasonTime:'Time is up.',
+    chReasonAcc:'Reached {p}% accuracy.', chReasonManual:'You ended the challenge.',
+    chDoneTotal:'Questions', chDoneOk:'Correct', chDoneBad:'Wrong', chDoneSkip:'Skipped',
+    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again'
+  }
+};
+// 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
+let LANG = (() => {
+  const saved = LS.g('kaishi-lang', null);
+  if (saved === 'zh' || saved === 'en') return saved;
+  return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
+})();
+// 文案查表：msg 取一条，fmt 再替换 {name} 占位符
+const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
+const fmt = (k, vars) => {
+  let s = msg(k);
+  for (const name in (vars || {})) s = s.split('{' + name + '}').join(String(vars[name]));
+  return s;
+};
+// 单复数文案：中文没有单复数，表里只留复数键；有单数键的语言（英文）按 n 选择
+const countText = (oneKey, manyKey, n) =>
+  fmt(n === 1 && I18N[LANG][oneKey] !== undefined ? oneKey : manyKey, {n});
+
+function applyLang(){
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+  document.title = msg('title');
+  $('#title').textContent = msg('h1');
+  $('#sub').textContent = msg('sub');
+  $('.lang').setAttribute('aria-label', msg('langGroup'));
+  for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+}
+
+// 切换语言只重绘当前视图：题目、会话、统计、朗读状态都不动
+function setLang(lang){
+  if (lang !== 'zh' && lang !== 'en') return;
+  if (lang !== LANG) { LANG = lang; LS.s('kaishi-lang', lang); }
+  const typed = $('#in') ? $('#in').value : null;
+  applyLang();
+  draw();
+  if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
+}
+
+let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
+
+// ---- 统计与语言的解耦：键用规范词头，别名把已知异形词归并到同一词头
+// ALIASES 由构建从 build/merge.py 注入（唯一来源）；英文卡包原文放在 ew，这里再补一层数据驱动的别名
+const canon = w => ALIASES[w] || w;
+for (const d of DECK) if (d.ew && d.ew !== d.w) ALIASES[d.ew] = d.w;
+const BY_WORD = new Map(DECK.map(d => [d.w, d]));
+
+// 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:掌握度}}
+// 掌握度 = {ok:累计答对, bad:累计答错, last:最近结果('ok'|'bad'|null), streak:连续答对}
+const STATS_V = 2;
+const newStats = () => ({v: STATS_V, n: 0, ok: 0, w: {}});
+const emptyRec = () => ({ok: 0, bad: 0, last: null, streak: 0});
+const asCount = v => Math.max(0, Math.trunc(Number(v)) || 0);
+const asLast = v => (v === 'ok' || v === 'bad') ? v : null;
+// 旧记录没有 last/streak（ticket 06 才加），缺省为「未知」与 0；补齐后再次加载就无需改动
+function asRecord(val){
+  const rec = {ok: asCount(val.ok), bad: asCount(val.bad), last: asLast(val.last), streak: asCount(val.streak)};
+  const stale = !('last' in val) || !('streak' in val) || rec.last !== val.last || rec.streak !== val.streak;
+  return {rec, stale};
+}
+// 旧版本把 w[词] 直接存成「答对次数」的数字；迁移时保留这个数字，答错次数记为 0
+function normalizeStats(raw){
+  const st = newStats();
+  if (!raw || typeof raw !== 'object') return {st, changed: false};
+  let changed = raw.v !== STATS_V;
+  st.n = asCount(raw.n);
+  st.ok = asCount(raw.ok);
+  const src = (raw.w && typeof raw.w === 'object') ? raw.w : {};
+  for (const key of Object.keys(src)) {
+    const val = src[key];
+    let rec;
+    if (typeof val === 'number') { rec = {ok: asCount(val), bad: 0, last: null, streak: 0}; changed = true; }
+    else if (val && typeof val === 'object') {
+      const norm = asRecord(val);
+      rec = norm.rec;
+      if (norm.stale) changed = true;
+    } else { changed = true; continue; }
+    const k = canon(key);
+    if (k !== key) changed = true;
+    const prev = st.w[k];
+    if (prev) {
+      // 同一词头出现多条记录（异形词归并）：累计相加；最近结果与连续答对无从判断，按未知处理
+      st.w[k] = {ok: prev.ok + rec.ok, bad: prev.bad + rec.bad, last: null, streak: 0};
+      changed = true;
+    } else {
+      st.w[k] = rec;
+    }
+  }
+  return {st, changed};
+}
+const loadedStats = normalizeStats(LS.g('kaishi-stats', null));
+let ST = loadedStats.st;
+if (loadedStats.changed) LS.s('kaishi-stats', ST);
+const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
+// katakana -> hiragana, full-width normalisation, drop spaces: makes "シタ", "した" and "ｼﾀ" equivalent
+const hira = s => s.normalize('NFKC').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, '');
+const plain = s => { const tpl = document.createElement('template'); tpl.innerHTML = s.replace(/<br>/g, ' '); return tpl.content.textContent.trim(); };
+
+// Entry layout: DECK[i] = {w: headword, a: accepted readings, f: frequency, r: senses}
+// sense r = [reading, meaning, pos, notes, sentence, sentenceMeaning, audioKey|null, freq]
+function pool(){
+  return DECK.filter(d => (!S.kanji || KANJI.test(d.w))
+    && (!S.maxRead || d.a.length <= 3)
+    && (!S.maxLen || [...d.w].length <= 4));
+}
+
+// 本轮统计：total / firstOk 是本轮题数与首次答对；skip、redo 随本轮清零
+let phase = 'home', Q = [], total = 0, cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
+let roundSkip = 0, roundRedo = 0, statsFrom = 'home';
+
+// 某个词头的掌握度记录（按规范词头归并）
+const wordRec = w => ST.w[canon(w)] || emptyRec();
+
+// 出题顺序：随机，或「优先未答对过的词，再按频率」。轮次练习与自由挑战共用
+function ordered(p){
+  if (S.order === 'rand') {
+    for (let i = p.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [p[i], p[j]] = [p[j], p[i]]; }
+  } else {
+    p.sort((a, b) => (wordRec(a.w).ok - wordRec(b.w).ok) || a.f - b.f);
+  }
+  return p;
+}
+
+function start(){
+  let p = ordered(pool());
+  if (!p.length) return;
+  if (S.count) p = p.slice(0, S.count);
+  Q = p.map(d => ({d, miss: 0}));
+  total = Q.length; missed = []; firstOk = 0; roundSkip = 0; roundRedo = 0;
+  cur = Q[0]; phase = 'quiz'; draw();
+}
+
+// 一次作答计入累计统计与词条掌握度；轮次练习与自由挑战共用
+function recordAnswer(d, ok){
+  ST.n++;
+  // 只有答对/答错进入 mastery；跳过与「不再出现」不写掌握度，也不动 last/streak
+  const key = canon(d.w), rec = ST.w[key] || (ST.w[key] = emptyRec());
+  if (ok) { ST.ok++; rec.ok++; rec.streak++; rec.last = 'ok'; }
+  else { rec.bad++; rec.streak = 0; rec.last = 'bad'; }
+  LS.s('kaishi-stats', ST);
+}
+
+function judge(ok, typed){
+  if (chal) return chJudge(ok, typed);
+  lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
+  recordAnswer(cur.d, ok);
+  if (ok && !cur.miss) firstOk++;
+  Q.shift();
+  if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); roundRedo++; } }
+  phase = 'answer'; draw(true);
+}
+
+function resolve(kind){
+  // 自由挑战没有「不再出现」：队列是连续的，跳过即可
+  if (chal) return chResolve();
+  stop();
+  if (kind === 'drop') { Q.shift(); if (!Q.length) phase = 'done'; else cur = Q[0]; return draw(); }
+  lastCard = cur.d; lastResult = {kind:'skip'};
+  roundSkip++;
+  Q.shift(); addMissed(cur.d); phase = 'answer'; draw(true);
+}
+
+function answer(){
+  const raw = $('#in').value.trim();
+  if (!raw) return;
+  const v = hira(raw);
+  if (v === 's' || v === '。') return resolve('skip');
+  if (v === 'd') return resolve('drop');
+  // any one of the headword's readings passes the question
+  judge(cur.d.a.some(x => hira(x) === v), raw);
+}
+
+function next(){
+  if (chal) return chNext();
+  stop();
+  if (!Q.length) phase = 'done'; else { phase = 'quiz'; cur = Q[0]; }
+  draw();
+}
+
+function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
+
+// ---- audio: deck recordings first, browser speech for example sentences and fallbacks
+let seq = 0, curAudio = null;
+const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// 录音地址：按义项的 key 拼出 assets/audio/<key>.mp3，答题揭晓时才按需请求
+const audioUrl = r => 'assets/audio/' + r[6] + '.mp3';
+function playWord(r){
+  return new Promise(res => {
+    if (r[6] == null) return res(false);
+    const a = new Audio(audioUrl(r)); curAudio = a;
+    a.onended = () => res(true); a.onerror = () => res(false);
+    a.play().catch(() => res(false));
+  });
+}
+// 预取：新题出现时先把首段录音拉进缓存，揭晓时再播就不用等网络
+const prefetched = new Set();
+function prefetchWord(d){
+  const r = d && d.r && d.r[0];
+  if (!r || r[6] == null) return;
+  const src = audioUrl(r);
+  if (prefetched.has(src)) return;
+  prefetched.add(src);
+  // 只是预热缓存：失败不影响揭晓时的播放（那时会再取一次）
+  fetch(src, {cache: 'force-cache'}).catch(() => prefetched.delete(src));
+}
+function say(text){
+  return new Promise(res => {
+    if (!text || !('speechSynthesis' in window)) return res();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP'; u.rate = 0.9;
+    const v = speechSynthesis.getVoices().find(x => /^ja/i.test(x.lang));
+    if (v) u.voice = v;
+    const f = () => res();
+    u.onend = f; u.onerror = f;
+    setTimeout(f, 1500 + text.length * 300);
+    speechSynthesis.speak(u);
+  });
+}
+async function playSeq(card){
+  const my = seq, alive = () => my === seq;
+  for (let k = 0; k < card.r.length && alive(); k++) {
+    const r = card.r[k];
+    if (!(await playWord(r)) && alive()) await say(plain(r[0]));
+    await wait(350);
+  }
+  for (let k = 0; k < card.r.length && alive(); k++) {
+    const sentence = senseSentence(card, k);
+    if (sentence) { await say(plain(sentence)); await wait(300); }
+  }
+}
+
+// ---- 自由挑战：连续出题、不设固定轮次；结果进累计统计与掌握度，但不写续玩会话
+const CH_KEY = 'kaishi-challenge';
+const CH_TIMES = [60, 180, 300, 600, 900];   // 时长条件可选项（秒）
+const CH_ACCS = [70, 80, 90, 100];           // 正确率条件可选项（百分比）
+const CH_ACC_MIN = 5;                        // 正确率条件的样本下限：少于这么多题不按正确率结束
+const CH_DEF = {countOn:true, countN:20, timeOn:false, timeSec:300, accOn:false, accPct:90};
+let CH = Object.assign({}, CH_DEF, LS.g(CH_KEY, {}));
+let chal = null, chTimer = 0;
+
+const chReady = () => !!(CH.countOn || CH.timeOn || CH.accOn);
+const chAccuracy = () => (chal && chal.total) ? Math.round(chal.ok * 100 / chal.total) : 0;
+// 时间显示成 mm:ss：与界面语言无关，切换语言时也不会变样
+function mmss(ms){
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function chConditionsText(){
+  const parts = [];
+  if (CH.countOn) parts.push(fmt('chCondCount', {n: Math.max(1, CH.countN)}));
+  if (CH.timeOn) parts.push(fmt('chCondTime', {t: mmss(Math.max(1, CH.timeSec) * 1000)}));
+  if (CH.accOn) parts.push(fmt('chCondAcc', {p: CH.accPct}));
+  return parts.join(' / ');
+}
+
+// 复用首页的词条筛选与出题顺序：筛完的池子空了就按当前掌握度重新排一轮
+function chFill(){
+  if (!chal) return;
+  if (!chal.cq.length) chal.cq = ordered(pool()).map(d => ({d, miss:0}));
+  cur = chal.cq[0];
+}
+function chStart(){
+  if (!pool().length) return;
+  stop();
+  const now = Date.now();
+  chal = {cq: [], total: 0, ok: 0, bad: 0, skip: 0, missed: [], startedAt: now,
+          deadline: CH.timeOn ? now + Math.max(1, CH.timeSec) * 1000 : 0, elapsed: 0, reason: null};
+  lastCard = null; lastResult = null;
+  chFill(); phase = 'chquiz'; draw();
+  chClearTimer();
+  if (chal.deadline) chTimer = setInterval(chTick, 500);
+}
+function chClearTimer(){ if (chTimer) { clearInterval(chTimer); chTimer = 0; } }
+// 离开挑战：清掉挑战状态与「返回结算」这个目的地，避免把 chdone 带进普通会话
+function chHome(){ chal = null; chClearTimer(); stop(); statsFrom = 'home'; phase = 'home'; draw(); }
+// 达到任一结束条件即自动结算；正确率条件要等样本够 CH_ACC_MIN 题再判断
+function chDue(){
+  if (CH.countOn && chal.total >= Math.max(1, CH.countN)) return 'count';
+  if (chal.deadline && Date.now() >= chal.deadline) return 'time';
+  if (CH.accOn && chal.total >= CH_ACC_MIN && chAccuracy() >= CH.accPct) return 'acc';
+  return null;
+}
+const chExpired = () => !!(chal && !chal.reason && chal.deadline && Date.now() >= chal.deadline);
+// 时间已到：先结算挑战，返回 true 表示这次页面事件不必再往下处理
+function chEndIfExpired(){ if (!chExpired()) return false; chEnd('time'); return true; }
+// 时间到：即使没有任何交互，计时刷新或下一次页面事件也会结束挑战并显示结算
+function chTick(){
+  if (!chal) return chClearTimer();
+  if (chEndIfExpired()) return;
+  const el = document.getElementById('ch-time');
+  if (el) el.textContent = mmss(chal.deadline - Date.now());
+}
+function chEnd(reason){
+  if (!chal) return;
+  if (!chal.reason) { chal.reason = reason; chal.elapsed = Date.now() - chal.startedAt; }
+  chClearTimer(); stop();
+  const onStats = phase === 'stats';
+  // 在统计页上到时：不打断当前页面，返回时直接落到结算
+  if (onStats) statsFrom = 'chdone';
+  phase = 'chdone';
+  if (!onStats) draw();
+}
+function chJudge(ok, typed){
+  const d = cur.d;
+  lastCard = d; lastResult = {kind:'ans', ok, typed};
+  chal.total++;
+  if (ok) chal.ok++;
+  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); }
+  recordAnswer(d, ok);
+  const due = chDue();
+  if (due) return chEnd(due);
+  phase = 'chanswer'; draw(true);
+}
+function chResolve(){
+  stop();
+  const d = cur.d;
+  lastCard = d; lastResult = {kind:'skip'};
+  chal.total++; chal.skip++;
+  if (!chal.missed.includes(d)) chal.missed.push(d);
+  const due = chDue();
+  if (due) return chEnd(due);
+  phase = 'chanswer'; draw(true);
+}
+function chNext(){
+  stop();
+  chal.cq.shift(); chFill();
+  lastCard = null; lastResult = null;
+  phase = 'chquiz'; draw();
+}
+function chReasonText(){
+  const r = chal.reason;
+  if (r === 'count') return fmt('chReasonCount', {n: Math.max(1, CH.countN)});
+  if (r === 'time') return msg('chReasonTime');
+  if (r === 'acc') return fmt('chReasonAcc', {p: CH.accPct});
+  return msg('chReasonManual');
+}
+// 首页的自由挑战设置：读表单 → 存 localStorage → 重绘（开始按钮的可用状态随之变化）
+function chReadForm(f){
+  const num = (v, min, max, d) => Math.min(max, Math.max(min, Math.trunc(Number(v)) || d));
+  return {countOn: f.countOn.checked, countN: num(f.countN.value, 1, 999, 20),
+          timeOn: f.timeOn.checked, timeSec: num(f.timeSec.value, 1, 3600, 300),
+          accOn: f.accOn.checked, accPct: num(f.accPct.value, 1, 100, 90)};
+}
+
+// ---- views
+function homeHTML(){
+  const n = pool().length, n2 = Math.min(n, S.count || n);
+  const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
+  return `<p class="lede">${msg('homeLede')}</p>
+<form id="opts">
+  <fieldset>
+    <legend>${msg('scopeLegend')}</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
+    <p class="hint">${fmt('scopeHint', {n})}</p>
+  </fieldset>
+  <fieldset>
+    <legend>${msg('setupLegend')}</legend>
+    <div class="seg">${radio('order','freq',msg('orderFreq'))}${radio('order','rand',msg('orderRand'))}</div>
+    <div class="seg">${radio('count','10',fmt('countUnit',{n:10}))}${radio('count','20',fmt('countUnit',{n:20}))}${radio('count','50',fmt('countUnit',{n:50}))}${radio('count','0',msg('countAll'))}</div>
+    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
+  </fieldset>
+  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
+</form>
+${chFormHTML(n)}
+<p class="stats-entry"><button class="link" type="button" data-act="stats">${msg('statsOpen')}</button></p>`;
+}
+
+// 分钟标签：英文 1 分钟用单数，中文只有一份文案
+const chMinText = sec => countText('chMinuteOne', 'chMinutes', Math.round(sec / 60));
+
+// 首页的自由挑战入口：三行结束条件，至少勾一项（且出题池非空）才能开始
+function chFormHTML(available){
+  const mins = CH_TIMES.map(s => `<option value="${s}"${CH.timeSec === s ? ' selected' : ''}>${chMinText(s)}</option>`).join('');
+  const accs = CH_ACCS.map(p => `<option value="${p}"${CH.accPct === p ? ' selected' : ''}>${p}%</option>`).join('');
+  const canStart = chReady() && available > 0;
+  return `<form id="ch-opts" class="chal">
+  <fieldset>
+    <legend>${msg('chLegend')}</legend>
+    <p class="hint">${msg('chLede')}</p>
+    <label class="ch-cond"><input type="checkbox" name="countOn"${CH.countOn ? ' checked' : ''}><span>${msg('chCountOn')}</span><input class="num" type="number" name="countN" min="1" max="999" inputmode="numeric" value="${Math.max(1, CH.countN)}" aria-label="${msg('chCountOn')}"><span>${msg('chCountEnd')}</span></label>
+    <label class="ch-cond"><input type="checkbox" name="timeOn"${CH.timeOn ? ' checked' : ''}><span>${msg('chTimeOn')}</span><select name="timeSec" aria-label="${msg('chTimeOn')}">${mins}</select><span>${msg('chTimeEnd')}</span></label>
+    <label class="ch-cond"><input type="checkbox" name="accOn"${CH.accOn ? ' checked' : ''}><span>${msg('chAccOn')}</span><select name="accPct" aria-label="${msg('chAccOn')}">${accs}</select><span>${msg('chAccEnd')}</span></label>
+    ${chReady() ? '' : `<p class="hint" id="ch-need">${msg('chNeed')}</p>`}
+    <div class="nav"><button class="btn primary big" type="button" data-act="ch-start"${canStart ? '' : ' disabled'}>${msg('chStart')}</button></div>
+  </fieldset>
+</form>`;
+}
+
+// 挑战答题页与答案页共用的顶部：进度、剩余时间、生效的结束条件
+function chTopHTML(){
+  const left = chal.deadline
+    ? `<p class="meta">${msg('chRemaining')} <span class="ch-time" id="ch-time" data-chal="remaining">${mmss(chal.deadline - Date.now())}</span></p>`
+    : '';
+  return `<p class="meta" data-chal="progress">${fmt('chProgress', {n: chal.total, k: chal.ok})}</p>
+${left}
+<p class="hint" data-chal="conditions">${fmt('chConditions', {list: chConditionsText()})}</p>`;
+}
+
+function chQuizHTML(){
+  return `${chTopHTML()}
+<p class="prompt">${msg('quizPrompt')}</p>
+<h2 class="head" lang="ja">${headText(cur.d)}</h2>
+<form id="qf" class="ans" autocomplete="off">
+  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <button class="btn primary" type="submit">${msg('submit')}</button>
+</form>
+<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="ch-end">${msg('chEnd')}</button></p>`;
+}
+
+// 挑战结算：本次统计 + 需要再看的词；数字用 data-chal 标名，与语言无关
+function chDoneHTML(){
+  const en = LANG === 'en', gap = en ? ' · ' : '　';
+  const acc = chal.total ? chAccuracy() + '%' : DASH;
+  const card = (k, v, label) => `<li class="card"><b data-chal="${k}">${v}</b><span>${label}</span></li>`;
+  const list = chal.missed.map(d => {
+    const meaning = en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
+    return `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning}</span></li>`;
+  }).join('');
+  return `<section id="ch-done">
+  <h2 class="head sm">${msg('chDoneTitle')}</h2>
+  <p class="lede" data-chal="reason">${chReasonText()}</p>
+  <ul class="cards">${card('total', chal.total, msg('chDoneTotal'))}${card('ok', chal.ok, msg('chDoneOk'))}${card('bad', chal.bad, msg('chDoneBad'))}${card('skip', chal.skip, msg('chDoneSkip'))}${card('accuracy', acc, msg('chDoneAcc'))}${card('elapsed', mmss(chal.elapsed), msg('chDoneElapsed'))}</ul>
+  ${chal.missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : ''}
+  <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${msg('chAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
+</section>`;
+}
+
+function quizHTML(){
+  const done = total - Q.length, pct = Math.round(done * 100 / total);
+  return `<div class="bar"><i style="width:${pct}%"></i></div>
+<p class="meta">${fmt('progress', {done, total, left: Q.length})}</p>
+<p class="prompt">${msg('quizPrompt')}</p>
+<h2 class="head" lang="ja">${headText(cur.d)}</h2>
+<form id="qf" class="ans" autocomplete="off">
+  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <button class="btn primary" type="submit">${msg('submit')}</button>
+</form>
+<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
+}
+
+// 英文义项按读音对齐到中文义项；对不上时退回同下标，仍没有就是缺失
+const DASH = '—';
+const normReading = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/\s/g, '');
+function senseEn(d, k){
+  const list = d.e || [];
+  if (!list.length) return null;
+  const key = normReading(d.r[k] && d.r[k][0]);
+  const byReading = key && list.find(s => normReading(s.reading) === key);
+  return byReading || list[k] || null;
+}
+// 词头与例句的来源按界面语言选择：英文模式优先英文牌组的 ew / e.sentence，缺失时留空不回退中文
+const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
+const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
+
+function answerHTML(){
+  const d = lastCard, L = lastResult, en = LANG === 'en';
+  const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
+  const seal = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
+  const title = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
+  const you = L.kind === 'skip' ? '' : `<p class="readline">${fmt('yourAnswer', {typed: esc(L.typed)})}</p>`;
+  const rows = d.r.map((r, k) => {
+    const e = en ? senseEn(d, k) : null;
+    const mean = en ? ((e && e.meaning) || DASH) : r[1];
+    // 英文牌组不带词性，英文模式不显示中文词性，也不拿中文顶替
+    const pos = en ? '' : r[2];
+    // 缺少英文备注时显示占位符，不回退中文备注
+    const notes = en ? ((e && e.notes) || DASH) : r[3];
+    const sentenceMeaning = en ? ((e && e.sentenceMeaning) || DASH) : r[5];
+    // 例句：英文模式用英文牌组的例句，缺失时显示占位符（仍是「这一条义项有例句」的位置）
+    const hasSentence = en ? !!((e && e.sentence) || r[4]) : !!r[4];
+    const sentence = en ? ((e && e.sentence) || DASH) : r[4];
+    return `<li>
+  <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="${msg('playReading')}">▶</button></div>
+  <p class="mean">${mean}</p>
+  ${pos ? `<p class="meta">${pos}</p>` : ''}
+  ${notes ? `<p class="note">${notes}</p>` : ''}
+  ${hasSentence ? `<p class="sent" lang="ja">${sentence}</p><p class="sent-zh">${sentenceMeaning}</p><button class="link" type="button" data-act="say" data-k="${k}">${msg('readSentence')}</button>` : ''}
+</li>`;
+  }).join('');
+  const gap = en ? ' ' : '　';
+  // 挑战里没有「本轮第几题」的概念：下一题永远存在，另外随时可以结束挑战
+  const nav = chal
+    ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${msg('chEnd')}</button></div>`
+    : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
+  return `<section>
+  ${chal ? chTopHTML() : ''}
+  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}</div></div>
+  <h2 class="head sm" lang="ja">${headText(d)}</h2>
+  <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
+  <ol class="rd-list">${rows}</ol>
+  ${nav}
+</section>`;
+}
+
+function doneHTML(){
+  const en = LANG === 'en', gap = en ? ' · ' : '　';
+  const meaning = d => en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
+  const list = missed.map(d => `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span></li>`).join('');
+  return `<section>
+  <h2 class="head sm">${msg('doneTitle')}</h2>
+  <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
+  ${missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
+  <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
+</section>`;
+}
+
+// ---- 统计页：累计（跨语言共享）+ 本轮；数字都用 data-stat 标名，与语言无关
+const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
+let statsQuery = '', statsPage = 1, askClear = false;
+
+// 列表只依赖统计键：词头按规范词头显示，作答次数多的在前，同次数按词频
+function statsRows(){
+  const q = statsQuery.trim().toLowerCase();
+  const rows = [];
+  for (const key of Object.keys(ST.w)) {
+    const rec = ST.w[key], d = BY_WORD.get(key), n = rec.ok + rec.bad;
+    if (!n) continue;
+    if (q && !(key.toLowerCase().includes(q) || (d && d.ew && d.ew.toLowerCase().includes(q)))) continue;
+    rows.push({w: key, n, f: d ? d.f : Infinity, ok: rec.ok, bad: rec.bad, last: rec.last, streak: rec.streak});
+  }
+  rows.sort((a, b) => (b.n - a.n) || (a.f - b.f) || (a.w < b.w ? -1 : a.w > b.w ? 1 : 0));
+  return rows;
+}
+
+// 掌握度的一行：词头 + 作答次数 + 答对/答错/最近结果/连续答对；单元格用 data-mastery 标名
+const lastLabel = v => v === 'ok' ? msg('masteryOk') : v === 'bad' ? msg('masteryBad') : DASH;
+
+function statsListHTML(){
+  const rows = statsRows();
+  const pages = Math.max(1, Math.ceil(rows.length / STATS_PAGE));
+  statsPage = Math.min(Math.max(1, statsPage), pages);
+  const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
+  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers">${r.n}</td><td class="num" data-mastery="ok">${r.ok}</td><td class="num" data-mastery="bad">${r.bad}</td><td class="last" data-mastery="last">${lastLabel(r.last)}</td><td class="num" data-mastery="streak">${r.streak}</td></tr>`).join('');
+  const table = shown.length
+    ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">${msg('statsWord')}</th><th class="num" scope="col">${msg('statsAnswered')}</th><th class="num" scope="col">${msg('statsOk')}</th><th class="num" scope="col">${msg('statsBad')}</th><th class="last" scope="col">${msg('statsLast')}</th><th class="num" scope="col">${msg('statsStreak')}</th></tr></thead><tbody>${body}</tbody></table></div>`
+    : `<p class="hint">${statsQuery.trim() ? msg('statsNoMatch') : msg('statsEmpty')}</p>`;
+  const pager = pages > 1
+    ? `<div class="pager"><button class="btn" type="button" data-act="stats-prev"${statsPage <= 1 ? ' disabled' : ''}>${msg('statsPrev')}</button><span id="stats-pager-status" class="meta">${fmt('statsPage', {i: statsPage, n: pages})}</span><button class="btn" type="button" data-act="stats-next"${statsPage >= pages ? ' disabled' : ''}>${msg('statsNext')}</button></div>`
+    : '';
+  return table + pager;
+}
+
+const renderStatsList = () => { const box = $('#stats-list'); if (box) box.innerHTML = statsListHTML(); };
+
+// 「本轮」数字：轮次练习看本轮计数器，自由挑战看本次挑战（挑战没有错词重做）
+function roundNums(){
+  return chal
+    ? {total: chal.total, firstOk: chal.ok, skip: chal.skip, redo: 0}
+    : {total, firstOk, skip: roundSkip, redo: roundRedo};
+}
+
+// 答对/答错的占比条形图：纯 HTML/CSS，只换标签不换比例；两根条按百分比分配宽度
+function accChartHTML(){
+  const ok = ST.n ? Math.round(ST.ok * 100 / ST.n) : 0;
+  const bad = ST.n ? 100 - ok : 0;
+  const row = (name, pct, label) =>
+    `<div class="chart-row ${name}"><span class="chart-key" data-chart-label="${name}">${label}</span><div class="chart-track"><i data-chart-bar="${name}" style="width:${pct}%"></i></div><span class="chart-val" data-chart-value="${name}">${pct}%</span></div>`;
+  return `<div class="chart" data-chart="accuracy">${row('ok', ok, msg('masteryOk'))}${row('bad', bad, msg('masteryBad'))}</div>`;
+}
+
+function statsHTML(){
+  const acc = ST.n ? Math.round(ST.ok * 100 / ST.n) + '%' : '—';
+  const round = roundNums();
+  const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
+  return `<section id="stats">
+  <h2 class="head sm">${msg('statsTitle')}</h2>
+  <p class="sum-h">${msg('statsAllTime')}</p>
+  <ul class="cards">${card('total', ST.n, msg('statsTotal'))}${card('correct', ST.ok, msg('statsCorrect'))}${card('accuracy', acc, msg('statsAccuracy'))}</ul>
+  ${accChartHTML()}
+  <p class="sum-h">${msg('statsRound')}</p>
+  <ul class="cards">${card('round-total', round.total, msg('statsRoundTotal'))}${card('round-first-ok', round.firstOk, msg('statsRoundFirstOk'))}${card('round-skip', round.skip, msg('statsRoundSkip'))}${card('round-redo', round.redo, msg('statsRoundRedo'))}</ul>
+  <p class="sum-h">${msg('statsWords')}</p>
+  <form class="srch" id="stats-search-form" role="search">
+    <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${msg('statsSearch')}" aria-label="${msg('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
+  </form>
+  <div id="stats-list">${statsListHTML()}</div>
+  <div class="nav"><button class="btn" type="button" data-act="stats-back">${msg('statsBack')}</button><button class="btn" type="button" data-act="stats-clear">${msg('statsClear')}</button></div>
+  ${askClear ? `<div class="confirm"><p class="hint">${msg('statsClearWarn')}</p><div class="nav"><button class="btn primary" type="button" data-act="stats-clear-confirm">${msg('statsClearConfirm')}</button><button class="btn" type="button" data-act="stats-clear-cancel">${msg('statsClearCancel')}</button></div></div>` : ''}
+</section>`;
+}
+
+// 清空只动累计统计与词条掌握度：当前题目、会话进度与设置都不受影响
+function clearStatsNow(){
+  ST = newStats();
+  LS.s('kaishi-stats', ST);
+  askClear = false;
+  statsQuery = ''; statsPage = 1;
+  draw();
+}
+
+function saveSession(){
+  LS.s('kaishi-session', {phase, total, firstOk, skip: roundSkip, redo: roundRedo, from: statsFrom,
+    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
+}
+// 刷新后能恢复的页面。自由挑战不持久化，所以挑战的三个页面不在其中
+const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done', 'stats'];
+function restoreSession(){
+  const s = LS.g('kaishi-session', null);
+  if (!s || !Array.isArray(s.Q)) return;
+  const find = w => BY_WORD.get(w);
+  Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
+  missed = (s.missed || []).map(find).filter(Boolean);
+  total = s.total || Q.length; firstOk = s.firstOk || 0;
+  roundSkip = s.skip || 0; roundRedo = s.redo || 0;
+  // 返回目的地只可能是「结算页」；chdone 属于同页内的挑战，刷新后没有挑战可回，明确回首页
+  statsFrom = s.from === 'done' ? 'done' : 'home';
+  lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
+  cur = Q[0] || null;
+  phase = RESTORABLE_PHASES.includes(s.phase) ? s.phase : 'home';
+  if (phase === 'answer' && !lastCard) phase = Q.length ? 'quiz' : 'done';
+  if (phase === 'quiz' && !Q.length) phase = 'done';
+}
+
+// 统计页的入口与返回：记下进来时的页面，返回时回到原处
+function openStats(){
+  stop();
+  if (phase !== 'stats') statsFrom = phase;
+  statsQuery = ''; statsPage = 1; askClear = false;
+  phase = 'stats'; draw();
+}
+
+// 页面渲染表：phase → 视图函数；answer 与 chanswer 共用答案视图
+const VIEWS = {home: homeHTML, quiz: quizHTML, answer: answerHTML, chquiz: chQuizHTML,
+               chanswer: answerHTML, chdone: chDoneHTML, done: doneHTML, stats: statsHTML};
+
+function draw(play){
+  $('#app').innerHTML = (VIEWS[phase] || homeHTML)();
+  $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
+  if (phase === 'quiz' || phase === 'chquiz') { $('#in').focus(); prefetchWord(cur && cur.d); }
+  // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
+  if (!chal) saveSession();
+  if (S.auto && play && (phase === 'answer' || phase === 'chanswer') && lastCard) playSeq(lastCard);
+}
+
+// ---- events
+document.addEventListener('click', e => {
+  // 时间已到：下一次页面事件先结算，不让挑战继续
+  if (chEndIfExpired()) return;
+  const lb = e.target.closest('[data-lang]');
+  if (lb) return setLang(lb.dataset.lang);
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const a = b.dataset.act, k = +b.dataset.k;
+  if (a === 'start') start();
+  else if (a === 'ch-start') chStart();
+  else if (a === 'ch-end') chEnd('manual');
+  else if (a === 'home') chHome();
+  else if (a === 'stats') openStats();
+  else if (a === 'stats-back') { phase = statsFrom; draw(); }
+  else if (a === 'stats-clear') { askClear = true; draw(); }
+  else if (a === 'stats-clear-cancel') { askClear = false; draw(); }
+  else if (a === 'stats-clear-confirm') clearStatsNow();
+  else if (a === 'stats-prev') { statsPage = Math.max(1, statsPage - 1); renderStatsList(); }
+  else if (a === 'stats-next') { statsPage += 1; renderStatsList(); }
+  else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
+  else if (a === 'skip') resolve('skip');
+  else if (a === 'drop') resolve('drop');
+  else if (a === 'next') next();
+  else if (a === 'play') { stop(); const r = lastCard.r[k]; playWord(r).then(ok => { if (!ok) say(plain(r[0])); }); }
+  else if (a === 'say') { stop(); say(plain(senseSentence(lastCard, k))); }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id === 'qf') { e.preventDefault(); if (chEndIfExpired()) return; answer(); }
+  else e.preventDefault();
+});
+// 搜索只重绘列表本身，输入框保持焦点
+document.addEventListener('input', e => {
+  if (chEndIfExpired()) return;
+  if (e.target.id !== 'stats-search') return;
+  statsQuery = e.target.value; statsPage = 1; renderStatsList();
+});
+document.addEventListener('change', e => {
+  const f = e.target.form;
+  if (!f) return;
+  if (f.id === 'ch-opts') {
+    CH = chReadForm(f);
+    LS.s(CH_KEY, CH);
+    return draw();
+  }
+  if (f.id !== 'opts') return;
+  S = {kanji: f.kanji.checked, maxRead: f.maxRead.checked, maxLen: f.maxLen.checked,
+       order: f.order.value, count: +f.count.value, auto: f.auto.checked};
+  LS.s('kaishi-set', S);
+  draw();
+});
+document.addEventListener('keydown', e => {
+  if (chEndIfExpired()) { e.preventDefault(); return; }
+  if ((phase === 'answer' || phase === 'chanswer') && e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); next(); }
+});
+// 标签页切回来时补一次时间检查（后台标签页的计时器会被浏览器降频）
+document.addEventListener('visibilitychange', () => { if (!document.hidden) chEndIfExpired(); });
+restoreSession();
+applyLang();
+draw();

@@ -1,33 +1,30 @@
 """构建脚本的外部行为测试。
 
-所有断言都通过命令行调用 build/build.py，并解析生成页面里的 DECK/AUDIO 数据，
-不直接导入构建模块，也不断言内部实现细节。
+所有断言都通过命令行调用 build/build.py，并读取磁盘上的产物（data/deck.json、
+dist/ 里的资源），不直接导入构建模块，也不断言内部实现细节。
 """
 import json
 import os
-import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures import (SHUFFLED_ORDER, make_new_apkg, make_old_apkg, note,  # noqa: E402
+                      write_legacy_page, zh_entry)
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'build.py'
-TEMPLATE = ROOT / 'build' / 'template.html'
-INDEX = ROOT / 'index.html'
+BUILD_DIR = ROOT / 'build'
+DATA = ROOT / 'data'
+# 页面源文件：外壳 HTML、样式、脚本；由 site 构建组装成 dist/
+SOURCE_FILES = [BUILD_DIR / name for name in ('index.html', 'app.css', 'app.js')]
 # 真实英文卡包不入库：默认取开发者本机路径，可用环境变量覆盖；缺失时跳过真实数据用例
 REAL_EN_APKG = Path(os.environ.get(
     'KAISHI_EN_APKG', '/home/chjlxxc/Downloads/Kaishi.1.5k.v2.4.3.apkg'))
-
-# Kaishi 英文牌的 14 个字段，顺序与牌组定义一致（测试里会打乱写入顺序）
-EN_FIELDS = ['Word', 'Word Reading', 'Word Meaning', 'Word Furigana',
-             'Word Audio', 'Sentence', 'Sentence Meaning', 'Sentence Furigana',
-             'Sentence Audio', 'Notes', 'Pitch Accent', 'Pitch Accent Notes',
-             'Frequency', 'Picture']
 
 
 def run_build(*args):
@@ -35,120 +32,52 @@ def run_build(*args):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
 
 
-def read_data(html):
-    """从生成页面中取出 DECK 与 AUDIO（页面的公开数据契约）。"""
-    m = re.search(r'const DECK=(.*?);\nconst AUDIO=(.*?);\n', html, re.S)
-    if not m:
-        raise AssertionError('生成页面缺少 DECK/AUDIO 数据')
-    return json.loads(m.group(1)), json.loads(m.group(2))
+def run_build_without_ffmpeg(*args):
+    """在没有 ffmpeg 的环境里跑构建：PATH 指向空目录。
+
+    CI 的 ubuntu 镜像里没有 ffmpeg，开发者本机却常常装了——用空 PATH 让两边一致，
+    这样「没有 ffmpeg 时会怎样」在本机也能验证。Python 用绝对路径启动，不受影响。
+    """
+    with tempfile.TemporaryDirectory() as empty_bin:
+        env = dict(os.environ, PATH=empty_bin)
+        cmd = [sys.executable, str(BUILD)] + [str(a) for a in args]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=env)
 
 
-def write_zh_html(path, deck, audio=None):
-    """用页面模板写一个只含中文数据的页面，作为中文输入。"""
-    data = 'const DECK=%s;\nconst AUDIO=%s;' % (
-        json.dumps(deck, ensure_ascii=False, separators=(',', ':')),
-        json.dumps(audio or {}, ensure_ascii=False, separators=(',', ':')),
-    )
-    path.write_text(TEMPLATE.read_text(encoding='utf-8').replace('/*__DATA__*/', data),
-                    encoding='utf-8')
+def extract_deck(out_dir):
+    """读出 data 子命令写下的词条（源数据的公开契约）。"""
+    return json.loads((Path(out_dir) / 'deck.json').read_text(encoding='utf-8'))
 
 
-def note(**fields):
-    base = {name: '' for name in EN_FIELDS}
-    base.update(fields)
-    return base
+def committed_deck():
+    return json.loads((DATA / 'deck.json').read_text(encoding='utf-8'))
 
 
-def _flds(fields, order):
-    return '\x1f'.join(fields.get(name, '') for name in order)
-
-
-def _write_new_format_collection(db_path, notes, order):
-    con = sqlite3.connect(db_path)
-    try:
-        con.execute('create table notes (id integer primary key, mid integer, flds text)')
-        con.execute('create table fields (ntid integer, ord integer, name text, config blob)')
-        for ord_, name in enumerate(order):
-            con.execute('insert into fields values (1, ?, ?, x\'00\')', (ord_, name))
-        for i, fields in enumerate(notes):
-            con.execute('insert into notes values (?, 1, ?)', (i + 1, _flds(fields, order)))
-        con.commit()
-    finally:
-        con.close()
-
-
-def _write_old_format_collection(db_path, notes, order):
-    con = sqlite3.connect(db_path)
-    try:
-        con.execute('create table col (id integer primary key, models text)')
-        con.execute('create table notes (id integer primary key, mid integer, flds text)')
-        models = {1: {'id': 1, 'name': 'Kaishi 1.5k',
-                      'flds': [{'name': name, 'ord': ord_} for ord_, name in enumerate(order)]}}
-        con.execute('insert into col values (1, ?)', (json.dumps(models),))
-        for i, fields in enumerate(notes):
-            con.execute('insert into notes values (?, 1, ?)', (i + 1, _flds(fields, order)))
-        con.commit()
-    finally:
-        con.close()
-
-
-def make_new_apkg(path, notes, order):
-    """新版卡包：collection.anki21b 为 zstd 压缩的 SQLite，collection.anki2 是占位。"""
-    with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
-        db = td / 'collection.sqlite'
-        _write_new_format_collection(db, notes, order)
-        packed = td / 'collection.anki21b'
-        subprocess.run(['zstd', '-q', '-f', str(db), '-o', str(packed)], check=True, timeout=60)
-        placeholder = td / 'collection.anki2'
-        sqlite3.connect(placeholder).close()
-        with zipfile.ZipFile(path, 'w') as z:
-            z.write(packed, 'collection.anki21b')
-            z.write(placeholder, 'collection.anki2')
-            z.writestr('media', '{}')
-
-
-def make_old_apkg(path, notes, order):
-    """旧版卡包：collection.anki2 为普通 SQLite，字段名在 col.models 里。"""
-    with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
-        db = td / 'collection.anki2'
-        _write_old_format_collection(db, notes, order)
-        with zipfile.ZipFile(path, 'w') as z:
-            z.write(db, 'collection.anki2')
-            z.writestr('media', '{}')
-
-
-def zh_entry(word, reading, meaning, sense_reading=None, freq=19):
-    return {'w': word, 'a': [sense_reading or reading], 'f': freq,
-            'r': [[reading, meaning, '名词', '', '<b>%s</b>はアンです。' % word,
-                   '我是安。', None, freq]]}
-
-
-# 打乱的字段顺序：如果实现依赖固定下标，测试就会失败
-SHUFFLED_ORDER = ['Sentence Meaning', 'Word', 'Frequency', 'Word Reading',
-                  'Word Meaning', 'Sentence', 'Notes', 'Word Furigana',
-                  'Word Audio', 'Sentence Furigana', 'Sentence Audio',
-                  'Pitch Accent', 'Pitch Accent Notes', 'Picture']
+def merge_with_english(td, zh_deck, en_apkg):
+    """用一份中文字段的旧版页面 + 英文卡包跑 data，返回合并后的词条。"""
+    td = Path(td)
+    zh = td / 'zh.html'
+    write_legacy_page(zh, zh_deck)
+    out = td / 'data'
+    r = run_build('data', '--from-html', zh, '--en-apkg', en_apkg, '--out', out)
+    return r, out
 
 
 class NewFormatMergeTest(unittest.TestCase):
     def test_new_format_notes_merge_into_chinese_deck_by_field_name(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
-            zh = td / 'zh.html'
-            write_zh_html(zh, [zh_entry('私', 'わたし', '我（郑重、通用）')])
             en = td / 'en.apkg'
             make_new_apkg(en, [note(**{'Word': '私', 'Word Reading': 'わたし',
                                        'Word Meaning': 'I (polite, general)',
                                        'Sentence': '<b>私</b>はアンです。',
                                        'Sentence Meaning': 'I am Ann.',
                                        'Frequency': '19'})], SHUFFLED_ORDER)
-            out = td / 'out.html'
-            r = run_build('--zh-html', zh, '--en-apkg', en, '-o', out)
+            r, out = merge_with_english(
+                td, [zh_entry('私', 'わたし', '我（郑重、通用）')], en)
 
             self.assertEqual(r.returncode, 0, r.stderr)
-            deck, _ = read_data(out.read_text(encoding='utf-8'))
+            deck = extract_deck(out)
             self.assertEqual(len(deck), 1)
             entry = deck[0]
             self.assertEqual(entry['w'], '私')
@@ -167,9 +96,6 @@ class FilterTest(unittest.TestCase):
     def test_welcome_card_and_empty_reading_notes_are_filtered(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
-            zh = td / 'zh.html'
-            write_zh_html(zh, [zh_entry('私', 'わたし', '我（郑重、通用）'),
-                               zh_entry('あなた', 'あなた', '你')])
             en = td / 'en.apkg'
             make_new_apkg(en, [
                 note(**{'Word': 'Welcome to Kaishi 1.5k! (version 2.4.3)',
@@ -180,12 +106,13 @@ class FilterTest(unittest.TestCase):
                 note(**{'Word': '私', 'Word Reading': 'わたし',
                         'Word Meaning': 'I (polite, general)'}),
             ], SHUFFLED_ORDER)
-            out = td / 'out.html'
-            r = run_build('--zh-html', zh, '--en-apkg', en, '-o', out)
+            r, out = merge_with_english(
+                td, [zh_entry('私', 'わたし', '我（郑重、通用）'),
+                     zh_entry('あなた', 'あなた', '你')], en)
 
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stderr.strip(), '', '欢迎卡/空读音卡不应留下未匹配警告')
-            deck, _ = read_data(out.read_text(encoding='utf-8'))
+            deck = extract_deck(out)
             self.assertEqual([e['w'] for e in deck], ['私', 'あなた'])
             self.assertEqual([s['meaning'] for s in deck[0]['e']], ['I (polite, general)'])
             self.assertTrue(all(s['reading'] for e in deck for s in e['e']))
@@ -195,9 +122,6 @@ class AliasTest(unittest.TestCase):
     def test_alias_merges_variant_headword_and_keeps_each_surface(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
-            zh = td / 'zh.html'
-            write_zh_html(zh, [zh_entry('連れてくる', 'つれてくる', '带过来，领来'),
-                               zh_entry('連れて行く', 'つれていく', '带去')])
             en = td / 'en.apkg'
             make_new_apkg(en, [
                 note(**{'Word': '連れて来る', 'Word Reading': 'つれてくる',
@@ -205,11 +129,12 @@ class AliasTest(unittest.TestCase):
                 note(**{'Word': '連れて行く', 'Word Reading': 'つれていく',
                         'Word Meaning': 'to take (someone) along'}),
             ], SHUFFLED_ORDER)
-            out = td / 'out.html'
-            r = run_build('--zh-html', zh, '--en-apkg', en, '-o', out)
+            r, out = merge_with_english(
+                td, [zh_entry('連れてくる', 'つれてくる', '带过来，领来'),
+                     zh_entry('連れて行く', 'つれていく', '带去')], en)
 
             self.assertEqual(r.returncode, 0, r.stderr)
-            deck, _ = read_data(out.read_text(encoding='utf-8'))
+            deck = extract_deck(out)
             self.assertEqual([e['w'] for e in deck], ['連れてくる', '連れて行く'])
             self.assertEqual(deck[0]['ew'], '連れて来る')
             self.assertEqual(deck[0]['e'][0]['reading'], 'つれてくる')
@@ -222,49 +147,35 @@ class OldFormatMergeTest(unittest.TestCase):
     def test_old_format_notes_merge_into_chinese_deck_by_field_name(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
-            zh = td / 'zh.html'
-            write_zh_html(zh, [zh_entry('私', 'わたし', '我（郑重、通用）')])
             en = td / 'en.apkg'
             make_old_apkg(en, [note(**{'Word': '私', 'Word Reading': 'わたし',
                                        'Word Meaning': 'I (polite, general)',
                                        'Frequency': '19'})], SHUFFLED_ORDER)
-            out = td / 'out.html'
-            r = run_build('--zh-html', zh, '--en-apkg', en, '-o', out)
+            r, out = merge_with_english(
+                td, [zh_entry('私', 'わたし', '我（郑重、通用）')], en)
 
             self.assertEqual(r.returncode, 0, r.stderr)
-            deck, _ = read_data(out.read_text(encoding='utf-8'))
+            deck = extract_deck(out)
             self.assertEqual(deck[0]['e'][0]['meaning'], 'I (polite, general)')
             self.assertEqual(deck[0]['r'][0][1], '我（郑重、通用）')
 
 
-class ChineseNoRegressionTest(unittest.TestCase):
-    def test_rebuilding_chinese_page_without_english_keeps_page_unchanged(self):
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / 'out.html'
-            r = run_build('--zh-html', INDEX, '-o', out)
+class PageSourceSplitTest(unittest.TestCase):
+    """页面源文件拆成 HTML/CSS/JS 三个文件，由 site 构建组装成 dist/。"""
 
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(out.read_bytes(), INDEX.read_bytes(),
-                             '只带中文输入时生成的页面应与现有页面一致')
+    def test_page_source_is_split_into_html_css_and_js(self):
+        self.assertFalse((BUILD_DIR / 'template.html').exists(),
+                         'build/template.html 应被三个源文件取代')
+        for source in SOURCE_FILES:
+            self.assertTrue(source.is_file(), f'缺少页面源文件 build/{source.name}')
+            self.assertTrue(source.read_text(encoding='utf-8').strip(),
+                            f'build/{source.name} 不应为空')
 
-
-class PageContractTest(unittest.TestCase):
-    def test_page_uses_i18n_table_and_single_injected_alias_table(self):
-        """文案表按 ADR-0001 叫 I18N；别名表由构建注入，模板里不再有第二份。"""
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / 'out.html'
-            r = run_build('--zh-html', INDEX, '-o', out)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            page = out.read_text(encoding='utf-8')
-
-            self.assertIn('const I18N', page, '页面文案表应按 ADR-0001 命名为 I18N')
-            self.assertNotIn('STRINGS', page, '不应再有 STRINGS 这份文案表')
-            self.assertIn('const ALIASES={"連れて来る":"連れてくる"}', page,
-                          '别名表应由构建注入到页面数据里')
-
-        template = TEMPLATE.read_text(encoding='utf-8')
-        self.assertNotIn('連れて来る', template,
-                         '模板里不应再硬编码别名表，别名只在构建里存一份')
+    def test_sources_do_not_hardcode_the_alias_table(self):
+        """别名表只在构建里存一份，页面源文件里不应出现它的内容。"""
+        for source in SOURCE_FILES:
+            self.assertNotIn('連れて来る', source.read_text(encoding='utf-8'),
+                             f'{source.name} 里不应硬编码别名表，别名只在构建里存一份')
 
 
 class ChineseApkgFieldNameTest(unittest.TestCase):
@@ -284,11 +195,11 @@ class ChineseApkgFieldNameTest(unittest.TestCase):
             td = Path(td)
             zh = td / 'zh.apkg'
             make_old_apkg(zh, zh_notes, order)
-            out = td / 'out.html'
-            r = run_build(zh, '-o', out)
+            out = td / 'data'
+            r = run_build('data', '--zh-apkg', zh, '--out', out)
 
             self.assertEqual(r.returncode, 0, r.stderr)
-            deck, audio = read_data(out.read_text(encoding='utf-8'))
+            deck = extract_deck(out)
             self.assertEqual(len(deck), 1)
             entry = deck[0]
             self.assertEqual(entry['w'], '下')
@@ -300,7 +211,89 @@ class ChineseApkgFieldNameTest(unittest.TestCase):
             self.assertEqual(entry['r'][0][4], '<b>下</b>を見る。')
             self.assertEqual(entry['r'][0][5], '看下面。')
             self.assertEqual([s[6] for s in entry['r']], [None, None])
-            self.assertEqual(audio, {})
+            self.assertEqual(sorted(p.name for p in (out / 'audio').glob('*')), [])
+
+
+@unittest.skipUnless(shutil.which('ffmpeg'), '缺少 ffmpeg，跳过从卡包提取录音的用例')
+class ChineseApkgAudioTest(unittest.TestCase):
+    def test_recordings_referenced_by_notes_become_one_mp3_per_key(self):
+        """卡包里的 [sound:...] 录音按需转码成 audio/<key>.mp3，词条用该 key 指过去。"""
+        order = ['Word', 'Word Reading', 'Word Meaning', 'Word Audio', 'Frequency']
+        zh_notes = [
+            note(**{'Word': '私', 'Word Reading': 'わたし', 'Word Meaning': '我',
+                    'Word Audio': '[sound:say.mp3]', 'Frequency': '19'}),
+            note(**{'Word': 'あなた', 'Word Reading': 'あなた', 'Word Meaning': '你',
+                    'Frequency': '20'}),
+        ]
+        # 用一段已提交的真实录音当卡包里的媒体，避免依赖合成音频
+        media = {'say.mp3': (DATA / 'audio' / '0.mp3').read_bytes()}
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            zh = td / 'zh.apkg'
+            make_old_apkg(zh, zh_notes, order, media=media)
+            out = td / 'data'
+            r = run_build('data', '--zh-apkg', zh, '--out', out)
+
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(sorted(p.name for p in (out / 'audio').glob('*.mp3')), ['0.mp3'])
+            self.assertGreater((out / 'audio' / '0.mp3').stat().st_size, 0,
+                               '转码后的录音不应是空文件')
+
+            deck = extract_deck(out)
+            self.assertEqual([e['w'] for e in deck], ['私', 'あなた'])
+            self.assertEqual([e['r'][0][6] for e in deck], ['0', None],
+                             '有录音的义项指向音频键，没有录音的义项为空')
+
+
+class ChineseApkgWithoutFfmpegTest(unittest.TestCase):
+    """没有 ffmpeg 时的中文卡包路径：只有真要转码录音才需要 ffmpeg。
+
+    CI 的 runner 没装 ffmpeg，开发者本机常有；这些用例把 ffmpeg 从环境里拿掉，
+    断言「没有录音的卡包不需要 ffmpeg」——它只读卡包，不该因为转码工具缺失而失败。
+    """
+
+    ORDER = ['Sentence Meaning', 'Word', 'Pos', 'Word Reading', 'Notes',
+             'Word Meaning', 'Frequency', 'Sentence', 'Word Audio']
+
+    def test_deck_without_recordings_is_read_without_ffmpeg(self):
+        """卡包里没有录音时，读取数据不该要求 ffmpeg。"""
+        zh_notes = [
+            note(**{'Word': '下', 'Word Reading': 'した', 'Word Meaning': '下面',
+                    'Pos': '名词', 'Sentence': '<b>下</b>を見る。',
+                    'Sentence Meaning': '看下面。', 'Frequency': '10'}),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            zh = td / 'zh.apkg'
+            make_old_apkg(zh, zh_notes, self.ORDER)
+            out = td / 'data'
+            r = run_build_without_ffmpeg('data', '--zh-apkg', zh, '--out', out)
+
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = extract_deck(out)
+            self.assertEqual([e['w'] for e in deck], ['下'])
+            self.assertEqual(deck[0]['r'][0][1], '下面')
+            self.assertEqual(sorted(p.name for p in (out / 'audio').glob('*')), [])
+
+    def test_deck_with_recordings_reports_missing_ffmpeg(self):
+        """真有录音要转码时，缺 ffmpeg 仍要给出可读提示，而不是崩栈，也不留下半成品。"""
+        zh_notes = [
+            note(**{'Word': '私', 'Word Reading': 'わたし', 'Word Meaning': '我',
+                    'Word Audio': '[sound:say.mp3]', 'Frequency': '19'}),
+        ]
+        media = {'say.mp3': (DATA / 'audio' / '0.mp3').read_bytes()}
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            zh = td / 'zh.apkg'
+            make_old_apkg(zh, zh_notes, self.ORDER, media=media)
+            out = td / 'data'
+            r = run_build_without_ffmpeg('data', '--zh-apkg', zh, '--out', out)
+
+            self.assertNotEqual(r.returncode, 0, '缺 ffmpeg 又有录音时不应假装成功')
+            self.assertIn('需要先安装 ffmpeg', r.stderr,
+                          '错误提示应说明缺的是 ffmpeg，并给出安装指引')
+            self.assertNotIn('Traceback', r.stderr, '缺 ffmpeg 应是可读错误，不是崩栈')
+            self.assertFalse((out / 'deck.json').exists(), '失败时不应留下半成品数据')
 
 
 @unittest.skipUnless(REAL_EN_APKG.exists() and shutil.which('zstd'),
@@ -308,12 +301,11 @@ class ChineseApkgFieldNameTest(unittest.TestCase):
 class RealDataTest(unittest.TestCase):
     def test_real_decks_produce_1476_bilingual_entries(self):
         with tempfile.TemporaryDirectory() as td:
-            out = Path(td) / 'out.html'
-            r = run_build('--zh-html', INDEX, '--en-apkg', REAL_EN_APKG, '-o', out)
+            r, out = merge_with_english(td, committed_deck(), REAL_EN_APKG)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn('警告', r.stdout + r.stderr, '真实数据里不应有未匹配的英文词条')
 
-            deck, _ = read_data(out.read_text(encoding='utf-8'))
+            deck = extract_deck(out)
             self.assertEqual(len(deck), 1476)
             self.assertEqual(len({e['w'] for e in deck}), 1476, '规范词头不应重复')
 
@@ -331,11 +323,37 @@ class RealDataTest(unittest.TestCase):
             self.assertFalse([e for e in deck if 'Welcome to Kaishi' in e['w']])
             self.assertTrue(all(s['reading'] and s['meaning'] for e in deck for s in e['e']))
 
-            # 中文字段与现有页面完全一致
-            original, _ = read_data(INDEX.read_text(encoding='utf-8'))
+            # 中文字段原样保留
+            original = committed_deck()
             zh_fields = ('w', 'a', 'f', 'r')
             self.assertEqual([{k: e[k] for k in zh_fields} for e in deck],
                              [{k: e[k] for k in zh_fields} for e in original])
+
+
+class CliTest(unittest.TestCase):
+    """构建入口只有 data / site 两个子命令；旧的内联单文件参数不再存在。"""
+
+    def test_no_subcommand_fails_and_names_the_available_subcommands(self):
+        r = run_build()
+
+        self.assertNotEqual(r.returncode, 0, '缺少子命令时不应静默成功')
+        for name in ('data', 'site'):
+            self.assertIn(name, r.stderr, f'用法提示应列出 {name} 子命令')
+
+    def test_unknown_subcommand_fails_and_names_the_available_subcommands(self):
+        r = run_build('bogus')
+
+        self.assertNotEqual(r.returncode, 0)
+        for name in ('data', 'site'):
+            self.assertIn(name, r.stderr, f'用法提示应列出 {name} 子命令')
+
+    def test_legacy_single_file_flags_are_rejected(self):
+        """旧的内联单文件入口已删除：--zh-html / -o 都不应再被接受。"""
+        for args in (('--zh-html', 'page.html', '-o', 'out.html'),
+                     ('some.apkg', '-o', 'out.html')):
+            with self.subTest(args=args):
+                r = run_build(*args)
+                self.assertNotEqual(r.returncode, 0, f'{args} 应被拒绝')
 
 
 if __name__ == '__main__':
