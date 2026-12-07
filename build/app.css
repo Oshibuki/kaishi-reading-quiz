@@ -148,6 +148,25 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .review .review-badge{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0;padding:0 12px;border-radius:var(--shape-full);background:var(--primary);color:var(--on-primary);font-size:var(--type-title);line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
 .review .nav{margin-top:16px}
 .review .hint{margin:12px 0 0}
+/* 待复习清单（P1）：按调度状态分四组，用原生 details 折叠；行沿用 .rd-list 的节奏。
+   只取角色层令牌（primary / surface-variant / on-surface / outline-variant），不碰旧变量。 */
+.rv{margin:0 0 24px}
+.rv-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px;color:var(--primary)}
+.rv-group{border-top:1px solid var(--outline-variant)}
+.rv-group:first-of-type{border-top:0}
+/* 标题行本身就是触控目标：整行 ≥44px，焦点环用主色，键盘可直接回车折叠 */
+.rv-sum{min-height:44px;padding:12px 0;font-size:var(--type-body);line-height:24px;color:var(--on-surface);cursor:pointer}
+.rv-sum:hover{color:var(--primary)}
+.rv-sum:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+/* 组名、计数与词头都是 span：卡内的 .card span 小字规则更具体，这里显式压回正文基线 */
+.rv .rv-name{display:inline;margin:0;color:var(--on-surface);font-size:var(--type-body);font-weight:600}
+.rv .rv-n{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:24px;margin:0 0 0 8px;padding:0 8px;border-radius:var(--shape-full);background:var(--surface-variant);color:var(--on-surface);font-size:var(--type-label);line-height:1;font-variant-numeric:tabular-nums}
+.rv-words{margin:0 0 8px}
+.rv-words>li{border-top:1px solid var(--outline-variant);padding:8px 0}
+.rv-row{display:flex;align-items:center;gap:12px}
+.rv .rv-word{display:inline;margin:0;color:var(--on-surface);font-family:var(--font-ja);font-size:var(--type-body);line-height:1.5;font-weight:400}
+.rv-none{margin:0 0 8px}
+.rv-none,#review-list-title,.rv-word,.rv-sum{overflow-wrap:anywhere}
 .srch{margin:12px 0 0}
 .srch input{font:inherit;font-size:var(--type-body);min-height:56px;width:100%;max-width:100%;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-xs);padding:0 16px}
 .tbl-wrap{margin:12px 0 0;overflow-x:auto}
