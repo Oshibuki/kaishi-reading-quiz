@@ -56,6 +56,10 @@ const I18N = {
     // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
     reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
     reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
+    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答
+    reviewProgress:'复习 {done}/{total}', reviewNext:'下次复习：{n} 天后',
+    reviewDoneTitle:'复习结束', reviewDoneSummary:'本次复习 {n} 题，答对 {k} 题，答错 {b} 题。',
+    reviewBack:'返回统计',
     practiceAgain:'再练一轮', backToSettings:'返回设置',
     statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
@@ -120,6 +124,12 @@ const I18N = {
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
     reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
     reviewEmpty:'Practice a round first — words you get wrong show up here.',
+    // 复习答题页：一天才算一天，1 天用单数，其余用复数
+    reviewProgress:'Review {done}/{total}',
+    reviewNextOne:'Next review: in {n} day', reviewNext:'Next review: in {n} days',
+    reviewDoneTitle:'Review complete',
+    reviewDoneSummary:'{n} reviewed: {k} correct, {b} wrong.',
+    reviewBack:'Back to stats',
     practiceAgain:'Practice again', backToSettings:'Back to settings',
     statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
@@ -249,7 +259,7 @@ function loadCards(raw){
 }
 let FS = loadCards(LS.g('kaishi-fsrs', null));
 const saveCards = () => LS.s('kaishi-fsrs', {v: FS_V, cards: Object.fromEntries([...FS].map(([k, c]) => [k, outCard(c)]))});
-// 待复习数量的唯一口径：due <= 现在 的卡数。统计入口的徽标与（#38 的）复习题目池都从这里取
+// 待复习数量的唯一口径：due <= 现在 的卡数。统计入口的徽标与复习题目池都从这里取
 const dueKeys = () => [...FS].filter(([, c]) => c.due.getTime() <= Date.now()).map(([k]) => k);
 const dueCount = () => dueKeys().length;
 
@@ -261,6 +271,71 @@ function rememberWrong(d){
   next.due = now;
   FS.set(key, next);
   saveCards();
+}
+
+// ---- 错词复习：统计视图内的模式
+// 复习不是第四个视图：view 仍是 stats，rev 非空表示正在复习，revPhase 是复习自己的子页。
+// 题目池只取当前到期的卡（与 dueCount 同一口径）：答对按 Good 推后，答错按 Again 拉回当前。
+let rev = null;          // {keys, i, ok, bad, total, last, lr}；null 表示不在复习
+let revPhase = null;     // quiz / answer / done；null 表示不在复习
+
+const inReview = () => view === 'stats' && !!revPhase;
+
+// 到期快照按 due 升序，同 due 按词频：先考最早该复习的词，同一天的先考更常用的
+function startReview(){
+  const keys = dueKeys()
+    .filter(k => BY_WORD.has(k))
+    .sort((a, b) => (FS.get(a).due - FS.get(b).due) ||
+      (BY_WORD.get(a).f - BY_WORD.get(b).f) || (a < b ? -1 : a > b ? 1 : 0));
+  if (!keys.length) return;
+  stop();
+  rev = {keys, i: 0, ok: 0, bad: 0, total: keys.length, last: null, lr: null};
+  revPhase = 'quiz';
+  cur = {d: BY_WORD.get(keys[0]), miss: 0};
+  window.scrollTo(0, 0);
+  draw();
+}
+
+// 复习作答：照常写累计统计与词条掌握度（与练习一致），再单独推进这张调度卡。
+// 答对保留 FSRS 给的 due；答错把 due 拉回当前，保证该词仍待复习、数量不因此减少。
+function revJudge(ok, typed){
+  const d = cur.d, key = canon(d.w), now = new Date();
+  rev.last = key;
+  rev.lr = {kind: 'ans', ok, typed};
+  if (ok) rev.ok++; else rev.bad++;
+  recordAnswer(d, ok);
+  const nextCard = FSRS.next(FS.get(key) || createEmptyCard(now), now, ok ? Rating.Good : Rating.Again).card;
+  if (!ok) nextCard.due = now;
+  FS.set(key, nextCard);
+  saveCards();
+  revPhase = 'answer';
+  draw(true);
+}
+
+// 「下次复习：X 天后」：按天向上取整、至少 1 天，只是展示口径，不改卡上的真实 due
+function reviewDays(){
+  const card = rev && rev.last ? FS.get(canon(rev.last)) : null;
+  if (!card) return 1;
+  return Math.max(1, Math.ceil((card.due.getTime() - Date.now()) / 86400000));
+}
+
+function revNext(){
+  stop();
+  rev.i++;
+  rev.lr = null;
+  if (rev.i >= rev.total) { revPhase = 'done'; rev.last = null; return draw(); }
+  cur = {d: BY_WORD.get(rev.keys[rev.i]), miss: 0};
+  revPhase = 'quiz';
+  draw();
+}
+
+// 结束复习回统计：清空复习状态后重绘，入口徽标按当前 kaishi-fsrs 重算
+function revBack(){
+  stop();
+  rev = null;
+  revPhase = null;
+  window.scrollTo(0, 0);
+  draw();
 }
 
 // 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:掌握度}}
@@ -368,6 +443,8 @@ function recordAnswer(d, ok){
 }
 
 function judge(ok, typed){
+  // 复习是统计视图内的模式，作答走自己的判定：不碰本轮队列、错词回顾与首次答对计数
+  if (inReview()) return revJudge(ok, typed);
   if (view === 'challenge') return chJudge(ok, typed);
   lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
   recordAnswer(cur.d, ok);
@@ -393,13 +470,17 @@ function answer(){
   const raw = $('#in').value.trim();
   if (!raw) return;
   const v = hira(raw);
-  if (v === 's' || v === '。') return resolve('skip');
-  if (v === 'd') return resolve('drop');
+  // 复习只允许作答：跳过与「不再出现」是轮次练习的概念，复习里按普通答案判断
+  if (!inReview()) {
+    if (v === 's' || v === '。') return resolve('skip');
+    if (v === 'd') return resolve('drop');
+  }
   // any one of the headword's readings passes the question
   judge(cur.d.a.some(x => hira(x) === v), raw);
 }
 
 function next(){
+  if (inReview()) return revNext();
   if (view === 'challenge') return chNext();
   stop();
   if (!Q.length) phase = 'done'; else { phase = 'quiz'; cur = Q[0]; }
@@ -664,16 +745,27 @@ function chDoneHTML(){
 }
 
 function quizHTML(){
-  const done = total - Q.length, pct = Math.round(done * 100 / total);
+  const rv = inReview();
+  const done = rv ? rev.i : total - Q.length;
+  const n = rv ? rev.total : total;
+  const pct = Math.round(done * 100 / n);
+  // 复习进度标成「复习 N/M」：复习没有「第几题」的轮次感，只有本次要复习多少条
+  const meta = rv
+    ? `<p class="meta" data-review="progress">${fmt('reviewProgress', {done, total: n})}</p>`
+    : `<p class="meta">${fmt('progress', {done, total, left: Q.length})}</p>`;
+  // 复习只允许作答：不给跳过与「不再出现」，返回按钮结束复习回统计
+  const keys = rv
+    ? `<p class="keys"><button class="link" type="button" data-act="review-back">${msg('reviewBack')}</button></p>`
+    : `<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
   return `<div class="bar"><i style="width:${pct}%"></i></div>
-<p class="meta">${fmt('progress', {done, total, left: Q.length})}</p>
+${meta}
 <p class="prompt">${msg('quizPrompt')}</p>
 <h2 class="head" lang="ja">${headText(cur.d)}</h2>
 <form id="qf" class="ans" autocomplete="off">
   <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
   <button class="btn primary" type="submit">${msg('submit')}</button>
 </form>
-<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
+${keys}`;
 }
 
 // 英文义项按读音对齐到中文义项；对不上时退回同下标，仍没有就是缺失
@@ -718,12 +810,21 @@ function answerHTML(){
   const gap = en ? ' ' : '　';
   // 挑战里没有「本轮第几题」的概念：下一题永远存在，另外随时可以结束挑战
   const inChallenge = view === 'challenge';
+  const inRev = inReview();
+  // 复习判定页在印章下方多一行：这张卡的新 due 折算成天数，让人知道下次什么时候再见到它
+  const nextLine = inRev
+    ? `<p class="meta" data-review="next">${countText('reviewNextOne', 'reviewNext', reviewDays())}</p>`
+    : '';
+  // 复习没有轮次队列：还有题就继续，最后一条改成看本次复习的结算
+  const revLast = inRev && rev.i + 1 >= rev.total;
   const nav = inChallenge
     ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${msg('chEnd')}</button></div>`
-    : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
+    : inRev
+      ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${revLast ? msg('seeResults') : msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="review-back">${msg('reviewBack')}</button></div>`
+      : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
   ${inChallenge ? chTopHTML() : ''}
-  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}</div></div>
+  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}${nextLine}</div></div>
   <h2 class="head sm" lang="ja">${headText(d)}</h2>
   <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
   <ol class="rd-list">${rows}</ol>
@@ -734,6 +835,12 @@ function answerHTML(){
 function doneHTML(){
   const en = LANG === 'en', gap = en ? ' · ' : '　';
   const meaning = d => en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
+  // 复习结算：只说本次复习答对/答错多少条，错词回顾是练习轮次的概念
+  if (inReview()) return `<section>
+  <h2 class="head sm">${msg('reviewDoneTitle')}</h2>
+  <p class="lede">${fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad})}</p>
+  <div class="nav"><button class="btn primary" type="button" data-act="review-back">${msg('reviewBack')}</button></div>
+</section>`;
   const list = missed.map(d => `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span></li>`).join('');
   return `<section>
   <h2 class="head sm">${msg('doneTitle')}</h2>
@@ -799,7 +906,7 @@ function accChartHTML(){
 }
 
 // 统计视图最上方的错词复习入口：标题 + 待复习数量 + 「开始复习」
-// 数量为 0 时按钮禁用并显示空态引导；复习答题本身是下一个工单（#38）
+// 数量为 0 时按钮禁用并显示空态引导；点「开始复习」进入统计视图内的复习模式
 function reviewEntryHTML(){
   const due = dueCount();
   return `<section class="card review" data-review="entry" aria-labelledby="review-title">
@@ -904,26 +1011,31 @@ function gotoView(target){
 // 页面渲染表：视图 + 子页 → 视图函数；练习与挑战的答案页共用一个
 const PRACTICE_PAGES = {home: homeHTML, quiz: quizHTML, answer: answerHTML, done: doneHTML};
 const CHALLENGE_PAGES = {quiz: chQuizHTML, answer: answerHTML, done: chDoneHTML};
+// 复习是统计视图内的模式：复用练习的答题页/判定页/结算页，用 inReview() 分支改文案与按钮
+const REVIEW_PAGES = {quiz: quizHTML, answer: answerHTML, done: doneHTML};
 
 function pageHTML(){
-  if (view === 'stats') return statsHTML();
+  if (view === 'stats') return (inReview() && REVIEW_PAGES[revPhase]) ? REVIEW_PAGES[revPhase]() : statsHTML();
   if (view === 'challenge') return (CHALLENGE_PAGES[chPhase] || chFormHTML)(pool().length);
   return (PRACTICE_PAGES[phase] || homeHTML)();
 }
 
-// 当前显示的是答案页 / 答题页：练习与自由挑战各一份，统计视图上两者都不成立
-const atAnswer = () => (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
-const atQuiz = () => (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
+// 当前显示的是答案页 / 答题页：练习、自由挑战与复习各一份，统计视图（复习模式之外）上都不成立
+const atAnswer = () => inReview() ? revPhase === 'answer' : (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
+const atQuiz = () => inReview() ? revPhase === 'quiz' : (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
 
-// 判定页要显示的那张卡与那次结果：练习与自由挑战各留一份，切视图互不覆盖
-const cardShown = () => (view === 'challenge' && chal ? chal.card : lastCard);
-const resultShown = () => (view === 'challenge' && chal ? chal.res : lastResult);
+// 判定页要显示的那张卡与那次结果：练习、自由挑战与复习各留一份，切视图互不覆盖
+const cardShown = () => inReview() ? ((rev && rev.last) ? (BY_WORD.get(rev.last) || null) : null) : (view === 'challenge' && chal ? chal.card : lastCard);
+const resultShown = () => inReview() ? (rev ? rev.lr : null) : (view === 'challenge' && chal ? chal.res : lastResult);
 
 // 读屏播报：只报当前视图的判定结果与视图切换，避免整块 main 重绘都进 live region
 let announcedKey = null;
 function liveText(){
-  if (view === 'stats') return msg('statsTitle');
-  if (view === 'challenge') {
+  if (inReview()) {
+    if (revPhase === 'done') return fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad});
+    if (revPhase !== 'answer' || !rev || !rev.lr) return msg('reviewTitle');
+  } else if (view === 'stats') return msg('statsTitle');
+  else if (view === 'challenge') {
     if (chPhase === 'done') return msg('chDoneTitle');
     if (chPhase !== 'answer' || !chal || !chal.res) return '';
   } else if (phase === 'done') {
@@ -937,10 +1049,19 @@ function liveText(){
   return card ? verdict + '：' + card.a.join('、') : verdict;
 }
 
+// 复习的当前题由 rev.i 决定，而 cur 是练习与挑战共用的指针：切走再切回来、
+// 或复习期间别的视图动过 cur 时，先把 cur 换回复习自己的那一题，避免串题
+function syncReviewCur(){
+  if (!inReview() || revPhase !== 'quiz') return;
+  const d = BY_WORD.get(rev.keys[rev.i]);
+  if (d) cur = {d, miss: 0};
+}
+
 function draw(play){
+  syncReviewCur();
   $('#app').innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
-  const key = view + ':' + (view === 'challenge' ? chPhase : phase);
+  const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
   const live = $('#live'), text = liveText();
   if (live && text && (play || key !== announcedKey)) live.textContent = text;
   announcedKey = key;
@@ -981,8 +1102,9 @@ document.addEventListener('click', e => {
   else if (a === 'stats-prev') { statsPage = Math.max(1, statsPage - 1); renderStatsList(); }
   else if (a === 'stats-next') { statsPage += 1; renderStatsList(); }
   else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
-  // 复习答题是下一个工单（#38）：入口按钮先存在，点击暂不进入答题页
-  else if (a === 'review-start') return;
+  // 复习入口与返回：进出复习都只改复习自己的状态，view 仍是 stats
+  else if (a === 'review-start') startReview();
+  else if (a === 'review-back') revBack();
   else if (a === 'skip') resolve('skip');
   else if (a === 'drop') resolve('drop');
   else if (a === 'next') next();

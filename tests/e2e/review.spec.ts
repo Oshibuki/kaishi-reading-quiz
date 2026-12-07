@@ -2,9 +2,11 @@ import { expect, test } from '@playwright/test';
 import { cjkStrings, openApp, settings, STORAGE, type StoredSession, uiStrings } from './helpers/app';
 import { expectCurrentView, gotoView } from './helpers/nav';
 import { challenge, challengeAnswerWrong, startChallenge } from './helpers/challenge';
-import { openStats } from './helpers/stats';
+import { masteryRows, openStats, storedMastery } from './helpers/stats';
 import {
+  answerCorrectly,
   currentHeadword,
+  deckEntry,
   dropCurrent,
   expectDone,
   expectQuiz,
@@ -21,8 +23,17 @@ import {
   dueBadge,
   dueCount,
   dueMs,
+  fsrsWith,
+  fsrsCard,
+  laterCard,
+  reviewBack,
+  reviewBackButton,
+  reviewDoneNumbers,
   reviewEntry,
+  reviewNextDays,
+  reviewProgress,
   reviewStartButton,
+  startReview,
   storedCards,
 } from './helpers/review';
 
@@ -252,20 +263,301 @@ test.describe('错词复习入口与待复习数量', () => {
     const cjk = cjkStrings(await uiStrings(page, '#stats [data-review="entry"]'));
     expect(cjk, `英文模式下入口卡不该有中日文，实际：${cjk.join('、')}`).toEqual([]);
   });
+});
 
-  test('点「开始复习」暂不进入复习答题页（复习答题由 #38 接入）', async ({ page }) => {
+test.describe('复习答题链路：只练到期的错词', () => {
+  test('点「开始复习」只出到期的错词，进度标成「复习 N/M」且没有跳过与不再出现', async ({
+    page,
+  }) => {
+    await openApp(page, {
+      storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard(), 連れてくる: laterCard() }) },
+    });
+    await openStats(page);
+    expect(await dueCount(page), '只有到期的卡计入待复习数量').toBe(1);
+
+    await startReview(page);
+
+    // 复习是统计视图内的模式：导航项仍停在「统计」，没有新增第四个视图
+    await expectCurrentView(page, 'stats');
+    expect(await currentHeadword(page), '复习第一题应是那张到期的词').toBe('私');
+    expect(
+      await reviewProgress(page),
+      '复习进度应是「复习 0/1」：这一题还没作答',
+    ).toEqual({ done: 0, total: 1 });
+
+    await expect(page.locator('[data-act="skip"]'), '复习只允许作答，不该有「跳过」').toHaveCount(
+      0,
+    );
+    await expect(
+      page.locator('[data-act="drop"]'),
+      '复习只允许作答，不该有「不再出现」',
+    ).toHaveCount(0);
+    await expect(reviewBackButton(page), '复习页应有「返回统计」').toBeVisible();
+  });
+
+  test('复习答题页与判定页和练习一致：预取录音、读音列表、义项与播放按钮', async ({ page }) => {
+    const audioReqs: string[] = [];
+    page.on('request', (req) => {
+      if (/\/assets\/audio\/\d+\.mp3$/.test(req.url())) audioReqs.push(req.url());
+    });
+    await openApp(page, { storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) } });
+    const entry = await deckEntry(page, '私');
+
+    await openStats(page);
+    await startReview(page);
+
+    // 新题出现时先预取首段录音：复习与练习共用同一条取录音的路径
+    const audio = `assets/audio/${entry.r[0][6]}.mp3`;
+    await expect
+      .poll(() => audioReqs.filter((url) => url.endsWith(audio)).length, {
+        message: `复习答题页应预取「私」的录音 ${audio}`,
+      })
+      .toBeGreaterThan(0);
+
+    await answerCorrectly(page);
+    expect(
+      (await verdict(page)).readings,
+      '判定页应列出该词的全部读音，与练习一致',
+    ).toEqual(entry.r.map((r) => r[0]));
+    await expect(page.locator('#app .rd-list > li'), '义项条数应与词表一致').toHaveCount(
+      entry.r.length,
+    );
+    await expect(
+      page.locator('#app [data-act="play"]'),
+      '每条义项都应带词头读音的播放按钮',
+    ).toHaveCount(entry.r.length);
+    expect(
+      (await page.locator('#app .mean').first().innerText()).trim(),
+      '义项文本应来自词表，与练习一致',
+    ).toBe(entry.r[0][1]);
+  });
+
+  test('复习答对：判定页给出下次复习天数，该词 due 推后、待复习数量减一', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) } });
+    await openStats(page);
+    await startReview(page);
+    const before = ((await storedCards(page)) ?? {})['私'];
+    expect(dueMs(before), '预置的卡应已到期').toBeLessThanOrEqual(Date.now());
+
+    await submitAnswer(page, 'わたし');
+    expect((await verdict(page)).kind, '「私」应判为答对').toBe('ok');
+    const days = await reviewNextDays(page);
+    expect(days, `判定页应显示「下次复习：N 天后」，实际 N=${days}`).toBeGreaterThanOrEqual(1);
+
+    const after = ((await storedCards(page)) ?? {})['私'];
+    expect(dueMs(after), '答对后该卡的 due 应推到将来').toBeGreaterThan(Date.now());
+    expect(dueMs(after), '答对后 due 应比原来更晚').toBeGreaterThan(dueMs(before));
+    expect(after.reps, `答对后评分次数应增加，实际：${after.reps}`).toBeGreaterThan(
+      before.reps,
+    );
+    expect(after.state, `答对后仍是短期的学习中状态，实际 state=${after.state}`).toBe(
+      FSRS_STATE.Learning,
+    );
+
+    await nextCard(page);
+    await reviewBack(page);
+    expect(await dueCount(page), '答对后该词移出待复习清单，数量减一').toBe(0);
+    await expect(reviewStartButton(page), '没有待复习词条后入口按钮应禁用').toBeDisabled();
+  });
+
+  test('复习答错：调度卡更新、该词仍待复习，数量不因此减少', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) } });
+    await openStats(page);
+    await startReview(page);
+    const before = ((await storedCards(page)) ?? {})['私'];
+
+    await submitAnswer(page, WRONG_READING);
+    expect((await verdict(page)).kind, '「私」应判为答错').toBe('bad');
+    expect(await reviewNextDays(page), '答错后也要给出下次复习天数').toBe(1);
+
+    const after = ((await storedCards(page)) ?? {})['私'];
+    expect(dueMs(after), '答错后该卡的 due 仍是当前时间，因此仍待复习').toBeLessThanOrEqual(
+      Date.now(),
+    );
+    expect(after.reps, `答错后评分次数应增加，实际：${after.reps}`).toBeGreaterThan(before.reps);
+    expect(after.state, `答错后仍是短期的学习中状态，实际 state=${after.state}`).toBe(
+      FSRS_STATE.Learning,
+    );
+
+    await nextCard(page);
+    await reviewBack(page);
+    expect(await dueCount(page), '答错不该让待复习数量减少').toBe(1);
+    await expect(reviewStartButton(page), '仍有待复习词条时按钮可用').toBeEnabled();
+  });
+
+  test('复习中切去别的视图再回来，仍停在同一题、进度与判定都不串', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings({ count: 2 }),
+        [STORAGE.fsrs]: fsrsWith({ 連れてくる: fsrsCard() }),
+      },
+    });
+    // 先开一轮练习，让练习有自己的当前题：复习的当前题不能跟着练习走
+    await startRound(page);
+    const practiceWord = await currentHeadword(page);
+
+    await openStats(page);
+    await startReview(page);
+    expect(await currentHeadword(page), '复习第一题应是那张到期的词').toBe('連れてくる');
+    expect(practiceWord, '预置数据下练习与复习的当前题应不同').not.toBe('連れてくる');
+
+    // 切到练习视图再切回统计：复习是统计视图内的模式，回来应还是复习这一题
+    await gotoView(page, 'practice');
+    expect(await currentHeadword(page), '练习视图仍停在练习的当前题').toBe(practiceWord);
+    await gotoView(page, 'stats');
+    await expectQuiz(page);
+    expect(await currentHeadword(page), '切回来后仍应是复习的当前题').toBe('連れてくる');
+    expect(await reviewProgress(page), '切回来后复习进度不变').toEqual({ done: 0, total: 1 });
+
+    // 判定必须针对复习这一题，而不是练习视图里的当前题
+    await submitAnswer(page, 'つれてくる');
+    expect(
+      (await verdict(page)).kind,
+      '「連れてくる」的读音应判为答对：判定用的是复习当前题',
+    ).toBe('ok');
+  });
+
+  test('复习作答照常写累计统计与词条掌握度，结算页给出本次答对/答错数', async ({ page }) => {
+    const due = Date.now() - 60_000;
+    await openApp(page, {
+      storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard({ due }), 連れてくる: fsrsCard({ due }) }) },
+    });
+    await openStats(page);
+    expect(await dueCount(page), '同一天到期的两张卡都在待复习清单里').toBe(2);
+
+    await startReview(page);
+    expect(await currentHeadword(page), '同一个 due 时先考更常用的词').toBe('私');
+    expect(await reviewProgress(page), '第一条的进度应是 0/2').toEqual({ done: 0, total: 2 });
+
+    await submitAnswer(page, 'わたし');
+    expect((await verdict(page)).kind, '「私」答对应判为答对').toBe('ok');
+    await nextCard(page);
+
+    expect(await currentHeadword(page), '第二条应是另一张到期的卡').toBe('連れてくる');
+    expect(await reviewProgress(page), '答完一条后进度应是 1/2').toEqual({ done: 1, total: 2 });
+
+    await submitAnswer(page, WRONG_READING);
+    expect((await verdict(page)).kind, '「連れてくる」应判为答错').toBe('bad');
+    await nextCard(page);
+
+    expect(await reviewDoneNumbers(page), '结算页应给出本次答对 1 条、答错 1 条').toEqual({
+      total: 2,
+      ok: 1,
+      bad: 1,
+    });
+    expect(
+      await storedMastery(page, '私'),
+      '复习答对应与练习一样写 ok/last/streak',
+    ).toEqual({ ok: 1, bad: 0, last: 'ok', streak: 1 });
+    expect(
+      await storedMastery(page, '連れてくる'),
+      '复习答错应与练习一样写 bad/last 并清零 streak',
+    ).toEqual({ ok: 0, bad: 1, last: 'bad', streak: 0 });
+
+    await reviewBack(page);
+    expect(await dueCount(page), '答对的词移出清单，答错的词仍待复习').toBe(1);
+    const rows = await masteryRows(page);
+    expect(
+      rows.map((r) => [r.word, r.ok, r.bad, r.last]),
+      '统计页的掌握度表格应体现这次复习作答',
+    ).toEqual([
+      ['私', '1', '0', '答对'],
+      ['連れてくる', '0', '1', '答错'],
+    ]);
+  });
+
+  test('整条链路：练习答错入队→复习答对→due 推后、数量减一→刷新后保持', async ({ page }) => {
     await openApp(page, {
       storage: { [STORAGE.settings]: settings({ count: 1 }), [STORAGE.fsrs]: EMPTY_FSRS },
     });
     await startRound(page);
+    const word = await currentHeadword(page);
     await submitAnswer(page, WRONG_READING);
+    expect((await verdict(page)).kind, `练习里「${word}」应判为答错`).toBe('bad');
+
     await openStats(page);
-    expect(await dueCount(page), '先制造一个待复习词条').toBe(1);
+    expect(await dueCount(page), `练习答错「${word}」后待复习数量应为 1`).toBe(1);
 
-    await reviewStartButton(page).click();
+    await startReview(page);
+    expect(await currentHeadword(page), '复习只考刚答错的那个词').toBe(word);
+    await answerCorrectly(page);
+    expect(await reviewNextDays(page), '判定页应显示下次复习天数').toBeGreaterThanOrEqual(1);
 
-    await expect(page.locator('#stats'), '点击后仍应停在统计视图').toBeVisible();
-    await expect(page.locator('#qf'), '本工单不该进入复习答题页').toHaveCount(0);
-    await expectCurrentView(page, 'stats');
+    const reviewed = ((await storedCards(page)) ?? {})[word];
+    expect(dueMs(reviewed), '复习答对后 due 应推到将来').toBeGreaterThan(Date.now());
+
+    await nextCard(page);
+    await reviewBack(page);
+    expect(await dueCount(page), '复习答对后待复习数量应减一').toBe(0);
+
+    await reloadApp(page);
+    await openStats(page);
+    expect(await dueCount(page), '刷新后待复习数量应仍为 0').toBe(0);
+    const restored = ((await storedCards(page)) ?? {})[word];
+    expect(restored.due, '刷新后调度卡的 due 应与复习时一致').toBe(reviewed.due);
+    expect(restored.state, '刷新后调度状态应保持不变').toBe(reviewed.state);
+    await expect(reviewStartButton(page), '刷新后没有待复习词条，按钮仍禁用').toBeDisabled();
+  });
+
+  test('断网下也能完成一次复习，全程不发出外部请求', async ({ page }) => {
+    // 只放行本机静态服务器：任何外部请求都被拦下并记账，模拟断网
+    const blocked: string[] = [];
+    await page.route('**/*', async (route) => {
+      const host = new URL(route.request().url()).hostname;
+      if (host === '127.0.0.1' || host === 'localhost') {
+        await route.continue();
+        return;
+      }
+      blocked.push(route.request().url());
+      await route.abort();
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+
+    await openApp(page, { storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) } });
+    await openStats(page);
+    await startReview(page);
+
+    await answerCorrectly(page);
+    expect(await reviewNextDays(page), '断网时也应算出下次复习天数').toBeGreaterThanOrEqual(1);
+    await nextCard(page);
+    expect(await reviewDoneNumbers(page), '断网时复习也能结算').toEqual({
+      total: 1,
+      ok: 1,
+      bad: 0,
+    });
+    await reviewBack(page);
+    expect(await dueCount(page), '断网时答对也让数量减一').toBe(0);
+
+    expect(blocked, '复习全程不应发出任何外部请求').toEqual([]);
+    expect(errors, '复习全程不应出现脚本错误').toEqual([]);
+  });
+
+  test('英文界面下复习页与结算页用英文文案，不混入中文', async ({ page }) => {
+    await openApp(page, {
+      storage: { [STORAGE.language]: 'en', [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) },
+    });
+    await openStats(page);
+    await startReview(page);
+
+    expect(await reviewProgress(page), '英文进度应是 Review 0/1').toEqual({ done: 0, total: 1 });
+    await expect(reviewBackButton(page), '返回按钮应跟随界面语言').toHaveText('Back to stats');
+    expect(cjkStrings(await uiStrings(page, '#app')), '英文复习答题页不该有中日文').toEqual([]);
+
+    await answerCorrectly(page);
+    expect(await reviewNextDays(page), '英文判定页也应给出下次复习天数').toBeGreaterThanOrEqual(1);
+    expect(cjkStrings(await uiStrings(page, '#app')), '英文判定页不该有中日文').toEqual([]);
+
+    await nextCard(page);
+    await expect(page.locator('#app h2.head'), '结算页标题应是英文').toHaveText(
+      'Review complete',
+    );
+    expect(await reviewDoneNumbers(page), '英文结算页也应给出答对/答错数').toEqual({
+      total: 1,
+      ok: 1,
+      bad: 0,
+    });
+    await reviewBack(page);
+    await expect(reviewStartButton(page), '回到统计后入口仍是英文').toHaveText('Start review');
   });
 });
