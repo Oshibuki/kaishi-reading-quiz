@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * 只读静态文件服务器，供 Playwright 加载已生成的 index.html。
+ * 只读静态文件服务器，供 Playwright 加载 `build/build.py site` 生成的 dist/ 站点。
  *
- * 为什么要服务器而不是 file://：浏览器里 file:// 页面的 localStorage 行为不可靠，
- * 而本页把设置、统计和进度都存在 localStorage 里，测试需要预置这些值。
- * 用 http://127.0.0.1 源可以稳定读写 localStorage。
+ * 为什么要服务器而不是 file://：站点是 ES 模块（`import` 需要 http 源），
+ * 而且浏览器里 file:// 页面的 localStorage 行为不可靠——本页把设置、统计和进度
+ * 都存在 localStorage 里，测试需要预置这些值。用 http://127.0.0.1 源两者都稳。
  *
- * 用法：node tests/e2e/static-server.js --port 4173 --root .
+ * 用法：node tests/e2e/static-server.js --port 4173 --root dist
  */
 const http = require('node:http');
 const fs = require('node:fs');
@@ -29,6 +29,14 @@ const TYPES = {
   '.mp3': 'audio/mpeg',
 };
 
+/**
+ * 页面外壳与脚本每次都要新拿，录音则允许短暂缓存：
+ * 页面会预取下一题首段录音，若录音也 no-store，预取就只是多下载一遍。
+ */
+function cacheControl(file) {
+  return path.extname(file) === '.mp3' ? 'public, max-age=60' : 'no-store';
+}
+
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
   const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
@@ -44,7 +52,7 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, {
       'content-type': TYPES[path.extname(file)] || 'application/octet-stream',
-      'cache-control': 'no-store',
+      'cache-control': cacheControl(file),
       'content-length': body.length,
     });
     res.end(body);

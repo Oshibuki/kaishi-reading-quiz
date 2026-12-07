@@ -1,20 +1,22 @@
 # 浏览器测试基线
 
-用 Playwright 在无头 Chromium 里加载**已生成的** `index.html`，验证中文首页设置、开始一轮、答对/答错/跳过、结算和继续上一轮。
+用 Playwright 在无头 Chromium 里加载 `build/build.py site` 生成的 `dist/` 站点，验证中文首页设置、开始一轮、答对/答错/跳过、结算和继续上一轮。
 
 ## 一条命令
 
 ```bash
 npm install          # 首次，只装 @playwright/test（devDependency）
 npx playwright install chromium   # 首次，下载/复用浏览器
-npm test             # 跑全部用例
+npm test             # 先跑 site 生成 dist/，再跑全部用例
 ```
 
-`npm test` 会自己起一个只读静态服务器（`tests/e2e/static-server.js`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时可用 `KAISHI_TEST_PORT` 换一个。
+`npm test` 的 `pretest` 会先执行 `npm run site`（`python3 build/build.py site`），所以测的永远是当前模板与数据生成的页面，不会跑在过期产物上。
+
+`npm test` 随后自己起一个只读静态服务器（`tests/e2e/static-server.js`，根目录 `dist/`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时直接失败（`reuseExistingServer: false`，避免复用旧服务器），可用 `KAISHI_TEST_PORT` 换一个。
 
 ## 为什么用静态服务器
 
-页面把设置、统计和答题进度都存在 `localStorage`。`file://` 页面的 `localStorage` 行为不可靠，所以测试通过 `http://127.0.0.1` 加载同一份 HTML，源固定、可预置。
+站点是 ES 模块（`dist/assets/app.js` 用 `import` 读 `deck.js`），需要 http 源；页面还把设置、统计和答题进度都存在 `localStorage`，`file://` 页面的 `localStorage` 行为不可靠。所以测试通过 `http://127.0.0.1` 加载 `dist/`，源固定、可预置。
 
 ## 数据来源固定，不依赖真实用户
 
@@ -26,21 +28,24 @@ npm test             # 跑全部用例
   ```
 
   铺底只发生在首次导航，刷新页面后保留页面自己写下的进度。
-- 需要「正确答案」时，从页面内嵌词表（`DECK`）读取——这是数据夹具，不是被测行为。
+- 需要「正确答案」时，从 `dist/assets/deck.js` 导入 `DECK`（与页面共用同一个模块实例）——这是数据夹具，不是被测行为。
 
 ## 目录
 
 ```
-playwright.config.ts        测试配置（无头、超时、静态服务器）
+playwright.config.ts        测试配置（无头、超时、静态服务器根目录 dist/）
 tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：进入/返回、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
 tests/e2e/helpers/layout.ts     横向溢出检查（layout 与 challenge 共用）
-tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
+tests/e2e/*.spec.ts         用例：smoke / dist / home / quiz / answers / round /
                             language / language-default / layout / stats / challenge
 ```
+
+`dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
+静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存。
 
 `language*.spec.ts` 验证中英文切换：英文模式下各页文案、词头与读音保持日语、状态不丢、选择记忆、
 缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
@@ -60,7 +65,7 @@ tests/e2e/*.spec.ts         用例：smoke / home / quiz / answers / round /
 
 | 辅助函数 | 用途 |
 | --- | --- |
-| `openApp(page, { storage })` | 预置 `localStorage` 后加载生成页 |
+| `openApp(page, { storage })` | 预置 `localStorage` 后加载 `dist/` 页面 |
 | `STORAGE` | 全部 localStorage 键（设置、统计、会话、语言、挑战条件）；测试里不裸写键名 |
 | `readStored<T>(page, key)` | 读取 `STORAGE` 里的任意一项 |
 | `settings({...})` | 基线测试设置（10 题、关闭自动朗读） |

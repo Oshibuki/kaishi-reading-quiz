@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openApp, tally } from './helpers/app';
 
 test.describe('页面基线', () => {
-  test('加载生成页：标题与累计行正常，无脚本错误，无外部资源请求', async ({ page }) => {
+  test('加载站点：标题与累计行正常，无脚本错误，不请求站外资源', async ({ page }) => {
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     const externalRequests: string[] = [];
@@ -23,7 +23,7 @@ test.describe('页面基线', () => {
 
     expect(pageErrors, '页面不应抛出未捕获的脚本错误').toEqual([]);
     expect(consoleErrors, '页面不应往控制台打印错误').toEqual([]);
-    expect(externalRequests, '生成页是自包含的，不应请求外部资源').toEqual([]);
+    expect(externalRequests, '站点资源都在本地 dist/ 里，不应请求站外资源').toEqual([]);
   });
 
   test('同一条命令可重复运行：连续两次加载得到同样的初始界面', async ({ page }) => {

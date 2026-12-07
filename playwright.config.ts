@@ -5,7 +5,7 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
-  // 生成页把词表与录音都内嵌在一个文件里，加载与朗读计时器都偏慢，给足余量
+  // 页面从本地静态服务器加载外置资源（词表约 640 KB，录音按需请求），朗读计时器也偏慢，给足余量
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: true,
@@ -24,9 +24,11 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: `node tests/e2e/static-server.js --port ${PORT} --root .`,
+    // 服务 build/build.py site 生成的 dist/，测的就是当前模板产出的页面
+    command: `node tests/e2e/static-server.js --port ${PORT} --root dist`,
     url: `${BASE_URL}/index.html`,
-    reuseExistingServer: true,
+    // 端口已被占用时直接失败：复用旧服务器会让测试跑在过期产物上
+    reuseExistingServer: false,
     timeout: 30_000,
     stdout: 'ignore',
     stderr: 'pipe',

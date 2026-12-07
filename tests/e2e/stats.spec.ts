@@ -648,17 +648,19 @@ test.describe('掌握度表格的数据规模', () => {
   test('1476 条词条时默认只渲染一页（50 行）', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
 
-    // 用页面内嵌词表铺满 1476 条掌握度（DECK 是测试夹具，见 helpers/quiz.ts）
-    const total = await page.evaluate((key) => {
-      const deck = eval('DECK') as { w: string }[];
+    // 用词表铺满 1476 条掌握度（DECK 是测试夹具，见 helpers/quiz.ts）
+    const total = await page.evaluate(async (key) => {
+      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+        DECK: { w: string }[];
+      };
       const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
-      deck.forEach((entry, i) => {
+      DECK.forEach((entry, i) => {
         w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
       });
       localStorage.setItem(key, JSON.stringify({ v: 2, n: 0, ok: 0, w }));
-      return deck.length;
+      return DECK.length;
     }, STORAGE.stats);
-    expect(total, '生成页应内嵌 1476 个词条').toBe(1476);
+    expect(total, '构建产物应包含 1476 个词条').toBe(1476);
 
     await reloadApp(page);
     await openStats(page);
