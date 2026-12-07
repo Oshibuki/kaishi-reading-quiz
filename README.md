@@ -24,6 +24,17 @@
 
 仓库需要一次性把 Settings → Pages → Source 设为 **GitHub Actions**。旧的分支目录发布方式会去取分支里的目录，而 `dist/` 不入库，取到的页面是空的。
 
+### 重跑 Pages 部署
+
+重跑包含 `upload-pages-artifact` 的作业会再上传一个同名 `github-pages` artifact；`deploy-pages` 只接受恰好一个，遇到多个会报 `Multiple artifacts named "github-pages" were unexpectedly found`。用脚本清理：
+
+```bash
+scripts/clean-pages-artifacts.sh --run <run-id>                # 保留最新，删除旧的重复项
+scripts/clean-pages-artifacts.sh --run <run-id> --all --apply  # 清空后重跑 Pages 部署
+```
+
+不传 `--run` 时取 `main` 上最新一次 CI 运行；默认是 dry-run，加 `--apply` 才删除。`--all` 之后重跑部署作业，它会重新上传一个 artifact。
+
 ### 本地使用
 
 站点是 ES 模块，样式、脚本和录音都是外置文件，必须通过 HTTP 访问；用浏览器打开本地文件不会工作。先构建再起本地服务器：
