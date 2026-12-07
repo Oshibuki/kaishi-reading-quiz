@@ -1,6 +1,6 @@
 # Kaishi 读音练习
 
-一个练习日语单词读音的单页网页。词条与录音来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 牌组，出题方式模仿 Discord 上 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
+一个练习日语单词读音的单页网页。词条与录音来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 牌组，出题方式模仿 Discord 上 TheMoyWay 频道 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
 
 ## 功能
 
