@@ -44,7 +44,7 @@ const I18N = {
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
     reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
     practiceAgain:'再练一轮', backToSettings:'返回设置',
-    statsOpen:'查看统计', statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
+    statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
     statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
     statsRoundRedo:'错词重做次数',
@@ -52,7 +52,7 @@ const I18N = {
     statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
     masteryOk:'答对', masteryBad:'答错',
     statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
-    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页', statsBack:'返回',
+    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页',
     statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
     statsClearConfirm:'确认清空', statsClearCancel:'取消',
     chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
@@ -100,7 +100,7 @@ const I18N = {
     doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
     practiceAgain:'Practice again', backToSettings:'Back to settings',
-    statsOpen:'View stats', statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
+    statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
     statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
     statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
@@ -108,7 +108,7 @@ const I18N = {
     statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
     masteryOk:'Correct', masteryBad:'Wrong',
     statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
-    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}', statsBack:'Back',
+    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}',
     statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
     statsClearConfirm:'Clear everything', statsClearCancel:'Cancel',
     chLegend:'Free challenge', chLede:'Questions keep coming; there is no fixed length. Set at least one way to finish, and you can end the challenge whenever you like. Results count towards your all-time stats and word mastery, but progress is not saved.',
@@ -246,7 +246,7 @@ function pool(){
 
 // 本轮统计：total / firstOk 是本轮题数与首次答对；skip、redo 随本轮清零
 let total = 0, Q = [], cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
-let roundSkip = 0, roundRedo = 0, statsFrom = 'practice';
+let roundSkip = 0, roundRedo = 0;
 
 // ---- 顶级视图：练习 / 统计 / 自由挑战
 // view 显式记录当前显示哪个视图，不由 phase 反推：挑战计时在统计视图里到点时，
@@ -511,8 +511,7 @@ function homeHTML(){
     <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
   </fieldset>
   ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
-</form>
-<p class="stats-entry"><button class="link" type="button" data-act="stats">${msg('statsOpen')}</button></p>`;
+</form>`;
 }
 
 // 分钟标签：英文 1 分钟用单数，中文只有一份文案
@@ -571,7 +570,7 @@ function chDoneHTML(){
   <p class="lede" data-chal="reason">${chReasonText()}</p>
   <ul class="cards">${card('total', chal.total, msg('chDoneTotal'))}${card('ok', chal.ok, msg('chDoneOk'))}${card('bad', chal.bad, msg('chDoneBad'))}${card('skip', chal.skip, msg('chDoneSkip'))}${card('accuracy', acc, msg('chDoneAcc'))}${card('elapsed', mmss(chal.elapsed), msg('chDoneElapsed'))}</ul>
   ${chal.missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : ''}
-  <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${msg('chAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
+  <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${msg('chAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button></div>
 </section>`;
 }
 
@@ -651,7 +650,7 @@ function doneHTML(){
   <h2 class="head sm">${msg('doneTitle')}</h2>
   <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
   ${missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
-  <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
+  <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button></div>
 </section>`;
 }
 
@@ -725,7 +724,7 @@ function statsHTML(){
     <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${msg('statsSearch')}" aria-label="${msg('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
   </form>
   <div id="stats-list">${statsListHTML()}</div>
-  <div class="nav"><button class="btn" type="button" data-act="stats-back">${msg('statsBack')}</button><button class="btn" type="button" data-act="stats-clear">${msg('statsClear')}</button></div>
+  <div class="nav"><button class="btn" type="button" data-act="stats-clear">${msg('statsClear')}</button></div>
   ${askClear ? `<div class="confirm"><p class="hint">${msg('statsClearWarn')}</p><div class="nav"><button class="btn primary" type="button" data-act="stats-clear-confirm">${msg('statsClearConfirm')}</button><button class="btn" type="button" data-act="stats-clear-cancel">${msg('statsClearCancel')}</button></div></div>` : ''}
 </section>`;
 }
@@ -740,7 +739,7 @@ function clearStatsNow(){
 }
 
 function saveSession(){
-  LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo, from: statsFrom,
+  LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
     Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
 }
 // 刷新后能恢复的练习子页。自由挑战不持久化，挑战的子页一个都不在其中
@@ -772,8 +771,6 @@ function restoreSession(){
   if (view === 'challenge') chPhase = 'form';
   // 连练习子页都不认识的会话没有内容可恢复（例如旧版的 chdone）：回练习视图
   if (!known && s.phase !== 'stats') view = 'practice';
-  // 统计视图的「返回」目的地：练习视图；刷新后没有别的页面可回
-  statsFrom = 'practice';
 }
 
 // 进入「练习」时按会话状态挑子页：进行中回到当前题，已结算留在结算，否则看设置
@@ -797,14 +794,6 @@ function gotoView(target){
   if (target === 'challenge' && chal && chal.cq.length) cur = chal.cq[0];
   window.scrollTo(0, 0);
   draw();
-}
-
-// 统计成为可直达视图：进来看最新数字，搜索与分页从头开始
-function openStats(){
-  stop();
-  if (view !== 'stats') statsFrom = view;
-  statsQuery = ''; statsPage = 1; askClear = false;
-  view = 'stats'; draw();
 }
 
 // 页面渲染表：视图 + 子页 → 视图函数；练习与挑战的答案页共用一个
@@ -858,8 +847,6 @@ document.addEventListener('click', e => {
     window.scrollTo(0, 0);
     draw();
   }
-  else if (a === 'stats') openStats();
-  else if (a === 'stats-back') gotoView(statsFrom);
   else if (a === 'stats-clear') { askClear = true; draw(); }
   else if (a === 'stats-clear-cancel') { askClear = false; draw(); }
   else if (a === 'stats-clear-confirm') clearStatsNow();

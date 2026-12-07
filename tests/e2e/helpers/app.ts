@@ -126,11 +126,6 @@ export type StoredSession = {
   skip?: number;
   /** 本轮因答错被重排回队列的次数。 */
   redo?: number;
-  /**
-   * 统计页是从哪个页面进来的，用于「返回」。可以是任意页面，但刷新后只有
-   * `done` 还有意义：`chdone` 等挑战目的地随挑战一起丢弃，恢复时回首页。
-   */
-  from?: SessionPhase;
   Q: [string, number][];
   missed: string[];
   last: string | null;

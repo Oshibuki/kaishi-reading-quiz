@@ -107,7 +107,6 @@ kbd{font:12px/1 system-ui,sans-serif;border:1px solid var(--rule);border-radius:
 .tbl thead th{color:var(--mute);font-size:13px;font-weight:400;border-bottom-width:2px}
 .tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:4.2em}
 .tbl td.last,.tbl th.last{width:5.2em}
-.stats-entry{margin:22px 0 0}
 .pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
 .confirm{margin-top:14px;padding:12px 14px;border:1px solid var(--shu);border-radius:2px;background:var(--card)}
 .confirm .hint{margin:0}

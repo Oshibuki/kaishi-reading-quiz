@@ -28,7 +28,7 @@ import {
   verdict,
   WRONG_READING,
 } from './helpers/quiz';
-import { backFromStats, expectStats, openStats, statsNumbers } from './helpers/stats';
+import { expectStats, openStats, statsNumbers } from './helpers/stats';
 import {
   challenge,
   challengeAnswerCorrectly,
@@ -308,7 +308,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
       'round-redo': '0',
     });
 
-    await backFromStats(page);
+    await gotoView(page, 'challenge');
     await expectChallengeDone(page);
   });
 
@@ -413,7 +413,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     expect(await readStored(page, STORAGE.session), '看到结算页也不该改写会话').toEqual(baseline);
   });
 
-  test('挑战中进统计页后时间到时，返回仍回到本次挑战结算', async ({ page }) => {
+  test('挑战中进统计视图后时间到时，切回「自由挑战」仍看到本次结算', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
@@ -428,17 +428,17 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await page.waitForTimeout(2500);
     await expectStats(page);
 
-    await backFromStats(page);
+    await gotoView(page, 'challenge');
     await expectChallengeDone(page);
     expect(await challengeReason(page)).toMatch(/时间到|Time is up/);
     expect(await challengeNumbers(page)).toMatchObject({ total: '1', ok: '1' });
   });
 
-  test('刷新后不会回到挑战结算页：挑战页面不持久化，按首页恢复', async ({ page }) => {
+  test('刷新后不会回到挑战结算页：挑战页面不持久化，按导航恢复', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [first] = await deckWords(page, 1);
-    // 模拟挑战结算时刻写下的会话：目的地是挑战结算页
-    const seeded: StoredSession = {
+    // 旧版本在挑战结算时刻写下的会话：它给统计页记了一个「返回目的地」
+    const seeded = {
       phase: 'stats',
       total: 0,
       firstOk: 0,
@@ -447,7 +447,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
       missed: [],
       last: null,
       lr: null,
-    };
+    } as unknown as StoredSession;
     await page.evaluate(
       ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
       [STORAGE.session, seeded] as const,
@@ -455,7 +455,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await reloadApp(page);
 
     await expectStats(page);
-    await backFromStats(page);
+    await gotoView(page, 'practice');
     await expectHome(page);
     await expect(page.locator('#ch-done'), '刷新后没有挑战可回，不应显示挑战结算页').toHaveCount(0);
 
@@ -569,7 +569,7 @@ test.describe('自由挑战：语言切换与布局', () => {
     expect(cjkStrings(await uiStrings(page, '#app'))).toEqual([]);
   });
 
-  test('中英文 × 统计 × 自由挑战：结算后切英文看统计，数字不变、返回仍到结算', async ({ page }) => {
+  test('中英文 × 统计 × 自由挑战：结算后切英文看统计，数字不变、切回「自由挑战」仍是结算', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
@@ -602,7 +602,7 @@ test.describe('自由挑战：语言切换与布局', () => {
     });
     expect(cjkStrings(await uiStrings(page, '#stats')), '英文统计页不应出现中文').toEqual([]);
 
-    await backFromStats(page);
+    await gotoView(page, 'challenge');
     await expectChallengeDone(page);
   });
 

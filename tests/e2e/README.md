@@ -40,7 +40,7 @@ tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
 tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与滚动、导航行位置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
-tests/e2e/helpers/stats.ts  统计页：进入/返回、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
+tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / nav / quiz / answers / round /
@@ -58,7 +58,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / nav / quiz / answers 
 点当前项是 no-op、切视图后内容区回顶部、切语言后导航文案更新而视图与输入都不丢、
 挑战计时切走后继续走到点切回即见结算、三个宽度下滚动后导航行贴顶（宽屏整条头部固定、
 窄屏只剩导航行）、窄容器下导航项整项折行，以及刷新恢复视图与旧会话（没有 `view` 字段）的迁移。
-`stats.spec.ts` 验证统计页：首页与结算页的入口和返回、累计/本轮数字、旧结构（`w[词]` 为数字）自动迁移、
+`stats.spec.ts` 验证统计页：统计只有导航项一个入口（首页、练习结算页与挑战结算页都没有「查看统计」，
+统计视图也没有「返回」按钮）、累计/本轮数字、旧结构（`w[词]` 为数字）自动迁移、
 异形词归并到规范词头、中英文标签切换、词条列表的 Top 50 与搜索翻页、刷新后仍在；
 以及词条掌握度（答对/答错累计、最近结果、连续答对，跳过不写）、清空统计的二次确认与取消、
 清空不影响会话与设置、1476 条数据默认只渲染一页。
@@ -95,7 +96,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / nav / quiz / answers 
 | `boxOf(locator)` / `sameRow(a, b)` | 元素包围盒 / 两个盒子是否在同一行 |
 | `navItemFitsText(page, view)` | 导航项文字是否完整显示（没被截断） |
 | `scrollTo(page, y)` / `scrollY(page)` | 滚动页面 / 读滚动位置 |
-| `openStats(page)` / `backFromStats(page)` | 进入统计页 / 用页内「返回」离开统计页 |
+| `openStats(page)` | 点导航项「统计」进入统计视图（页内没有别的入口） |
 | `statsNumbers(page)` | 统计页上的累计与本轮数字（按 `data-stat` 名字读取） |
 | `listWords(page)` / `searchWords(page, text)` / `pagerButton` / `pagerStatus` | 词条列表、搜索与翻页 |
 | `masteryRows(page)` / `listHeaders(page)` | 掌握度表格的每行数据（按 `data-mastery` 名字读取）与表头 |
