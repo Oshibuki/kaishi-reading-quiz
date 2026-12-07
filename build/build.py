@@ -41,11 +41,14 @@ def encode_audio(src, dst, bitrate):
                     '-ac', '1', '-ar', '22050', '-b:a', bitrate, str(dst)], check=True)
 
 
-def load_zh_apkg(apkg_path, bitrate):
-    """从中文 .apkg 生成 (deck, audio)；audio 的每个值是 base64 data URL。"""
+def require_ffmpeg():
+    """转码录音需要 ffmpeg；只读卡包、不转码时不该要求它。"""
     if not shutil.which('ffmpeg'):
         raise apkg.ApkgError('需要先安装 ffmpeg（https://ffmpeg.org/）')
 
+
+def load_zh_apkg(apkg_path, bitrate):
+    """从中文 .apkg 生成 (deck, audio)；audio 的每个值是 base64 data URL。"""
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str)
         with zipfile.ZipFile(apkg_path) as z:
@@ -60,6 +63,9 @@ def load_zh_apkg(apkg_path, bitrate):
 
         used = sorted({n['aud'] for n in notes
                        if n['aud'] is not None and (tmp / str(n['aud'])).exists()})
+        # 没有录音就没有转码这一步，也就没有 ffmpeg 这个前置依赖
+        if used:
+            require_ffmpeg()
         audio_dir = tmp / 'audio'
         audio_dir.mkdir()
 
