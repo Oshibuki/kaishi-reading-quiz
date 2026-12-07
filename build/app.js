@@ -56,6 +56,10 @@ const I18N = {
     // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
     reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
     reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
+    // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
+    reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
+    reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
+    reviewPlay:'播放读音',
     practiceAgain:'再练一轮', backToSettings:'返回设置',
     statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
@@ -120,6 +124,9 @@ const I18N = {
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
     reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
     reviewEmpty:'Practice a round first — words you get wrong show up here.',
+    reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
+    reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
+    reviewPlay:'Play reading',
     practiceAgain:'Practice again', backToSettings:'Back to settings',
     statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
@@ -810,12 +817,52 @@ function reviewEntryHTML(){
 </section>`;
 }
 
+// 待复习清单（P1）：只用调度卡自带的 state 分四组，固定顺序，不引入第二套分类维度。
+// 组名键同时是页面上的 data-review-group，测试与样式都按这个名字找。
+const REVIEW_GROUPS = [
+  {name: 'New', state: State.New, label: 'reviewGroupNew'},
+  {name: 'Learning', state: State.Learning, label: 'reviewGroupLearning'},
+  {name: 'Review', state: State.Review, label: 'reviewGroupReview'},
+  {name: 'Relearning', state: State.Relearning, label: 'reviewGroupRelearning'},
+];
+
+// 清单只列当前到期的卡（与入口徽标同一口径），按 state 归组。
+// 四组都渲染：空组显示 0 并默认折叠，有内容的组默认展开；折叠用原生 details，键盘可操作。
+function reviewListHTML(){
+  const due = new Set(dueKeys());
+  const groups = REVIEW_GROUPS.map(g => ({...g, rows: []}));
+  for (const [key, card] of FS) {
+    if (!due.has(key)) continue;
+    const d = BY_WORD.get(key);
+    // state 认不出来的旧数据归到「待复习」，免得到期词条从清单里漏掉
+    const g = groups.find(x => x.state === card.state) || groups[0];
+    g.rows.push({key, due: card.due.getTime(), f: d ? d.f : Infinity});
+  }
+  const body = groups.map(g => {
+    // 组内先看到期的，再按词频；都相同按词头定序，保证同一份数据每次渲染顺序一致
+    g.rows.sort((a, b) => (a.due - b.due) || (a.f - b.f) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const n = g.rows.length;
+    const rows = n
+      ? `<ul class="rd-list rv-words">${g.rows.map(r => `<li class="rv-row"><button class="icon" type="button" data-act="rev-play" data-w="${esc(r.key)}" aria-label="${msg('reviewPlay')}">▶</button><span class="rv-word" lang="ja">${esc(r.key)}</span></li>`).join('')}</ul>`
+      : `<p class="hint rv-none" data-review-group-empty="${g.name}">${msg('reviewGroupEmpty')}</p>`;
+    return `<details class="rv-group" data-review-group="${g.name}"${n ? ' open' : ''}>
+  <summary class="rv-sum"><span class="rv-name">${msg(g.label)}</span><span class="rv-n" data-review-group-count="${g.name}">${n}</span></summary>
+  ${rows}
+</details>`;
+  }).join('');
+  return `<section class="card rv" data-review="list" aria-labelledby="review-list-title">
+  <h2 class="rv-h" id="review-list-title">${msg('reviewListHeading')}</h2>
+  ${body}
+</section>`;
+}
+
 function statsHTML(){
   const acc = ST.n ? Math.round(ST.ok * 100 / ST.n) + '%' : '—';
   const round = roundNums();
   const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
   return `<section id="stats">
   ${reviewEntryHTML()}
+  ${reviewListHTML()}
   <h2 class="head sm">${msg('statsTitle')}</h2>
   <h3 class="sum-h">${msg('statsAllTime')}</h3>
   <ul class="cards">${card('total', ST.n, msg('statsTotal'))}${card('correct', ST.ok, msg('statsCorrect'))}${card('accuracy', acc, msg('statsAccuracy'))}</ul>
@@ -983,6 +1030,14 @@ document.addEventListener('click', e => {
   else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
   // 复习答题是下一个工单（#38）：入口按钮先存在，点击暂不进入答题页
   else if (a === 'review-start') return;
+  // 清单里的词条直接点播第一条读音的录音：清单不在答题页，不经过 cardShown()
+  else if (a === 'rev-play') {
+    const d = BY_WORD.get(b.dataset.w);
+    if (!d) return;
+    stop();
+    const r = d.r[0];
+    playWord(r).then(ok => { if (!ok) say(plain(r[0])); });
+  }
   else if (a === 'skip') resolve('skip');
   else if (a === 'drop') resolve('drop');
   else if (a === 'next') next();
