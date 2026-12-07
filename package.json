@@ -8,6 +8,7 @@
     "pretest": "npm run site",
     "test": "playwright test",
     "serve": "node tests/e2e/static-server.js --root dist",
+    "prototype:nav": "python3 -m http.server 4610 --bind 127.0.0.1",
     "check": "python3 -m unittest discover -s build/tests -v && npm test",
     "check:ci": "python3 build/tests/run_without_external_tools.py && npm test"
   },

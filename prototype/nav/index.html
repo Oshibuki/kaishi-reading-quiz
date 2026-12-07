@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · 顶部导航（A 滑动 / B 换行 / C 汉堡）</title>
+<link rel="stylesheet" href="../../build/app.css">
+<style>
+/* 原型：三种顶部导航方案，?variant=A|B|C，宽度 320/390/720/全宽。用完即弃。 */
+
+/* ---- 原型外壳（深色舞台 + 底部切换器），不是被评估的设计 ---- */
+body { background:#0E1117; }
+.pt-stage{min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px 14px 150px}
+.pt-mark{font:11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.22em;color:#7C8698;margin:0;text-transform:uppercase}
+.pt-hint{color:#98A2B3;font-size:12.5px;line-height:1.65;margin:0;text-align:center;max-width:32em}
+.pt-frame{width:390px;max-width:100%;height:min(760px,72vh);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--paper);color:var(--ink);border-radius:12px;box-shadow:0 26px 70px rgba(0,0,0,.6);position:relative;container-type:inline-size}
+.pt-switch{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:99;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 10px;border-radius:14px;background:#171C26;border:1px solid #2C3444;box-shadow:0 18px 44px rgba(0,0,0,.55);color:#DDE3EE;font:13px/1.4 var(--font-zh,system-ui)}
+.pt-switch button{font:inherit;color:#DDE3EE;background:#222937;border:1px solid #394456;border-radius:8px;padding:6px 10px;cursor:pointer}
+.pt-switch button[aria-pressed=true]{background:#3E5C86;border-color:#5E82B4;color:#fff}
+.pt-switch .pt-arrows{display:flex;align-items:center;gap:10px}
+.pt-switch .pt-arrows>button{width:34px;padding:4px 0;text-align:center}
+.pt-lab{min-width:17em;text-align:center}
+.pt-lab b{display:block;font-size:13px;font-weight:700}
+.pt-lab span{display:block;font-size:11px;color:#8C96A8;font-variant-numeric:tabular-nums}
+.pt-widths{display:flex;gap:4px}
+.pt-widths button{font:11px/1 ui-monospace,monospace;padding:5px 8px;border-radius:6px}
+
+/* ---- 被评估的头部：三种方案共用结构，差异全在下方媒体查询 ---- */
+.pt-head{background:var(--paper)}
+.pt-mast{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:20px 18px 12px}
+.pt-brand h1{font-size:21px;line-height:1.3;margin:0}
+.pt-brand .sub{margin:2px 0 0;font-size:12.5px}
+.pt-tally{font-size:11.5px;color:var(--mute);line-height:1.5;margin:0;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.pt-bar{display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--rule);background:color-mix(in srgb, var(--paper) 94%, transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.pt-tabs{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;gap:2px}
+.pt-tab{flex:none;min-height:46px;padding:0 12px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);font:inherit;font-size:14px;line-height:1;cursor:pointer;scroll-snap-align:center}
+.pt-tab[aria-current=page]{color:var(--ink);font-weight:700;border-bottom-color:var(--ai)}
+.pt-tab:active{background:color-mix(in srgb, var(--ai) 9%, transparent)}
+.pt-tally--bar{display:none}
+.pt-ctitle{display:none}
+.pt-burger{display:none;width:42px;height:42px;flex:none;background:none;border:0;color:var(--ink);cursor:pointer;padding:0}
+.pt-burger svg{width:20px;height:20px;display:block;margin:auto}
+.pt-menu{display:none;position:absolute;left:0;right:0;top:100%;z-index:7;background:var(--card);border-bottom:1px solid var(--rule);box-shadow:0 16px 32px rgba(0,0,0,.16)}
+.pt-menu[data-open]+none,.pt-menu[data-open]{display:block}
+.pt-menu .pt-tab{display:flex;align-items:center;width:100%;min-height:46px;border:0;border-top:1px solid var(--rule);padding:0 18px;text-align:left;font-size:15px}
+.pt-menu .pt-tab[aria-current=page]{background:color-mix(in srgb, var(--ai) 8%, transparent);border-bottom:0;box-shadow:inset 3px 0 0 var(--ai)}
+.pt-menu-meta{margin:0;padding:10px 18px 14px;font-size:11.5px;color:var(--mute);border-top:1px solid var(--rule)}
+
+/* ---- A：主标头滚走，标签行固定，可横向滑动 ---- */
+@container (max-width:719px){
+  /* A/C：让上层 .pt-head 不生成盒子，固定行的包含块变成整个滚动内容，才能一路吸顶 */
+  .pt-head--A,.pt-head--C{display:contents}
+  .pt-head--A .pt-bar,.pt-head--C .pt-bar{position:sticky;top:0;z-index:6}
+  .pt-head--A .pt-tabs{overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}
+  .pt-head--A .pt-tabs::-webkit-scrollbar{display:none}
+  .pt-tally--mast{display:block}
+  .pt-head--C .pt-tabs{display:none}
+  .pt-head--C .pt-ctitle{display:block;flex:1 1 auto;min-width:0;font-size:14px;font-weight:700;padding-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pt-head--C .pt-burger{display:block}
+  /* B：品牌与标签都进固定区，标签换行 */
+  .pt-head--B{position:sticky;top:0;z-index:6;border-bottom:1px solid var(--rule)}
+  .pt-head--B .pt-mast{padding:14px 16px 6px}
+  .pt-head--B .pt-bar{position:static;border:0;background:none;backdrop-filter:none;padding:0 6px 6px;flex-wrap:wrap;row-gap:2px}
+  .pt-head--B .pt-tabs{flex-wrap:wrap;flex:1 1 auto}
+  .pt-head--B .pt-tab{padding:0 8px}
+}
+
+/* ---- ≥720px：三种方案都收成一条固定通栏 ---- */
+@container (min-width:720px){
+  .pt-head{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:20px;padding:0 20px;border-bottom:1px solid var(--rule);background:color-mix(in srgb, var(--paper) 94%, transparent);backdrop-filter:blur(10px)}
+  .pt-mast{padding:10px 0;flex:none}
+  .pt-brand h1{font-size:18px}
+  .pt-bar{position:static;flex:1 1 auto;border:0;background:none;backdrop-filter:none;padding:0;justify-content:flex-end}
+  .pt-tabs{flex:0 1 auto}
+  .pt-tally--mast{display:none}
+  .pt-tally--bar{display:block;margin-left:14px}
+  .pt-ctitle,.pt-burger,.pt-menu{display:none}
+}
+
+/* ---- 撑高页面的占位内容 ---- */
+.pt-filler{margin:10px 0 0;color:var(--mute);font-size:13px;line-height:1.9}
+.pt-filler p{margin:0 0 6px}
+</style>
+</head>
+<body>
+<div class="pt-stage">
+  <p class="pt-mark">prototype · 顶部导航</p>
+  <p class="pt-hint" id="pt-hint"></p>
+  <div class="pt-frame" id="frame">
+    <div id="root"></div>
+  </div>
+</div>
+
+<div class="pt-switch" role="group" aria-label="原型切换">
+  <div class="pt-widths" id="widths">
+    <button type="button" data-w="320">320</button>
+    <button type="button" data-w="390">390</button>
+    <button type="button" data-w="720">720</button>
+    <button type="button" data-w="all">全宽</button>
+  </div>
+  <div class="pt-arrows">
+    <button type="button" data-step="-1" aria-label="上一个方案">←</button>
+    <div class="pt-lab"><b id="vname"></b><span id="vmeta"></span></div>
+    <button type="button" data-step="1" aria-label="下一个方案">→</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const VARIANTS = [
+  {k:'A', name:'滑动标签条', note:'主标头随页面滚走，只剩标签行固定在顶部；窄屏标签单行横向滑动，不换行。'},
+  {k:'B', name:'换行两行', note:'品牌与标签都在固定区里，标签在窄屏换到第二行，不横向滑动；固定区更高，吃掉更多视口。'},
+  {k:'C', name:'汉堡菜单', note:'固定行只留当前项标题、语言和菜单按钮；三项要点开才看到，多一次点击。'}
+];
+const BURGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>';
+
+const T = {
+  zh: {
+    title:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', tally:'累计 24 题 · 正确率 83%',
+    tabs:{practice:'练习', stats:'统计', challenge:'自由挑战'}, nav:'页面导航', menu:'打开导航'
+  },
+  en: {
+    title:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', tally:'24 answered · 83% correct',
+    tabs:{practice:'Practice', stats:'Stats', challenge:'Challenge'}, nav:'Page navigation', menu:'Open navigation'
+  }
+};
+
+const qs = new URLSearchParams(location.search);
+let variant = /^[ABC]$/.test(qs.get('variant') || '') ? qs.get('variant') : 'A';
+let lang = qs.get('lang') === 'en' ? 'en' : 'zh';
+let width = ['320','390','720','all'].includes(qs.get('w')) ? qs.get('w') : '390';
+let tab = ['practice','stats','challenge'].includes(qs.get('tab')) ? qs.get('tab') : 'practice';
+let menuOpen = false;
+
+const frame = document.getElementById('frame');
+const root = document.getElementById('root');
+
+function syncUrl(){
+  const p = new URLSearchParams();
+  p.set('variant', variant); p.set('w', width);
+  if (lang !== 'zh') p.set('lang', lang);
+  if (tab !== 'practice') p.set('tab', tab);
+  history.replaceState(null, '', '?' + p.toString());
+}
+
+/* ---------- 三种方案的头部 ---------- */
+function headerHTML(){
+  const t = T[lang];
+  const cur = VARIANTS.find(v => v.k === variant);
+  const tabBtn = k => '<button class="pt-tab" type="button" data-tab="' + k + '"' +
+    (k === tab ? ' aria-current="page"' : '') + '>' + t.tabs[k] + '</button>';
+  const tabs = ['practice','stats','challenge'].map(tabBtn).join('');
+  const langToggle = '<div class="lang" role="group" aria-label="界面语言 / Interface language">' +
+    '<button class="lang-btn" type="button" data-lang="zh" aria-pressed="' + (lang === 'zh') + '">中文</button>' +
+    '<button class="lang-btn" type="button" data-lang="en" aria-pressed="' + (lang === 'en') + '">EN</button></div>';
+  return '<header class="pt-head pt-head--' + cur.k + '">' +
+    '<div class="pt-mast"><div class="pt-brand"><h1>' + t.title + '</h1><p class="sub">' + t.sub + '</p></div>' +
+      '<p class="pt-tally pt-tally--mast">' + t.tally + '</p></div>' +
+    '<div class="pt-bar">' +
+      '<span class="pt-ctitle">' + t.tabs[tab] + '</span>' +
+      '<nav class="pt-tabs" aria-label="' + t.nav + '">' + tabs + '</nav>' +
+      langToggle +
+      '<p class="pt-tally pt-tally--bar">' + t.tally + '</p>' +
+      '<button class="pt-burger" type="button" data-burger aria-expanded="' + menuOpen + '" aria-label="' + t.menu + '">' + BURGER + '</button>' +
+      '<div class="pt-menu"' + (menuOpen ? ' data-open' : '') + '>' + tabs + '<p class="pt-menu-meta">' + t.tally + '</p></div>' +
+    '</div>' +
+  '</header>';
+}
+
+/* ---------- 三个视图的占位内容（照抄真实页面的密度） ---------- */
+const FILLER = '<div class="pt-filler">' +
+  '<p>这一段是占位内容，用来撑高页面、观察固定条在滚动后的表现。</p>' +
+  '<p>词条范围决定出题池：只含汉字的词、读音不超过 3 个、词长不超过 4 个字。</p>' +
+  '<p>出题方式决定顺序：优先未答对过的词，再按频率；或完全随机。</p>' +
+  '<p>答完会列出该词的全部读音、释义、词性、备注与例句，并依次朗读。</p>' +
+  '<p>累计统计与词条掌握度跨轮次保留，清空需要二次确认。</p>' +
+  '<p>继续往下滚，确认固定条是否挡住了内容、触发区是否够大。</p>' +
+  '<p>再把语言切到 EN：英文标签更长，横向滑动还是换行在这里见分晓。</p>' +
+  '<p>占位内容到此为止。</p></div>';
+
+const PANELS = {
+  practice(){
+    return '<main class="wrap">' +
+      '<p class="lede">看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。</p>' +
+      '<form id="opts"><fieldset><legend>词条范围</legend>' +
+        '<label><input type="checkbox" checked>只含汉字的词（去掉纯假名词条）</label>' +
+        '<label><input type="checkbox" checked>读音不超过 3 个</label>' +
+        '<label><input type="checkbox" checked>词长不超过 4 个字</label>' +
+        '<p class="hint">符合条件 1280 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致。</p>' +
+      '</fieldset><fieldset><legend>出题方式</legend>' +
+        '<div class="seg"><label><input type="radio" name="order" checked>优先未答对过的词，再按频率</label><label><input type="radio" name="order">随机</label></div>' +
+        '<div class="seg"><label><input type="radio" name="count">10 题</label><label><input type="radio" name="count" checked>20 题</label><label><input type="radio" name="count">50 题</label><label><input type="radio" name="count">全部</label></div>' +
+        '<label><input type="checkbox" checked>答完自动朗读读音和例句</label>' +
+      '</fieldset>' +
+      '<button class="btn primary big" type="button">开始 · 20 题</button></form>' + FILLER + '</main>';
+  },
+  stats(){
+    const card = (n, label) => '<li class="card"><b>' + n + '</b><span>' + label + '</span></li>';
+    const row = (name, pct, label) => '<div class="chart-row ' + name + '"><span class="chart-key">' + label + '</span><div class="chart-track"><i style="width:' + pct + '%"></i></div><span class="chart-val">' + pct + '%</span></div>';
+    return '<main class="wrap">' +
+      '<h2 class="head sm">统计</h2>' +
+      '<p class="sum-h">累计</p>' +
+      '<ul class="cards">' + card(132, '累计题数') + card(108, '答对题数') + card('82%', '正确率') + '</ul>' +
+      '<div class="chart">' + row('ok', 82, '答对') + row('bad', 18, '答错') + '</div>' +
+      '<p class="sum-h">本轮</p>' +
+      '<ul class="cards">' + card(20, '本轮题数') + card(14, '首次答对') + card(3, '跳过次数') + card(5, '错词重做次数') + '</ul>' +
+      '<p class="sum-h">词条</p>' +
+      '<form class="srch"><input type="search" placeholder="搜索词条" aria-label="搜索词条"></form>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>词条</th><th class="num">作答</th><th class="num">答对</th><th class="num">答错</th><th class="last">最近</th><th class="num">连续</th></tr></thead><tbody>' +
+        '<tr><th lang="ja">食べる</th><td class="num">9</td><td class="num">8</td><td class="num">1</td><td class="last">答对</td><td class="num">3</td></tr>' +
+        '<tr><th lang="ja">静か</th><td class="num">7</td><td class="num">4</td><td class="num">3</td><td class="last">答错</td><td class="num">0</td></tr>' +
+        '<tr><th lang="ja">案内</th><td class="num">6</td><td class="num">6</td><td class="num">0</td><td class="last">答对</td><td class="num">6</td></tr>' +
+        '<tr><th lang="ja">承る</th><td class="num">4</td><td class="num">2</td><td class="num">2</td><td class="last">答错</td><td class="num">0</td></tr>' +
+      '</tbody></table></div>' + FILLER + '</main>';
+  },
+  challenge(){
+    return '<main class="wrap">' +
+      '<p class="lede">连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。</p>' +
+      '<form id="ch-opts" class="chal"><fieldset><legend>自由挑战</legend>' +
+        '<p class="hint">至少设置一项结束条件。</p>' +
+        '<label class="ch-cond"><input type="checkbox" checked><span>题数达到</span><input class="num" type="number" value="20" aria-label="题数"><span>题结束</span></label>' +
+        '<label class="ch-cond"><input type="checkbox"><span>时长达到</span><select aria-label="时长"><option>5 分钟</option><option>10 分钟</option></select><span>结束</span></label>' +
+        '<label class="ch-cond"><input type="checkbox"><span>正确率达到</span><select aria-label="正确率"><option>90%</option><option>80%</option></select><span>结束</span></label>' +
+        '<div class="nav"><button class="btn primary big" type="button">开始自由挑战</button></div>' +
+      '</fieldset></form>' + FILLER + '</main>';
+  }
+};
+
+/* ---------- 渲染与量测 ---------- */
+function render(){
+  root.innerHTML = headerHTML() + PANELS[tab]();
+  const cur = VARIANTS.find(v => v.k === variant);
+  document.getElementById('vname').textContent = cur.k + '（' + cur.name + '）';
+  document.getElementById('pt-hint').textContent = cur.note;
+  document.getElementById('frame').style.width = width === 'all' ? '100%' : width + 'px';
+  for (const b of document.querySelectorAll('.pt-widths button')) b.setAttribute('aria-pressed', String(b.dataset.w === width));
+  syncUrl();
+  meta();
+}
+
+function meta(){
+  const stickyEl = variant === 'B' ? root.querySelector('.pt-head') : root.querySelector('.pt-bar');
+  const h = stickyEl ? Math.round(stickyEl.getBoundingClientRect().height) : 0;
+  const max = Math.max(0, frame.scrollHeight - frame.clientHeight);
+  document.getElementById('vmeta').textContent =
+    '固定 ' + h + 'px · 视口 ' + frame.clientWidth + 'px · 滚动 ' + Math.round(frame.scrollTop) + '/' + max + 'px';
+}
+
+function pick(k){
+  if (k === tab) return;
+  tab = k; menuOpen = false;
+  render();
+  frame.scrollTop = 0;
+}
+function cycle(step){
+  const i = VARIANTS.findIndex(v => v.k === variant);
+  variant = VARIANTS[(i + step + VARIANTS.length) % VARIANTS.length].k;
+  menuOpen = false;
+  render();
+  frame.scrollTop = 0;
+}
+
+document.addEventListener('click', e => {
+  const w = e.target.closest('[data-w]');
+  if (w) { width = w.dataset.w; render(); return; }
+  const s = e.target.closest('[data-step]');
+  if (s) { cycle(Number(s.dataset.step)); return; }
+  const langBtn = e.target.closest('[data-lang]');
+  if (langBtn) { lang = langBtn.dataset.lang; menuOpen = false; render(); return; }
+  const burger = e.target.closest('[data-burger]');
+  if (burger) { menuOpen = !menuOpen; render(); return; }
+  const t = e.target.closest('[data-tab]');
+  if (t) { pick(t.dataset.tab); return; }
+  if (menuOpen && !e.target.closest('.pt-menu')) { menuOpen = false; render(); }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menuOpen) { menuOpen = false; render(); return; }
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+  if (e.key === 'ArrowLeft') cycle(-1);
+  if (e.key === 'ArrowRight') cycle(1);
+});
+
+frame.addEventListener('scroll', meta, {passive:true});
+window.addEventListener('resize', meta);
+render();
+</script>
+</body>
+</html>
