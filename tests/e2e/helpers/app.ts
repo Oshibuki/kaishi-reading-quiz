@@ -120,6 +120,21 @@ export type StoredStats = {
  */
 export type SessionPhase = 'home' | 'quiz' | 'answer' | 'done' | 'stats' | 'chquiz' | 'chanswer' | 'chdone';
 
+/**
+ * 复习进度在会话里的形状：只存规范词头与计数，调度卡本身留在 `kaishi-fsrs` 里。
+ *
+ * `i` 是已答条数（也是当前题的序号），`last` 是当前/上一题词头，`lr` 是那次判定。
+ */
+export type StoredReview = {
+  keys: string[];
+  i: number;
+  ok: number;
+  bad: number;
+  total: number;
+  last: string | null;
+  lr: { kind: 'ans'; ok: boolean; typed: string } | null;
+};
+
 export type StoredSession = {
   phase: SessionPhase;
   total: number;
@@ -132,6 +147,10 @@ export type StoredSession = {
   missed: string[];
   last: string | null;
   lr: { kind: 'ans' | 'skip'; ok?: boolean; typed?: string } | null;
+  /** 复习进度（v3 起记录）：null 或缺失表示不在复习。 */
+  rev?: StoredReview | null;
+  /** 复习的子页；null 或缺失表示不在复习。 */
+  revPhase?: 'quiz' | 'answer' | 'done' | null;
 };
 
 export type StoredState = Record<string, unknown>;

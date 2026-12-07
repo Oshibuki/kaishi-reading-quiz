@@ -1,8 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { cjkStrings, openApp, settings, STORAGE, type StoredSession, uiStrings } from './helpers/app';
 import { expectCurrentView, gotoView } from './helpers/nav';
-import { challenge, challengeAnswerWrong, startChallenge } from './helpers/challenge';
-import { masteryRows, openStats, storedMastery } from './helpers/stats';
+import {
+  challenge,
+  challengeAnswerWrong,
+  expectChallengeForm,
+  startChallenge,
+} from './helpers/challenge';
+import { expectStats, masteryRows, openStats, storedMastery } from './helpers/stats';
 import {
   answerCorrectly,
   currentHeadword,
@@ -11,6 +16,7 @@ import {
   expectDone,
   expectQuiz,
   nextCard,
+  progress,
   reloadApp,
   startRound,
   submitAnswer,
@@ -559,5 +565,216 @@ test.describe('复习答题链路：只练到期的错词', () => {
     });
     await reviewBack(page);
     await expect(reviewStartButton(page), '回到统计后入口仍是英文').toHaveText('Start review');
+  });
+});
+
+test.describe('复习刷新续做', () => {
+  /** 会话里带的复习进度；`view` / `rev` 这类旧类型里没有的字段用整体断言的方式给。 */
+  type SeededSession = StoredSession & { view?: string };
+
+  test('复习判定页刷新后仍停在判定页，下一题与已答进度都接着走', async ({ page }) => {
+    const due = Date.now() - 60_000;
+    await openApp(page, {
+      storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard({ due }), 連れてくる: fsrsCard({ due }) }) },
+    });
+    await openStats(page);
+    expect(await dueCount(page), '两张卡都到期').toBe(2);
+
+    await startReview(page);
+    expect(await currentHeadword(page), '同一个 due 时先考更常用的词').toBe('私');
+    expect(await reviewProgress(page), '第一条的进度应是 0/2').toEqual({ done: 0, total: 2 });
+
+    await submitAnswer(page, 'わたし');
+    expect((await verdict(page)).kind, '「私」应判为答对').toBe('ok');
+    const days = await reviewNextDays(page);
+
+    await reloadApp(page);
+
+    // 刷新后仍是这场复习的判定页：没退回统计视图，也没从头开始
+    await expectCurrentView(page, 'stats');
+    await expect(page.locator('#stats'), '刷新后不该退回统计页').toHaveCount(0);
+    const restored = await verdict(page);
+    expect(restored.kind, '刷新后仍显示「私」判为答对').toBe('ok');
+    expect(restored.typed, '刷新后仍显示这次提交的答案').toBe('わたし');
+    expect(await currentHeadword(page), '刷新后判定页仍是刚答过的那一题').toBe('私');
+    expect(await reviewNextDays(page), '刷新后「下次复习」天数与刷新前一致').toBe(days);
+
+    await nextCard(page);
+    expect(await currentHeadword(page), '刷新后接着是第二道复习题').toBe('連れてくる');
+    expect(await reviewProgress(page), '已答进度保留：复习 1/2').toEqual({ done: 1, total: 2 });
+
+    await answerCorrectly(page);
+    await nextCard(page);
+    expect(await reviewDoneNumbers(page), '刷新没丢进度，两条都算进本次复习').toEqual({
+      total: 2,
+      ok: 2,
+      bad: 0,
+    });
+
+    await reloadApp(page);
+    expect(await reviewDoneNumbers(page), '复习结算页刷新后仍在结算页，数字不变').toEqual({
+      total: 2,
+      ok: 2,
+      bad: 0,
+    });
+
+    await reviewBack(page);
+    expect(await dueCount(page), '复习结束后徽标按当前调度卡重算').toBe(0);
+    await reloadApp(page);
+    await expectStats(page);
+    expect(await dueCount(page), '刷新后停在统计视图，不残留复习进度').toBe(0);
+  });
+
+  test('复习答题页刷新后保持当前题与进度，输入框清空', async ({ page }) => {
+    const due = Date.now() - 60_000;
+    await openApp(page, {
+      storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard({ due }), 連れてくる: fsrsCard({ due }) }) },
+    });
+    await openStats(page);
+    await startReview(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    expect(await currentHeadword(page), '第二道复习题应是另一张到期的卡').toBe('連れてくる');
+    expect(await reviewProgress(page), '答完一条后进度应是 1/2').toEqual({ done: 1, total: 2 });
+
+    await reloadApp(page);
+
+    await expectCurrentView(page, 'stats');
+    await expect(page.locator('#stats'), '刷新后不该退回统计页').toHaveCount(0);
+    await expectQuiz(page);
+    expect(await currentHeadword(page), '刷新后仍是同一道复习题').toBe('連れてくる');
+    expect(await reviewProgress(page), '刷新后进度仍是「复习 1/2」').toEqual({ done: 1, total: 2 });
+    expect(await page.locator('#in').inputValue(), '刷新后输入框应是空的').toBe('');
+
+    await answerCorrectly(page);
+    await nextCard(page);
+    expect(await reviewDoneNumbers(page), '接着答完这一条就结算').toEqual({
+      total: 2,
+      ok: 2,
+      bad: 0,
+    });
+    await reviewBack(page);
+    expect(await dueCount(page), '两条都答对后待复习数量归零').toBe(0);
+  });
+
+  test('复习中途切到练习后刷新：恢复练习那一轮，不带出复习进度', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings({ count: 2 }),
+        [STORAGE.fsrs]: fsrsWith({ 連れてくる: fsrsCard() }),
+      },
+    });
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    const practiceWord = await currentHeadword(page);
+    expect(await progress(page), '练习进度应是 1/2').toEqual({ done: 1, total: 2, remaining: 1 });
+
+    await openStats(page);
+    await startReview(page);
+    expect(await currentHeadword(page), '复习第一题是那张到期卡').toBe('連れてくる');
+    await gotoView(page, 'practice');
+    expect(await currentHeadword(page), '切回练习仍停在练习的当前题').toBe(practiceWord);
+
+    await reloadApp(page);
+
+    await expectCurrentView(page, 'practice');
+    await expectQuiz(page);
+    expect(await currentHeadword(page), '刷新后恢复的是练习那一轮的当前题').toBe(practiceWord);
+    expect(await progress(page), '刷新后练习进度不变').toEqual({
+      done: 1,
+      total: 2,
+      remaining: 1,
+    });
+    await expect(
+      page.locator('[data-review="progress"]'),
+      '不在统计视图时不该恢复复习进度',
+    ).toHaveCount(0);
+
+    await gotoView(page, 'stats');
+    await expectStats(page);
+    expect(await dueCount(page), '复习中断后那张卡仍待复习，徽标照常是 1').toBe(1);
+  });
+
+  test('复习中途切到自由挑战后刷新：回到条件表单，不带出复习进度', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.challenge]: challenge({ countOn: true, countN: 5 }),
+        [STORAGE.fsrs]: fsrsWith({ 連れてくる: fsrsCard() }),
+      },
+    });
+    await openStats(page);
+    await startReview(page);
+    expect(await currentHeadword(page), '复习第一题是那张到期卡').toBe('連れてくる');
+    await expectChallengeForm(page);
+
+    await reloadApp(page);
+
+    await expectCurrentView(page, 'challenge');
+    await expect(page.locator('#ch-opts'), '刷新后回到自由挑战的条件表单').toBeVisible();
+    await expect(
+      page.locator('[data-review="progress"]'),
+      '不在统计视图时不该恢复复习进度',
+    ).toHaveCount(0);
+
+    await gotoView(page, 'stats');
+    await expectStats(page);
+    expect(await dueCount(page), '复习中断后那张卡仍待复习，徽标照常是 1').toBe(1);
+  });
+
+  test('会话里的复习词头全都不在词表里时留在统计视图', async ({ page }) => {
+    const stale = {
+      view: 'stats',
+      phase: 'home',
+      total: 0,
+      firstOk: 0,
+      Q: [],
+      missed: [],
+      last: null,
+      lr: null,
+      rev: { keys: ['そんな語'], i: 0, ok: 0, bad: 0, total: 1, last: null, lr: null },
+      revPhase: 'quiz',
+    } as SeededSession;
+    await openApp(page, {
+      storage: { [STORAGE.session]: stale, [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) },
+    });
+
+    await expectStats(page);
+    expect(await dueCount(page), '词头无效时不进复习，徽标照常按调度卡算').toBe(1);
+    await expect(page.locator('[data-review="progress"]'), '不该进入复习答题页').toHaveCount(0);
+  });
+
+  test('判定页记着的词无效时退回该题的答题页，已答进度保留', async ({ page }) => {
+    const brokenAnswer = {
+      view: 'stats',
+      phase: 'home',
+      total: 0,
+      firstOk: 0,
+      Q: [],
+      missed: [],
+      last: null,
+      lr: null,
+      rev: {
+        keys: ['私', '連れてくる'],
+        i: 1,
+        ok: 1,
+        bad: 0,
+        total: 2,
+        last: 'そんな語',
+        lr: { kind: 'ans', ok: true, typed: 'わたし' },
+      },
+      revPhase: 'answer',
+    } as SeededSession;
+    await openApp(page, {
+      storage: {
+        [STORAGE.session]: brokenAnswer,
+        [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard(), 連れてくる: fsrsCard() }),
+      },
+    });
+
+    await expectQuiz(page);
+    await expect(page.locator('#app .verdict'), '没有可用的判定时退回答题页').toHaveCount(0);
+    expect(await currentHeadword(page), '退回答题页的是这一题本身').toBe('連れてくる');
+    expect(await reviewProgress(page), '已答进度仍然保留').toEqual({ done: 1, total: 2 });
   });
 });
