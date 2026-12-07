@@ -4,6 +4,7 @@
 - 样式改动先读 `docs/adr/0006-material-design-baseline.md`；新增 CSS 声明只引用角色层令牌（`--primary` / `--surface` / `--outline` / `--outline-variant`），不要用 `--ai` / `--rule` 等旧变量。
 - 构建入口：`build/build.py` 两个子命令——`data` 从卡包或旧页面写出 `data/`，`site` 从 `data/` 与 `build/` 组装 `dist/`。`data/` 提交；`dist/` 是生成产物，已 gitignore。
 - 测试：`npm run check` = 构建脚本测试 + `npm test`；`npm test` 的 `pretest` 先跑 `npm run site`，Playwright 只测 `dist/`。本机装了 ffmpeg 时用 `npm run check:ci` 复现 CI 的工具集；新建 worktree 先 `npm ci`。用例约定与辅助函数见 `tests/e2e/README.md`。
+- 运维：`scripts/clean-pages-artifacts.sh` 清理某次 CI 运行里重复的 `github-pages` artifact；默认保留最新，`--all` 清空后重跑 Pages 部署。
 - 使用与构建细节见 `README.md`，术语见 `GLOSSARY.md`，决策见 `docs/adr/`。
 
 ## Agent skills
@@ -19,3 +20,7 @@ Five default triage labels are used: `needs-triage`, `needs-info`, `ready-for-ag
 ### Domain docs
 
 Single-context layout: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+### Temp paths
+
+All agent/skill temp artifacts use session-unique paths with an `OWNER` file; clean only the exact path. See the user-level `_shared/temp-paths.md` rule.

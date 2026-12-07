@@ -4,6 +4,27 @@
 
 拆分构建产物（#10–#16）之后，P0 三项与「待提交 README」已收口；未做的三项迁到 GitHub Issues #17–#19。
 
+## 2026-12-08 收口（首页说明 / 页脚链接 / CI 运维）
+
+- [x] **首页「怎么练」引导卡与全局页脚 GitHub 链接**（spec #29，tickets #30 / #31）
+  - 完成：练习设置页三步说明与 `s` / `d` / 进度提示；页脚仓库链接（新标签、`rel="noopener noreferrer"`、双语 `aria-label`）；引导卡只在设置子页出现。
+  - 验证：`KAISHI_TEST_PORT=4326 npm run check` → Python 50 OK，Playwright 120 passed；PR #32 → #33 合并到 `main`。
+
+- [x] **`uiStrings` 缺根选择器抛错**（复盘 1）
+  - 完成：`tests/e2e/helpers/app.ts` 找不到根元素时抛错；`language.spec.ts` 增加自检用例。
+  - 验证：同上，Playwright 120 passed。
+
+- [x] **`AGENTS.md` 指向 ADR-0006 的角色令牌规则**（复盘 2）
+  - 完成：仓库地图新增样式指针；判断规则已评论到 #18（#18 本身仍开放）。
+
+- [x] **Pages 重跑与重复 artifact 脚本**（复盘 3 / CI 运维）
+  - 完成：`scripts/clean-pages-artifacts.sh`；README「重跑 Pages 部署」与目录结构；PR #34 合并。
+  - 验证：`bash -n`、dry-run；最近 5 次 `main` 运行各 1 个 `github-pages` artifact；`main` CI 47870359727 成功（检查 1m47s，Pages 14s）。
+
+- [x] **`dada822` CI 失败定位**
+  - 原因：`deploy-pages` 在 artifact 上传后查询到 0 个（GitHub 侧元数据/API 短暂不一致），不是代码或测试失败；重跑后成功。
+  - 后续：恢复当前 `main` 时遇到同名 artifact 重复（2 个），清理后重跑部署成功；已封装脚本。
+
 ## 2026-12-07 retro（第二轮：闸门与环境）
 
 - [x] **加源码形状检查**（`build/tests/test_source_shape.py`）
@@ -60,7 +81,7 @@
 - [x] **P0 规范硬伤**：`color-scheme` 与 `theme-color`、答题输入框可见焦点、语言开关 / 文本按钮 / 播放按钮 / 表单控件提升到 44px、表单字号 16px（避免 iOS 聚焦缩放）、控件描边改用 3.2:1 的 `--outline`。
   - 验证：`python3 -m unittest discover -s build/tests` 50 OK；`KAISHI_TEST_PORT=4321 npx playwright test` 83 passed（dist 由当前源码构建）。
 - [x] **P1 组件规格**：按钮改 44dp 胶囊 + hover/pressed 状态层；答题输入改 filled text field（4dp 顶圆角、底部分隔线、聚焦 2dp 主色）；搜索框 56dp outlined；行内数字框与下拉 48dp outlined；卡片 12dp 圆角 + 16dp 内边距；进度条 4dp 圆端；文本按钮去下划线；统计表头/行距按 12/14 字号重排。
-  - 验证：`KAISHI_TEST_PORT=4321 npx playwright test --output=/tmp/kaishi-pw` 83 passed；320 / 390 / 768 / 1440 与深浅色实拍无横向溢出。
+  - 验证：`KAISHI_TEST_PORT=4321 npx playwright test --output="$SESSION_TMP/pw"` 83 passed；320 / 390 / 768 / 1440 与深浅色实拍无横向溢出。
 - [x] **P1 语义**：`<main aria-live="polite">` 改为独立的 `#live` sr-only 区域，只在判定、结算与视图切换时播报；统计页 `p.sum-h` 改 `h3`。
   - 验证：答错后 `#live` 内容为「不对：こと」；统计页 `#app h3` 为「累计 / 本轮 / 词条」。
 - [x] **P2 排版与布局**：字号收敛为 7 档令牌；间距归 4dp；正文 68ch 行长；≥1024 设置页双列；窄屏统计改堆叠列表。

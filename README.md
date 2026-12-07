@@ -138,6 +138,8 @@ dist/                   生成：站点产物（gitignore）
   index.html            页面外壳
   assets/               app.css / app.js / deck.js / audio/*.mp3
 tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
+scripts/
+  clean-pages-artifacts.sh  清理重复的 GitHub Pages artifact
 .github/workflows/ci.yml  统一检查与 GitHub Pages 发布
 package.json            npm 脚本（site / serve / test / check / check:ci）与测试依赖
 playwright.config.ts    浏览器测试配置
