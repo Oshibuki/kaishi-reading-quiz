@@ -24,7 +24,14 @@
 
 ## 重新生成页面
 
-`index.html` 已经内嵌了词条数据和录音。如果想换成别的牌组版本，或者修改了模板，可以运行：
+`index.html` 已经内嵌了词条数据和录音。仓库里没有中文卡包，现有中文数据来自已生成的页面，可以在此基础上附加英文义项：
+
+```bash
+python3 build/build.py --zh-html index.html \
+  --en-apkg "/path/to/Kaishi.1.5k.v2.4.3.apkg" -o index.html
+```
+
+也可以用中文卡包重新生成（旧用法）：
 
 ```bash
 python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
@@ -34,8 +41,15 @@ python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
 
 - Python 3.8 及以上（只使用标准库）
 - 命令行可用的 [ffmpeg](https://ffmpeg.org/)，用于把录音压缩为 24kbps 单声道 mp3
+- 命令行可用的 `zstd`，用于读取新版（`collection.anki21b`）卡包
 
-脚本支持 Anki 2.1 旧格式的 `.apkg`（内含 `collection.anki2` 和 JSON 格式的 `media` 文件）。生成的文件约 6.7MB，全部内容都在一个 HTML 文件里。
+脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文。生成的文件约 7.0MB，全部内容都在一个 HTML 文件里。
+
+构建测试：
+
+```bash
+python3 -m unittest discover -s build/tests -v
+```
 
 ## 实现说明
 
@@ -52,8 +66,12 @@ python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
 
 ```
 index.html            页面（已生成，可直接使用）
-build/build.py        从 .apkg 生成 index.html 的脚本
+build/build.py        构建入口：读取中英文数据并生成 index.html
+build/apkg.py         读取新旧格式 .apkg，按字段名映射
+build/merge.py        中英文义项合并与异形词归一
+build/text.py         模板占位符替换与字段清理
 build/template.html   页面模板（不含数据）
+build/tests/          构建脚本的行为测试
 README.md
 ```
 
