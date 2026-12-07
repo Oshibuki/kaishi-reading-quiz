@@ -31,19 +31,34 @@
 html,body{margin:0}
 /* 深色下页面回弹区不要露出白底 */
 html{background:var(--paper)}
+/* 形制按可用宽度切换：判据是容器宽度（body 的 inline-size），不是视口媒体查询。
+   分栏或预览框比视口窄时，也应当得到窄屏形制。 */
+body{container-type:inline-size}
 body{background:var(--paper);color:var(--ink);font-family:var(--font-zh);font-size:var(--type-body);line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [lang="ja"]{font-family:var(--font-ja)}
 .wrap{max-width:760px;margin:0 auto;padding:24px 24px 72px}
-.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding-bottom:16px}
+/* 窄屏默认：头部容器不生成盒子，主标头随内容滚走，只有导航行贴在视口顶部。
+   若头部生成盒子，固定条只会粘在头部自身高度内，滚过就没了。 */
+.top{display:contents}
+.brand{min-width:0}
+/* 导航行：贴到内容列两侧，滚到顶部时不像一张浮起的卡片 */
+.nav-bar{display:flex;flex-wrap:wrap;position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule);margin:0 -24px 18px;padding:0 24px}
+/* 每项至少 44px 高、左右 12px 内边距；容器太窄时整项折行，不截断、不横向滚动 */
+.nav-item{font:inherit;font-size:var(--type-body);line-height:1.3;min-height:44px;max-width:100%;padding:0 12px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--mute);cursor:pointer;overflow-wrap:anywhere}
+.nav-item[aria-current=page]{color:var(--ink);border-bottom-color:var(--primary);font-weight:700}
+/* 语言与累计：窄屏竖排在品牌下方，右对齐 */
+.top-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex:none}
+/* 可用宽度够时：品牌 / 导航 / 语言 / 累计在同一行，整条头部一起固定 */
+@container (min-width:720px){
+  .top{display:flex;align-items:center;gap:18px;position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule);margin:-24px -24px 22px;padding:12px 24px}
+  .top h1{font-size:var(--type-subtitle)}
+  .brand{order:1}
+  .nav-bar{order:2;flex:1 1 auto;position:static;margin:0;padding:0;border:0;background:transparent}
+  .top-side{order:3;flex-direction:row;align-items:center;gap:14px}
+}
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--mute);font-size:var(--type-label);line-height:20px;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
-.top-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex:none}
-/* 窄屏：标题独占一行，语言开关与累计统计并排成第二行；否则长统计文案会把 .top 挤到换行 */
-@media (max-width:480px){
-  .top{flex-direction:column;align-items:stretch;gap:12px}
-  .top-side{flex-direction:row;align-items:center;justify-content:space-between;width:100%;gap:12px}
-}
 .lang{display:inline-flex;flex:none;border:1px solid var(--outline);border-radius:var(--shape-xs);overflow:hidden}
 .lang-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;background:transparent;border:0;color:var(--mute);cursor:pointer}
 .lang-btn+.lang-btn{border-left:1px solid var(--rule)}
@@ -127,7 +142,6 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .tbl thead th{color:var(--on-surface-variant);font-size:var(--type-caption);line-height:16px;font-weight:500;border-bottom-width:1px}
 .tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:4.2em}
 .tbl td.last,.tbl th.last{width:5.2em}
-.stats-entry{margin:24px 0 0}
 .pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 .confirm{margin-top:16px;padding:16px;border:1px solid var(--error);border-radius:var(--shape-md);background:var(--card)}
 .confirm .hint{margin:0}
@@ -141,9 +155,7 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 .srch input:focus-visible,input.num:focus-visible,.chal select:focus-visible{outline:none;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
 .ch-time{font-variant-numeric:tabular-nums}
 /* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
-.lede,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,#app{overflow-wrap:anywhere}
-/* 文本按钮自带 8dp 横向内边距，统计入口作为块首时回拉，保持与正文左对齐 */
-.stats-entry .link{margin-left:-8px}
+.lede,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,.nav-item,.brand,#app{overflow-wrap:anywhere}
 /* 正文行长上限：68ch 约等于 34 个汉字，英文也不会超过 80 字符 */
 .lede,.hint,.note,.mean,.readline,.sent-zh,.prompt{max-width:68ch}
 /* 读屏专用实时区：只播报判定与进度，不再把整个 main 当 live region */

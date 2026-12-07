@@ -20,15 +20,22 @@ import {
   expectQuiz,
   goHome,
   nextCard,
+  progress,
   reloadApp,
   resumeRound,
   startRound,
   submitAnswer,
   WRONG_READING,
 } from './helpers/quiz';
+import { gotoView } from './helpers/nav';
+import {
+  challenge,
+  challengeAnswerCorrectly,
+  expectChallengeDone,
+  startChallenge,
+} from './helpers/challenge';
 import {
   askClearStats,
-  backFromStats,
   chartBars,
   clearCancelButton,
   clearConfirmButton,
@@ -46,8 +53,67 @@ import {
   storedMastery,
 } from './helpers/stats';
 
-test.describe('统计页：入口与数字', () => {
-  test('首页可进入统计页，看到累计与本轮数字，并能返回首页', async ({ page }) => {
+test.describe('统计只有导航一个入口', () => {
+  test('练习设置页不再有查看统计入口，统计只能从导航项进入', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await expectHome(page);
+
+    await expect(page.locator('[data-act="stats"]'), '练习设置页不该再有页内统计入口').toHaveCount(0);
+    await expect(page.getByText('查看统计'), '练习设置页不该再有「查看统计」文案').toHaveCount(0);
+    await setLanguage(page, 'en');
+    await expect(page.getByText('View stats'), '英文练习设置页也不该有统计入口').toHaveCount(0);
+    await setLanguage(page, 'zh');
+
+    // 导航项是唯一入口
+    await openStats(page);
+  });
+
+  test('练习结算页不再有查看统计入口', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 1 }) } });
+    await startRound(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    await expectDone(page);
+
+    await expect(page.locator('[data-act="stats"]'), '结算页不该再有页内统计入口').toHaveCount(0);
+    await expect(page.getByText('查看统计'), '结算页不该再有「查看统计」文案').toHaveCount(0);
+  });
+
+  test('自由挑战结算页不再有查看统计入口', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countN: 1 }),
+      },
+    });
+    await startChallenge(page);
+    await challengeAnswerCorrectly(page);
+    await expectChallengeDone(page);
+
+    await expect(page.locator('[data-act="stats"]'), '挑战结算页不该再有页内统计入口').toHaveCount(0);
+    await expect(page.getByText('查看统计'), '挑战结算页不该再有「查看统计」文案').toHaveCount(0);
+  });
+
+  test('统计视图没有返回按钮，清空统计仍在，离开只能走导航项', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await openStats(page);
+
+    await expect(page.locator('[data-act="stats-back"]'), '统计视图不该再有页内返回按钮').toHaveCount(0);
+    await expect(
+      page.locator('#stats').getByRole('button', { name: /^(返回|Back)$/ }),
+      '统计视图不该再有「返回」按钮',
+    ).toHaveCount(0);
+    await expect(clearStatsButton(page), '清空统计是页内操作，应保留').toBeVisible();
+
+    // 离开统计视图只有导航项这一条路
+    await gotoView(page, 'practice');
+    await expectHome(page);
+    await expect(page.locator('#stats')).toHaveCount(0);
+  });
+});
+
+test.describe('统计页：导航入口与数字', () => {
+  test('从首页点导航项进统计页，看到累计与本轮数字，再点「练习」回首页', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
     await startRound(page);
 
@@ -74,11 +140,11 @@ test.describe('统计页：入口与数字', () => {
       'round-redo': '1',
     });
 
-    await backFromStats(page);
+    await gotoView(page, 'practice');
     await expectHome(page);
   });
 
-  test('结算页可进入统计页，并能返回结算页', async ({ page }) => {
+  test('结算页可进入统计页，点「练习」回到结算页', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 2 }) } });
     await startRound(page);
     await answerCorrectly(page);
@@ -99,7 +165,7 @@ test.describe('统计页：入口与数字', () => {
       'round-redo': '0',
     });
 
-    await backFromStats(page);
+    await gotoView(page, 'practice');
     await expectDone(page);
   });
 });
@@ -138,7 +204,7 @@ test.describe('统计页的条形图', () => {
       { name: 'bad', label: '答错', width: '0%', value: '0%' },
     ]);
 
-    await backFromStats(page);
+    await gotoView(page, 'practice');
     await startRound(page);
     await answerCorrectly(page);
     await nextCard(page);
@@ -358,8 +424,51 @@ test.describe('统计的持久化', () => {
     await reloadApp(page);
     await expectStats(page);
     expect(await statsNumbers(page)).toEqual(expected);
-    await backFromStats(page);
+    await gotoView(page, 'practice');
     await expectHome(page);
+  });
+});
+
+test.describe('旧的统计返回目的地', () => {
+  test('旧 kaishi-session 带着 from 字段也能加载，练习进度与原题都保留', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    const [first, second, third] = await deckWords(page, 3);
+
+    // 旧版本进统计页时会写下「从哪来回哪去」的 from：现在不再读它
+    const legacy = {
+      phase: 'quiz',
+      total: 3,
+      firstOk: 0,
+      from: 'stats',
+      Q: [
+        [first, 0],
+        [second, 0],
+        [third, 0],
+      ],
+      missed: [],
+      last: null,
+      lr: null,
+    } as unknown as StoredSession;
+    await page.evaluate(
+      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
+      [STORAGE.session, legacy] as const,
+    );
+
+    await reloadApp(page);
+    await expectQuiz(page);
+    expect(await currentHeadword(page), '旧会话的当前题应被恢复').toBe(first);
+    expect(await progress(page), '旧会话的练习进度不该丢').toEqual({
+      done: 0,
+      total: 3,
+      remaining: 3,
+    });
+
+    // 带着 from 也不会把人带去统计视图：练习视图照旧
+    await expect(page.locator('#stats'), '旧会话的 from 不该把人带进统计视图').toHaveCount(0);
+    expect(
+      await readStored<StoredSession>(page, STORAGE.session),
+      '重新写下的会话里不再有 from 字段',
+    ).not.toHaveProperty('from');
   });
 });
 
@@ -613,7 +722,7 @@ test.describe('清空统计', () => {
     );
 
     // 回到首页仍能继续上一轮，且还是原来那道题
-    await backFromStats(page);
+    await gotoView(page, 'practice');
     await expectHome(page);
     await resumeRound(page);
     expect(await currentHeadword(page), '清空统计不应改变当前题目').toBe(word);
