@@ -32,7 +32,7 @@ npm run site    # data/ + build/ → dist/（只需要 python3）
 npm run serve   # http://127.0.0.1:4173/（只需要 node）
 ```
 
-`npm run serve` 是 `tests/e2e/static-server.js`，根目录固定为 `dist/`。不想用 npm 时，用 `python3 build/build.py site && python3 -m http.server -d dist` 等价。这两条都不需要 `npm ci`——浏览器测试才要装依赖。页面使用系统字体，无需联网加载。
+`npm run serve` 是 `tests/e2e/static-server.js`，根目录固定为 `dist/`。不想用 npm 时，用 `python3 -m http.server -d dist`（默认 8000 端口）等价。这两条都不需要 `npm ci`——浏览器测试才要装依赖。页面使用系统字体，无需联网加载。
 
 ## 更新数据与构建站点
 
