@@ -43,7 +43,8 @@ tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表�
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
 tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习数量徽标、`kaishi-fsrs` 调度卡、
-                                复习答题链路（进度、下次复习天数、返回统计）
+                                复习答题链路（进度、下次复习天数、返回统计）、`#live` 播报文案
+tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与词条、折叠、到期标记、清单里的播放按钮
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
                             round / language / language-default / layout / stats / challenge /
@@ -140,6 +141,10 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `dueCount(page)` | 徽标上的待复习数量（读成数字） |
 | `storedFsrs(page)` / `storedCards(page)` / `dueMs(card)` | `kaishi-fsrs` 的调度状态 / 其中的卡 / 卡的到期毫秒 |
 | `EMPTY_FSRS` / `FSRS_STATE` / `fsrsWith` / `fsrsCard` / `laterCard` | 空卡表 / 状态名（New、Learning、Review、Relearning）/ 卡表 / 到期卡 / 未到期卡（预置用） |
+| `liveAnnouncement(page)` | 读屏播报区 `#live` 的当前文案（待复习数量变化、复习开始与结束） |
+| `reviewList(page)` / `reviewGroup(page, group)` / `reviewGroupSummary(page, group)` | 待复习清单卡 / 某一组（`<details>`）/ 该组的标题行 |
+| `reviewGroupOrder(page)` / `reviewGroupCount(page, group)` / `reviewGroupWords(page, group)` | 四组按渲染顺序的组名 / 组计数 / 组内词头 |
+| `reviewDueLabel(page, word)` / `reviewPlayButton(page, word)` / `scheduleCard(state, due)` | 词条的到期标记 / 词条的播放按钮 / 预置一张指定状态与到期的卡 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { FSRS_STATE, type StoredCard } from './review';
+import { FSRS_STATE, fsrsCard, type StoredCard } from './review';
 
 /**
  * 待复习清单（分组）的对外契约：
@@ -72,26 +72,20 @@ export function reviewPlayButton(page: Page, word: string): Locator {
 }
 
 /**
- * 造一张调度卡：只有 `state` 与 `due` 参与本工单的断言，其余字段给能读回去的数值。
+ * 清单里某条词头的到期标记（「已到期 N 天」/「已到期」）。
  *
- * `due` 传 epoch 毫秒；`due <= 现在` 就是「到期」，与入口徽标同一口径。
+ * 文案只由卡的 `due` 决定：过去一整天以上给出向下取整的天数，不足一天只说已到期。
  */
-export function scheduleCard(state: number, due: number): StoredCard {
-  return {
-    due,
-    stability: 1,
-    difficulty: 5,
-    elapsed_days: 0,
-    scheduled_days: 1,
-    learning_steps: 0,
-    reps: 1,
-    lapses: state === FSRS_STATE.Relearning ? 1 : 0,
-    state,
-    last_review: due - 60_000,
-  };
+export function reviewDueLabel(page: Page, word: string): Locator {
+  return reviewList(page).locator(`[data-review-due="${word}"]`);
 }
 
-/** 把若干「词头 → 卡」组装成 `kaishi-fsrs` 的存储形状。 */
-export function fsrsWith(cards: Record<string, StoredCard>) {
-  return { v: 1, cards };
+/**
+ * 造一张调度卡：只有 `state` 与 `due` 参与本工单的断言，其余字段沿用 `fsrsCard` 的基线。
+ *
+ * `due` 传 epoch 毫秒；`due <= 现在` 就是「到期」，与入口徽标同一口径。
+ * `Relearning` 的卡按语义补一次遗忘次数（`lapses`），其余状态没有这个含义。
+ */
+export function scheduleCard(state: number, due: number): StoredCard {
+  return fsrsCard({ state, due, lapses: state === FSRS_STATE.Relearning ? 1 : 0 });
 }

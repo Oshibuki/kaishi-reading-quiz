@@ -56,6 +56,9 @@ const I18N = {
     // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
     reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
     reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
+    // 读屏播报（#live）：待复习数量的变化、复习开始与复习结束，页面上不显示
+    reviewDueChanged:'待复习 {n} 个', reviewStartAnnounce:'开始复习',
+    reviewBackAnnounce:'复习结束，待复习 {n} 个',
     // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答
     reviewProgress:'复习 {done}/{total}', reviewNext:'下次复习：{n} 天后',
     reviewDoneTitle:'复习结束', reviewDoneSummary:'本次复习 {n} 题，答对 {k} 题，答错 {b} 题。',
@@ -63,6 +66,8 @@ const I18N = {
     // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
     reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
     reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
+    // 清单每行的到期标记：过去的天数向下取整，不足一天只说「已到期」
+    reviewOverdueDays:'已到期 {n} 天', reviewDueNow:'已到期',
     reviewPlay:'播放读音',
     practiceAgain:'再练一轮', backToSettings:'返回设置',
     statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
@@ -128,6 +133,9 @@ const I18N = {
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
     reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
     reviewEmpty:'Practice a round first — words you get wrong show up here.',
+    // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
+    reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
+    reviewBackAnnounce:'Review finished, {n} due',
     // 复习答题页：一天才算一天，1 天用单数，其余用复数
     reviewProgress:'Review {done}/{total}',
     reviewNextOne:'Next review: in {n} day', reviewNext:'Next review: in {n} days',
@@ -136,6 +144,7 @@ const I18N = {
     reviewBack:'Back to stats',
     reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
     reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
+    reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
     reviewPlay:'Play reading',
     practiceAgain:'Practice again', backToSettings:'Back to settings',
     statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
@@ -266,8 +275,13 @@ function loadCards(raw){
 }
 let FS = loadCards(LS.g('kaishi-fsrs', null));
 const saveCards = () => LS.s('kaishi-fsrs', {v: FS_V, cards: Object.fromEntries([...FS].map(([k, c]) => [k, outCard(c)]))});
-// 待复习数量的唯一口径：due <= 现在 的卡数。统计入口的徽标与复习题目池都从这里取
-const dueKeys = () => [...FS].filter(([, c]) => c.due.getTime() <= Date.now()).map(([k]) => k);
+// 待复习数量的唯一口径：词表里有这个词条、且 due <= 现在 的卡数。
+// 统计入口的徽标、待复习清单与复习题目池都从这里取，三者不会各自算出不同的数。
+// 词表里查不到的孤儿卡（旧版本留下的异形词键、词表改动后的死键）不计入：
+// 清单点不开、复习也出不了这道题，让它们留下只会出现「徽标 > 0 却无题可做」。
+const dueKeys = () => [...FS]
+  .filter(([k, c]) => BY_WORD.has(k) && c.due.getTime() <= Date.now())
+  .map(([k]) => k);
 const dueCount = () => dueKeys().length;
 
 // 答错即入队：新词条建空卡后按 Again 评一次，已有卡只更新它（不新建第二张）。
@@ -288,17 +302,20 @@ let revPhase = null;     // quiz / answer / done；null 表示不在复习
 
 const inReview = () => view === 'stats' && !!revPhase;
 
+// 复习的一题：题目对象与练习同形（d = 词条，miss = 本轮第几次作答）；复习没有重做，miss 恒为 0
+const asCur = d => ({d, miss: 0});
+
 // 到期快照按 due 升序，同 due 按词频：先考最早该复习的词，同一天的先考更常用的
 function startReview(){
   const keys = dueKeys()
-    .filter(k => BY_WORD.has(k))
     .sort((a, b) => (FS.get(a).due - FS.get(b).due) ||
       (BY_WORD.get(a).f - BY_WORD.get(b).f) || (a < b ? -1 : a > b ? 1 : 0));
   if (!keys.length) return;
   stop();
   rev = {keys, i: 0, ok: 0, bad: 0, total: keys.length, last: null, lr: null};
   revPhase = 'quiz';
-  cur = {d: BY_WORD.get(keys[0]), miss: 0};
+  cur = asCur(BY_WORD.get(keys[0]));
+  liveOverride = msg('reviewStartAnnounce');
   window.scrollTo(0, 0);
   draw();
 }
@@ -331,7 +348,7 @@ function revNext(){
   rev.i++;
   rev.lr = null;
   if (rev.i >= rev.total) { revPhase = 'done'; rev.last = null; return draw(); }
-  cur = {d: BY_WORD.get(rev.keys[rev.i]), miss: 0};
+  cur = asCur(BY_WORD.get(rev.keys[rev.i]));
   revPhase = 'quiz';
   draw();
 }
@@ -342,6 +359,7 @@ function revBack(){
   rev = null;
   revPhase = null;
   window.scrollTo(0, 0);
+  liveOverride = fmt('reviewBackAnnounce', {n: dueCount()});
   draw();
 }
 
@@ -926,12 +944,21 @@ function reviewEntryHTML(){
 
 // 待复习清单（P1）：只用调度卡自带的 state 分四组，固定顺序，不引入第二套分类维度。
 // 组名键同时是页面上的 data-review-group，测试与样式都按这个名字找。
+// 样式类一律用 .review-* 前缀，与入口卡的 .review 一族同名同源，不再另起一套缩写。
 const REVIEW_GROUPS = [
   {name: 'New', state: State.New, label: 'reviewGroupNew'},
   {name: 'Learning', state: State.Learning, label: 'reviewGroupLearning'},
   {name: 'Review', state: State.Review, label: 'reviewGroupReview'},
   {name: 'Relearning', state: State.Relearning, label: 'reviewGroupRelearning'},
 ];
+
+// 清单每行的到期标记：过去的天数向下取整，不足一天只说「已到期」。
+// 只是展示口径，不改卡上的 due（与「下次复习：N 天后」的向上取整同理，两边都是天粒度文案）
+function dueMarkHTML(key, due){
+  const days = Math.floor((Date.now() - due) / 86400000);
+  const text = days >= 1 ? fmt('reviewOverdueDays', {n: days}) : msg('reviewDueNow');
+  return `<span class="review-due" data-review-due="${esc(key)}">${text}</span>`;
+}
 
 // 清单只列当前到期的卡（与入口徽标同一口径），按 state 归组。
 // 四组都渲染：空组显示 0 并默认折叠，有内容的组默认展开；折叠用原生 details，键盘可操作。
@@ -950,15 +977,15 @@ function reviewListHTML(){
     g.rows.sort((a, b) => (a.due - b.due) || (a.f - b.f) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const n = g.rows.length;
     const rows = n
-      ? `<ul class="rd-list rv-words">${g.rows.map(r => `<li class="rv-row"><button class="icon" type="button" data-act="rev-play" data-w="${esc(r.key)}" aria-label="${msg('reviewPlay')}">▶</button><span class="rv-word" lang="ja">${esc(r.key)}</span></li>`).join('')}</ul>`
-      : `<p class="hint rv-none" data-review-group-empty="${g.name}">${msg('reviewGroupEmpty')}</p>`;
-    return `<details class="rv-group" data-review-group="${g.name}"${n ? ' open' : ''}>
-  <summary class="rv-sum"><span class="rv-name">${msg(g.label)}</span><span class="rv-n" data-review-group-count="${g.name}">${n}</span></summary>
+      ? `<ul class="rd-list review-words">${g.rows.map(r => `<li class="review-row"><button class="icon" type="button" data-act="rev-play" data-w="${esc(r.key)}" aria-label="${msg('reviewPlay')}">▶</button><span class="review-word" lang="ja">${esc(r.key)}</span>${dueMarkHTML(r.key, r.due)}</li>`).join('')}</ul>`
+      : `<p class="hint review-none" data-review-group-empty="${g.name}">${msg('reviewGroupEmpty')}</p>`;
+    return `<details class="review-group" data-review-group="${g.name}"${n ? ' open' : ''}>
+  <summary class="review-group-sum"><span class="review-group-name">${msg(g.label)}</span><span class="review-group-count" data-review-group-count="${g.name}">${n}</span></summary>
   ${rows}
 </details>`;
   }).join('');
-  return `<section class="card rv" data-review="list" aria-labelledby="review-list-title">
-  <h2 class="rv-h" id="review-list-title">${msg('reviewListHeading')}</h2>
+  return `<section class="card review-list" data-review="list" aria-labelledby="review-list-title">
+  <h2 class="review-list-h" id="review-list-title">${msg('reviewListHeading')}</h2>
   ${body}
 </section>`;
 }
@@ -1088,11 +1115,14 @@ function gotoView(target){
 // 页面渲染表：视图 + 子页 → 视图函数；练习与挑战的答案页共用一个
 const PRACTICE_PAGES = {home: homeHTML, quiz: quizHTML, answer: answerHTML, done: doneHTML};
 const CHALLENGE_PAGES = {quiz: chQuizHTML, answer: answerHTML, done: chDoneHTML};
-// 复习是统计视图内的模式：复用练习的答题页/判定页/结算页，用 inReview() 分支改文案与按钮
-const REVIEW_PAGES = {quiz: quizHTML, answer: answerHTML, done: doneHTML};
 
+// 复习是统计视图内的模式：它的三个子页就是练习的答题页/判定页/结算页（用 inReview() 分支改文案与按钮），
+// 所以直接查 PRACTICE_PAGES——复习的 revPhase 只可能是 quiz / answer / done，三键都在表里
 function pageHTML(){
-  if (view === 'stats') return (inReview() && REVIEW_PAGES[revPhase]) ? REVIEW_PAGES[revPhase]() : statsHTML();
+  if (view === 'stats') {
+    const revPage = inReview() ? PRACTICE_PAGES[revPhase] : null;
+    return revPage ? revPage() : statsHTML();
+  }
   if (view === 'challenge') return (CHALLENGE_PAGES[chPhase] || chFormHTML)(pool().length);
   return (PRACTICE_PAGES[phase] || homeHTML)();
 }
@@ -1105,8 +1135,12 @@ const atQuiz = () => inReview() ? revPhase === 'quiz' : (view === 'challenge' ? 
 const cardShown = () => inReview() ? ((rev && rev.last) ? (BY_WORD.get(rev.last) || null) : null) : (view === 'challenge' && chal ? chal.card : lastCard);
 const resultShown = () => inReview() ? (rev ? rev.lr : null) : (view === 'challenge' && chal ? chal.res : lastResult);
 
-// 读屏播报：只报当前视图的判定结果与视图切换，避免整块 main 重绘都进 live region
+// 读屏播报：只报当前视图的判定结果、待复习数量的变化与视图切换，避免整块 main 重绘都进 live region
 let announcedKey = null;
+// 上一次播报时的待复习数量：null 表示还没播过（首次绘制只记基线，不播报）
+let announcedDue = null;
+// 这一次绘制要强制播报的文案（复习开始/结束）：由动作在 draw() 之前设置，draw() 用完即清
+let liveOverride = null;
 function liveText(){
   if (inReview()) {
     if (revPhase === 'done') return fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad});
@@ -1131,7 +1165,7 @@ function liveText(){
 function syncReviewCur(){
   if (!inReview() || revPhase !== 'quiz') return;
   const d = BY_WORD.get(rev.keys[rev.i]);
-  if (d) cur = {d, miss: 0};
+  if (d) cur = asCur(d);
 }
 
 function draw(play){
@@ -1139,9 +1173,17 @@ function draw(play){
   $('#app').innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
-  const live = $('#live'), text = liveText();
-  if (live && text && (play || key !== announcedKey)) live.textContent = text;
+  // 播报优先级：这次绘制指定的文案（复习开始/结束）> 待复习数量的变化 > 当前子页的判定文案。
+  // 前两种是「事件」而不是「换了一页」，所以要越过 announcedKey 的「同页不重复」直接写上
+  const due = dueCount();
+  let text = liveText(), forced = false;
+  if (liveOverride) { text = liveOverride; forced = true; }
+  else if (announcedDue !== null && due !== announcedDue) { text = fmt('reviewDueChanged', {n: due}); forced = true; }
+  const live = $('#live');
+  if (live && text && (forced || play || key !== announcedKey)) live.textContent = text;
   announcedKey = key;
+  liveOverride = null;
+  announcedDue = due;
   renderNav();
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战视图不写会话（挑战本身不持久化）；挑战在后台时，练习作答与当前视图仍要落盘，
