@@ -10,7 +10,8 @@
     "pretest:e2e": "npm run site",
     "test:e2e": "playwright test",
     "test:install": "playwright install chromium",
-    "serve": "node tests/e2e/static-server.js --root dist"
+    "serve": "node tests/e2e/static-server.js --root dist",
+    "check": "python3 -m unittest discover -s build/tests -v && npm test"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
