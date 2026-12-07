@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kaishi 读音练习</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+:root{--paper:#F3EEE2;--card:#FBF8F1;--ink:#1D2433;--ai:#2D4A6E;--shu:#B33B2A;--mute:#6F695B;--rule:#D6CCB7}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#14171E;--card:#1A1E27;--ink:#E9E4D7;--ai:#9CB6D9;--shu:#E8806A;--mute:#A39C8C;--rule:#2F3543}}
+:root[data-theme=dark]{--paper:#14171E;--card:#1A1E27;--ink:#E9E4D7;--ai:#9CB6D9;--shu:#E8806A;--mute:#A39C8C;--rule:#2F3543}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:16px/1.75 "Noto Sans SC",system-ui,sans-serif;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.wrap{max-width:760px;margin:0 auto;padding:28px 22px 72px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:1px solid var(--rule);padding-bottom:14px}
+h1{font:700 26px/1.2 "Shippori Mincho",serif;margin:0}
+.sub,.tally,.meta,.hint,.sent-zh{color:var(--mute);font-size:14px;margin:0}
+.tally{white-space:nowrap}
+.lede{font-size:17px;margin:24px 0 8px;max-width:34em}
+fieldset{border:0;padding:0;margin:22px 0 0}
+legend{font-weight:700;padding:0;margin-bottom:6px;color:var(--ai)}
+label{display:flex;gap:10px;align-items:center;padding:8px 0;cursor:pointer}
+input[type=checkbox],input[type=radio]{accent-color:var(--ai);width:18px;height:18px;margin:0;flex:none}
+.seg{display:flex;flex-wrap:wrap;gap:4px 22px;padding:4px 0}
+.hint{margin:6px 0 0}
+.btn{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--ink);border-radius:2px;padding:10px 20px;cursor:pointer}
+.btn.primary{background:var(--ai);border-color:var(--ai);color:var(--paper)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.big{margin-top:26px;font-size:18px;padding:14px 26px}
+.link{font:inherit;color:var(--ai);background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ai);outline-offset:3px}
+kbd{font:12px/1 system-ui,sans-serif;border:1px solid var(--rule);border-radius:3px;padding:2px 5px;margin-left:6px;color:var(--mute)}
+.bar{height:2px;background:var(--rule);margin:22px 0 10px}
+.bar i{display:block;height:100%;background:var(--ai);transition:width .3s}
+.prompt{margin:26px 0 0;color:var(--mute)}
+.head{font:700 clamp(68px,15vw,130px)/1.08 "Shippori Mincho",serif;margin:6px 0 18px;word-break:keep-all}
+.head.sm{font-size:clamp(44px,9vw,72px);margin:0 0 6px}
+.ans{display:flex;gap:14px;align-items:flex-end;border-bottom:2px solid var(--ink);margin:0}
+.ans:focus-within{border-color:var(--ai)}
+.ans input{flex:1;min-width:0;font:400 32px/1.3 "Shippori Mincho",serif;color:var(--ink);background:transparent;border:0;padding:6px 0;outline:none}
+.keys{display:flex;flex-wrap:wrap;gap:4px 20px;margin:10px 0 0}
+.verdict{display:flex;gap:18px;align-items:center;padding:4px 0 18px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.verdict h3{margin:0;font-size:20px;line-height:1.4}
+.seal{flex:none;display:grid;place-items:center;width:58px;height:58px;border-radius:6px;background:var(--shu);color:var(--paper);font:700 28px/1 "Shippori Mincho",serif;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
+.bad .seal{background:transparent;color:var(--shu);box-shadow:inset 0 0 0 2px var(--shu)}
+.skip .seal{background:transparent;color:var(--mute);box-shadow:inset 0 0 0 2px var(--mute)}
+.readline{margin:0;font-size:16px}
+@keyframes stamp{from{transform:rotate(-5deg) scale(1.5);opacity:0}to{transform:rotate(-5deg);opacity:1}}
+@media (prefers-reduced-motion:reduce){.seal{animation:none}.bar i{transition:none}}
+.rd-list{list-style:none;margin:0;padding:0}
+.rd-list>li{border-top:1px solid var(--rule);padding:18px 0 22px}
+.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.kana{font:400 clamp(30px,6vw,42px)/1.2 "Shippori Mincho",serif}
+.icon{width:38px;height:38px;border-radius:50%;border:1px solid var(--rule);background:var(--card);color:var(--ai);cursor:pointer;font-size:14px;flex:none}
+.mean{margin:6px 0 2px;font-size:18px}
+.note{font-size:14px;color:var(--mute);margin:4px 0 0}
+.sent{margin:14px 0 0;padding-left:14px;border-left:2px solid var(--ai);font:400 19px/1.7 "Shippori Mincho",serif}
+.sent b{color:var(--ai);font-weight:700}
+.sent-zh{margin:2px 0 6px 16px}
+.nav{margin-top:24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.missed{padding-left:22px}
+.missed li{margin:8px 0}
+.sum-h{font-size:17px;font-weight:700;color:var(--ai);margin:26px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>读音练习</h1>
+      <p class="sub">Kaishi 1.5k · 读音测试卡包</p>
+    </div>
+    <p class="tally" id="tally"></p>
+  </header>
+  <main id="app" aria-live="polite"></main>
+</div>
+<script>
+/*__DATA__*/
+</script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LS = {
+  g(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e){ return d } },
+  s(k, v){ try { localStorage.setItem(k, JSON.stringify(v)) } catch(e){} }
+};
+let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
+let ST = Object.assign({n:0, ok:0, w:{}}, LS.g('kaishi-stats', {}));
+const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
+// katakana -> hiragana, full-width normalisation, drop spaces: makes "シタ", "した" and "ｼﾀ" equivalent
+const hira = s => s.normalize('NFKC').replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, '');
+const plain = s => { const t = document.createElement('template'); t.innerHTML = s.replace(/<br>/g, ' '); return t.content.textContent.trim(); };
+
+// Entry layout: DECK[i] = {w: headword, a: accepted readings, f: frequency, r: senses}
+// sense r = [reading, meaning, pos, notes, sentence, sentenceMeaning, audioKey|null, freq]
+function pool(){
+  return DECK.filter(d => (!S.kanji || KANJI.test(d.w))
+    && (!S.maxRead || d.a.length <= 3)
+    && (!S.maxLen || [...d.w].length <= 4));
+}
+
+let phase = 'home', Q = [], total = 0, cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
+
+function start(){
+  let p = pool();
+  if (!p.length) return;
+  if (S.order === 'rand') {
+    for (let i = p.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [p[i], p[j]] = [p[j], p[i]]; }
+  } else {
+    p.sort((a, b) => ((ST.w[a.w] || 0) - (ST.w[b.w] || 0)) || a.f - b.f);
+  }
+  if (S.count) p = p.slice(0, S.count);
+  Q = p.map(d => ({d, miss: 0}));
+  total = Q.length; missed = []; firstOk = 0;
+  cur = Q[0]; phase = 'quiz'; draw();
+}
+
+function judge(ok, typed){
+  lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
+  ST.n++;
+  if (ok) { ST.ok++; ST.w[cur.d.w] = (ST.w[cur.d.w] || 0) + 1; if (!cur.miss) firstOk++; }
+  LS.s('kaishi-stats', ST);
+  Q.shift();
+  if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) Q.splice(Math.min(3, Q.length), 0, cur); }
+  phase = 'answer'; draw(true);
+}
+
+function resolve(kind){
+  stop();
+  if (kind === 'drop') { Q.shift(); if (!Q.length) phase = 'done'; else cur = Q[0]; return draw(); }
+  lastCard = cur.d; lastResult = {kind:'skip'};
+  Q.shift(); addMissed(cur.d); phase = 'answer'; draw(true);
+}
+
+function answer(){
+  const raw = $('#in').value.trim();
+  if (!raw) return;
+  const v = hira(raw);
+  if (v === 's' || v === '。') return resolve('skip');
+  if (v === 'd') return resolve('drop');
+  // any one of the headword's readings passes the question
+  judge(cur.d.a.some(x => hira(x) === v), raw);
+}
+
+function next(){
+  stop();
+  if (!Q.length) phase = 'done'; else { phase = 'quiz'; cur = Q[0]; }
+  draw();
+}
+
+function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
+
+// ---- audio: deck recordings first, browser speech for example sentences and fallbacks
+let seq = 0, curAudio = null;
+const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function playWord(r){
+  return new Promise(res => {
+    if (r[6] == null) return res(false);
+    const a = new Audio(AUDIO[r[6]]); curAudio = a;
+    a.onended = () => res(true); a.onerror = () => res(false);
+    a.play().catch(() => res(false));
+  });
+}
+function say(text){
+  return new Promise(res => {
+    if (!text || !('speechSynthesis' in window)) return res();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP'; u.rate = 0.9;
+    const v = speechSynthesis.getVoices().find(x => /^ja/i.test(x.lang));
+    if (v) u.voice = v;
+    const f = () => res();
+    u.onend = f; u.onerror = f;
+    setTimeout(f, 1500 + text.length * 300);
+    speechSynthesis.speak(u);
+  });
+}
+async function playSeq(card){
+  const my = seq, alive = () => my === seq;
+  for (let k = 0; k < card.r.length && alive(); k++) {
+    const r = card.r[k];
+    if (!(await playWord(r)) && alive()) await say(plain(r[0]));
+    await wait(350);
+  }
+  for (let k = 0; k < card.r.length && alive(); k++) {
+    const r = card.r[k];
+    if (r[4]) { await say(plain(r[4])); await wait(300); }
+  }
+}
+
+// ---- views
+function homeHTML(){
+  const n = pool().length, n2 = Math.min(n, S.count || n);
+  const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
+  return `<p class="lede">看到汉字，打出它的读音。任一读音答对即通过；答完会列出该词的全部读音、释义和例句，并朗读出来。</p>
+<form id="opts">
+  <fieldset>
+    <legend>词条范围</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>只含汉字的词（去掉纯假名词条）</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>读音不超过 3 个</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>词长不超过 4 个字</label>
+    <p class="hint">符合条件 ${n} 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致；「收录于大辞林」需要大辞林数据，卡包里没有，因此未启用。</p>
+  </fieldset>
+  <fieldset>
+    <legend>出题方式</legend>
+    <div class="seg">${radio('order','freq','优先未答对过的词，再按频率')}${radio('order','rand','随机')}</div>
+    <div class="seg">${radio('count','10','10 题')}${radio('count','20','20 题')}${radio('count','50','50 题')}${radio('count','0','全部')}</div>
+    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>答完自动朗读读音和例句</label>
+  </fieldset>
+  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">继续上一轮 · 已完成 ${total - Q.length} / ${total}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>放弃进度，开始新一轮 · ${n2} 题</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>开始 · ${n2} 题</button>`}
+</form>`;
+}
+
+function quizHTML(){
+  const done = total - Q.length, pct = Math.round(done * 100 / total);
+  return `<div class="bar"><i style="width:${pct}%"></i></div>
+<p class="meta">已完成 ${done} / ${total}，剩余 ${Q.length}</p>
+<p class="prompt">打出读音（平假名或片假名），回车提交</p>
+<h2 class="head" lang="ja">${cur.d.w}</h2>
+<form id="qf" class="ans" autocomplete="off">
+  <input id="in" lang="ja" aria-label="读音" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <button class="btn primary" type="submit">提交</button>
+</form>
+<p class="keys"><button class="link" type="button" data-act="skip">跳过（输入 s）</button><button class="link" type="button" data-act="drop">不再出现（输入 d）</button><button class="link" type="button" data-act="home">返回设置（进度会保留）</button></p>`;
+}
+
+function answerHTML(){
+  const d = lastCard, L = lastResult;
+  const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
+  const seal = L.kind === 'skip' ? '跳' : L.ok ? '正' : '误';
+  const title = L.kind === 'skip' ? '已跳过' : L.ok ? '答对了' : '不对';
+  const you = L.kind === 'skip' ? '' : `<p class="readline">你的答案：${esc(L.typed)}</p>`;
+  const rows = d.r.map((r, k) => `<li>
+  <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="播放读音">▶</button></div>
+  <p class="mean">${r[1]}</p>
+  ${r[2] ? `<p class="meta">${r[2]}</p>` : ''}
+  ${r[3] ? `<p class="note">${r[3]}</p>` : ''}
+  ${r[4] ? `<p class="sent" lang="ja">${r[4]}</p><p class="sent-zh">${r[5]}</p><button class="link" type="button" data-act="say" data-k="${k}">朗读例句</button>` : ''}
+</li>`).join('');
+  return `<section>
+  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}</div></div>
+  <h2 class="head sm" lang="ja">${d.w}</h2>
+  <p class="readline">正确读音：<span lang="ja">${d.a.join('　')}</span>　<span class="meta">共 ${d.r.length} 条释义</span></p>
+  <ol class="rd-list">${rows}</ol>
+  <div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? '下一题' : '查看结果'}<kbd>Enter</kbd></button></div>
+</section>`;
+}
+
+function doneHTML(){
+  const list = missed.map(d => `<li><span lang="ja">${d.w}</span>　<span lang="ja">${d.a.join('・')}</span>　<span class="meta">${d.r[0][1]}</span></li>`).join('');
+  return `<section>
+  <h2 class="head sm">本轮结束</h2>
+  <p class="lede">共 ${total} 题，首次答对 ${firstOk} 题。</p>
+  ${missed.length ? `<p class="sum-h">需要再看的词</p><ol class="missed">${list}</ol>` : '<p class="lede">全部首次答对。</p>'}
+  <div class="nav"><button class="btn primary" type="button" data-act="start">再练一轮</button><button class="btn" type="button" data-act="home">返回设置</button></div>
+</section>`;
+}
+
+function saveSession(){
+  LS.s('kaishi-session', {phase, total, firstOk, Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult});
+}
+function restoreSession(){
+  const s = LS.g('kaishi-session', null);
+  if (!s || !Array.isArray(s.Q)) return;
+  const find = w => DECK.find(d => d.w === w);
+  Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
+  missed = (s.missed || []).map(find).filter(Boolean);
+  total = s.total || Q.length; firstOk = s.firstOk || 0;
+  lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
+  cur = Q[0] || null;
+  phase = s.phase || 'home';
+  if (phase === 'answer' && !lastCard) phase = Q.length ? 'quiz' : 'done';
+  if (phase === 'quiz' && !Q.length) phase = 'done';
+}
+
+function draw(play){
+  $('#app').innerHTML = phase === 'home' ? homeHTML() : phase === 'quiz' ? quizHTML() : phase === 'answer' ? answerHTML() : doneHTML();
+  $('#tally').textContent = ST.n ? `累计 ${ST.n} 题 · 正确率 ${Math.round(ST.ok * 100 / ST.n)}%` : '尚未开始';
+  if (phase === 'quiz') $('#in').focus();
+  saveSession();
+  if (phase === 'answer' && S.auto && play) playSeq(lastCard);
+}
+
+// ---- events
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const a = b.dataset.act, k = +b.dataset.k;
+  if (a === 'start') start();
+  else if (a === 'home') { stop(); phase = 'home'; draw(); }
+  else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
+  else if (a === 'skip') resolve('skip');
+  else if (a === 'drop') resolve('drop');
+  else if (a === 'next') next();
+  else if (a === 'play') { stop(); const r = lastCard.r[k]; playWord(r).then(ok => { if (!ok) say(plain(r[0])); }); }
+  else if (a === 'say') { stop(); say(plain(lastCard.r[k][4])); }
+});
+document.addEventListener('submit', e => { if (e.target.id === 'qf') { e.preventDefault(); answer(); } });
+document.addEventListener('change', e => {
+  const f = e.target.form;
+  if (!f || f.id !== 'opts') return;
+  S = {kanji: f.kanji.checked, maxRead: f.maxRead.checked, maxLen: f.maxLen.checked,
+       order: f.order.value, count: +f.count.value, auto: f.auto.checked};
+  LS.s('kaishi-set', S);
+  draw();
+});
+document.addEventListener('keydown', e => {
+  if (phase === 'answer' && e.key === 'Enter' && !e.isComposing && !e.repeat) { e.preventDefault(); next(); }
+});
+restoreSession();
+draw();
+</script>
+</body>
+</html>
