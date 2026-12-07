@@ -1,6 +1,6 @@
 # Kaishi 读音练习
 
-一个练习日语单词读音的单页网页。词条与录音来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 牌组，出题方式模仿 Discord 上 TheMoyWay 频道 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
+一个练习日语单词读音的单页网页，提供中文和英文界面。中文内容来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 牌组，英文内容来自 [Kaishi 1.5k](https://github.com/donkuri/Kaishi) 英文牌组；出题方式模仿 Discord 上 TheMoyWay 频道 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
 
 ## 功能
 
@@ -12,6 +12,8 @@
 - **键盘操作**：回车提交或进入下一题；输入 `s` 跳过（会显示答案）；输入 `d` 本轮不再出现该词。
 - **错题重做**：答错的词会在之后几题中再次出现，直到答对或达到重做次数上限。
 - **中英文界面**：顶部「中文 / EN」开关切换整页语言。英文模式用牌组自带的英文释义、注释和例句译文，词头与读音仍是日语原文；缺少英文内容时显示 `—`。首次访问按浏览器语言选择（`en*` 用英文，其余中文），之后记住选择。
+- **统计**：累计统计展示累计题数与正确率；本轮统计展示题数、首次答对、跳过和错词重做次数；词条掌握度按规范词头记录累计答对、累计答错、最近结果和连续答对。统计页从首页和结算页进入，长列表默认 Top 50，可搜索、翻页；清空统计需要二次确认。
+- **自由挑战**：独立的连续练习入口，复用首页筛选与出题顺序；可设置题数、时间或正确率结束条件，至少设一项，也可随时手动结束。结果计入累计统计与词条掌握度，但不写入续玩会话，刷新即结束。
 
 ## 使用
 
@@ -46,16 +48,31 @@ python3 build/build.py "Kaishi 1.5k zh-CN.apkg" -o index.html
 
 脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据注入页面。生成的文件约 7 MB，全部内容都在一个 HTML 文件里。
 
+## 测试
+
 构建测试：
 
 ```bash
 python3 -m unittest discover -s build/tests -v
 ```
 
+浏览器测试（首次需要安装依赖和 Chromium）：
+
+```bash
+npm ci
+npx playwright install chromium
+npm test
+```
+
+默认使用 `http://127.0.0.1:4173`；端口被占用时用 `KAISHI_TEST_PORT=4212 npm test` 换端口。测试用例覆盖中英文切换、轮次练习、统计、词条掌握度、自由挑战、会话隔离和 320 / 768 / 1440 布局。
+
 ## 实现说明
 
 - 单个 HTML 文件，使用原生 JavaScript，没有框架和构建依赖。模板在 `build/template.html`，数据通过 `build/build.py` 注入。
 - 进度和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
+- 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。
+- 自由挑战状态只保存在内存，不写入 `kaishi-session`；刷新页面即结束，不提供续玩。
+- 英文模式优先使用英文牌组的词形、释义、注释和例句译文；缺少英文内容时显示 `—`，不回退到中文。
 - 多读音判定规则：
   - 牌组中同一汉字的多条笔记合并为一题；
   - 读音字段中用「・」「／」「、」分隔的多个读音（如「なに・なん」）分别都算正确；
@@ -66,19 +83,27 @@ python3 -m unittest discover -s build/tests -v
 ## 目录结构
 
 ```
-index.html            页面（已生成，可直接使用）
-build/build.py        构建入口：读取中英文数据并生成 index.html
-build/apkg.py         读取新旧格式 .apkg，按字段名映射
-build/merge.py        中英文义项合并与异形词归一
-build/text.py         模板占位符替换与字段清理
-build/template.html   页面模板（不含数据）
-build/tests/          构建脚本的行为测试
+index.html              页面（已生成，可直接使用）
+build/
+  build.py              构建入口：读取中英文数据并生成 index.html
+  apkg.py               读取新旧格式 .apkg，按字段名映射
+  merge.py              中英文义项合并与异形词归一
+  text.py               模板占位符替换与字段清理
+  template.html         页面模板（不含数据）
+  tests/                构建脚本的行为测试
+tests/e2e/              Playwright 浏览器测试与静态服务器
+package.json            测试依赖与 npm test
+playwright.config.ts    浏览器测试配置
+docs/adr/               架构决策记录
+docs/agents/            agent 工作约定
+AGENTS.md               agent 入口与文档指针
+GLOSSARY.md             领域术语表
 README.md
 ```
 
 ## 致谢
 
-- **[Kaishi 1.5k](https://github.com/donkuri/Kaishi)**：原始牌组，由 donkuri 及社区成员共同制作，包括词条筛选、例句与译文、音频、音高重音、振假名和卡片设计。本页面的词条、例句和录音均源自该牌组。
+- **[Kaishi 1.5k](https://github.com/donkuri/Kaishi)**：原始牌组，由 donkuri 及社区成员共同制作，包括词条筛选、例句与译文、音频、音高重音、振假名和卡片设计。本页面的词条、例句和录音均源自该牌组；英文模式使用该牌组 v2.4.3 的英文释义、注释和例句译文。
 - **[maimemo/kaishi-zh-cn](https://github.com/maimemo/kaishi-zh-cn)**：Kaishi 1.5k 的中文汉化版，本页面使用的牌组是在该汉化版基础上改造的「读音测试」版本（卡片字段与笔记类型保持不变）。感谢汉化团队对释义、例句和校对的付出。
 - **JPDB「大辞林 1000」测试**（Marv 制作）：本项目出题方式和筛选条件的参考。
 - **[kanabr](https://github.com/L-M-Sherlock/kanabr)**：参考项目，用于设计模仿练习的思路。
