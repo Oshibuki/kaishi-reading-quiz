@@ -49,7 +49,12 @@ test.describe('开始一轮与答对', () => {
     await expect(tally(page)).toHaveText('累计 1 题 · 正确率 100%');
     const stats = await readStored<StoredStats>(page, STORAGE.stats);
     expect(stats).toMatchObject({ n: 1, ok: 1 });
-    expect(stats?.w[word], '词条统计按规范词头记录答对次数').toEqual({ ok: 1, bad: 0 });
+    expect(stats?.w[word], '词条掌握度按规范词头记录答对与最近结果').toEqual({
+      ok: 1,
+      bad: 0,
+      last: 'ok',
+      streak: 1,
+    });
   });
 
   test('片假名输入等同于平假名，任一读音都算答对', async ({ page }) => {

@@ -79,12 +79,16 @@ kbd{font:12px/1 system-ui,sans-serif;border:1px solid var(--rule);border-radius:
 .card span{display:block;margin-top:2px;color:var(--mute);font-size:13px;line-height:1.5}
 .srch{margin:12px 0 0}
 .srch input{font:inherit;font-size:15px;width:100%;max-width:100%;color:var(--ink);background:var(--card);border:1px solid var(--rule);border-radius:2px;padding:9px 11px}
-.tbl{width:100%;margin:12px 0 0;border-collapse:collapse;table-layout:fixed}
+.tbl-wrap{margin:12px 0 0;overflow-x:auto}
+.tbl{width:100%;margin:0;border-collapse:collapse;table-layout:fixed;min-width:28em}
 .tbl th,.tbl td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--rule);font-size:15px;line-height:1.5;overflow-wrap:anywhere}
 .tbl thead th{color:var(--mute);font-size:13px;font-weight:400;border-bottom-width:2px}
-.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:5.5em}
+.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:4.2em}
+.tbl td.last,.tbl th.last{width:5.2em}
 .stats-entry{margin:22px 0 0}
 .pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.confirm{margin-top:14px;padding:12px 14px;border:1px solid var(--shu);border-radius:2px;background:var(--card)}
+.confirm .hint{margin:0}
 /* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
 .lede,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,#app{overflow-wrap:anywhere}
 </style>
@@ -157,8 +161,12 @@ const STRINGS = {
     statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
     statsRoundRedo:'错词重做次数',
     statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
+    statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
+    masteryOk:'答对', masteryBad:'答错',
     statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
-    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页', statsBack:'返回'
+    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页', statsBack:'返回',
+    statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
+    statsClearConfirm:'确认清空', statsClearCancel:'取消'
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
@@ -197,8 +205,12 @@ const STRINGS = {
     statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
     statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
     statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
+    statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
+    masteryOk:'Correct', masteryBad:'Wrong',
     statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
-    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}', statsBack:'Back'
+    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}', statsBack:'Back',
+    statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
+    statsClearConfirm:'Clear everything', statsClearCancel:'Cancel'
   }
 };
 // 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
@@ -242,10 +254,19 @@ const canon = w => ALIAS[w] || w;
 for (const d of DECK) if (d.ew && d.ew !== d.w) ALIAS[d.ew] = d.w;
 const BY_WORD = new Map(DECK.map(d => [d.w, d]));
 
-// 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:{ok:答对, bad:答错}}}
+// 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:掌握度}}
+// 掌握度 = {ok:累计答对, bad:累计答错, last:最近结果('ok'|'bad'|null), streak:连续答对}
 const STATS_V = 2;
 const newStats = () => ({v: STATS_V, n: 0, ok: 0, w: {}});
+const emptyRec = () => ({ok: 0, bad: 0, last: null, streak: 0});
 const asCount = v => Math.max(0, Math.trunc(Number(v)) || 0);
+const asLast = v => (v === 'ok' || v === 'bad') ? v : null;
+// 旧记录没有 last/streak（ticket 06 才加），缺省为「未知」与 0；补齐后再次加载就无需改动
+function asRecord(val){
+  const rec = {ok: asCount(val.ok), bad: asCount(val.bad), last: asLast(val.last), streak: asCount(val.streak)};
+  const stale = !('last' in val) || !('streak' in val) || rec.last !== val.last || rec.streak !== val.streak;
+  return {rec, stale};
+}
 // 旧版本把 w[词] 直接存成「答对次数」的数字；迁移时保留这个数字，答错次数记为 0
 function normalizeStats(raw){
   const st = newStats();
@@ -257,13 +278,22 @@ function normalizeStats(raw){
   for (const key of Object.keys(src)) {
     const val = src[key];
     let rec;
-    if (typeof val === 'number') { rec = {ok: asCount(val), bad: 0}; changed = true; }
-    else if (val && typeof val === 'object') rec = {ok: asCount(val.ok), bad: asCount(val.bad)};
-    else { changed = true; continue; }
+    if (typeof val === 'number') { rec = {ok: asCount(val), bad: 0, last: null, streak: 0}; changed = true; }
+    else if (val && typeof val === 'object') {
+      const norm = asRecord(val);
+      rec = norm.rec;
+      if (norm.stale) changed = true;
+    } else { changed = true; continue; }
     const k = canon(key);
     if (k !== key) changed = true;
     const prev = st.w[k];
-    st.w[k] = prev ? {ok: prev.ok + rec.ok, bad: prev.bad + rec.bad} : rec;
+    if (prev) {
+      // 同一词头出现多条记录（异形词归并）：累计相加；最近结果与连续答对无从判断，按未知处理
+      st.w[k] = {ok: prev.ok + rec.ok, bad: prev.bad + rec.bad, last: null, streak: 0};
+      changed = true;
+    } else {
+      st.w[k] = rec;
+    }
   }
   return {st, changed};
 }
@@ -287,8 +317,8 @@ function pool(){
 let phase = 'home', Q = [], total = 0, cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
 let roundSkip = 0, roundRedo = 0, statsFrom = 'home';
 
-// 某个词头的统计记录（按规范词头归并）
-const wordRec = w => ST.w[canon(w)] || {ok: 0, bad: 0};
+// 某个词头的掌握度记录（按规范词头归并）
+const wordRec = w => ST.w[canon(w)] || emptyRec();
 
 function start(){
   let p = pool();
@@ -307,8 +337,10 @@ function start(){
 function judge(ok, typed){
   lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
   ST.n++;
-  const key = canon(cur.d.w), rec = ST.w[key] || (ST.w[key] = {ok: 0, bad: 0});
-  if (ok) { ST.ok++; rec.ok++; if (!cur.miss) firstOk++; } else rec.bad++;
+  // 只有答对/答错进入 mastery；跳过与「不再出现」不写掌握度，也不动 last/streak
+  const key = canon(cur.d.w), rec = ST.w[key] || (ST.w[key] = emptyRec());
+  if (ok) { ST.ok++; rec.ok++; rec.streak++; rec.last = 'ok'; if (!cur.miss) firstOk++; }
+  else { rec.bad++; rec.streak = 0; rec.last = 'bad'; }
   LS.s('kaishi-stats', ST);
   Q.shift();
   if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); roundRedo++; } }
@@ -472,7 +504,7 @@ function doneHTML(){
 
 // ---- 统计页：累计（跨语言共享）+ 本轮；数字都用 data-stat 标名，与语言无关
 const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
-let statsQuery = '', statsPage = 1;
+let statsQuery = '', statsPage = 1, askClear = false;
 
 // 列表只依赖统计键：词头按规范词头显示，作答次数多的在前，同次数按词频
 function statsRows(){
@@ -482,20 +514,23 @@ function statsRows(){
     const rec = ST.w[key], d = BY_WORD.get(key), n = rec.ok + rec.bad;
     if (!n) continue;
     if (q && !(key.toLowerCase().includes(q) || (d && d.ew && d.ew.toLowerCase().includes(q)))) continue;
-    rows.push({w: key, n, f: d ? d.f : Infinity});
+    rows.push({w: key, n, f: d ? d.f : Infinity, ok: rec.ok, bad: rec.bad, last: rec.last, streak: rec.streak});
   }
   rows.sort((a, b) => (b.n - a.n) || (a.f - b.f) || (a.w < b.w ? -1 : a.w > b.w ? 1 : 0));
   return rows;
 }
+
+// 掌握度的一行：词头 + 作答次数 + 答对/答错/最近结果/连续答对；单元格用 data-mastery 标名
+const lastLabel = v => v === 'ok' ? t('masteryOk') : v === 'bad' ? t('masteryBad') : DASH;
 
 function statsListHTML(){
   const rows = statsRows();
   const pages = Math.max(1, Math.ceil(rows.length / STATS_PAGE));
   statsPage = Math.min(Math.max(1, statsPage), pages);
   const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
-  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num">${r.n}</td></tr>`).join('');
+  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers">${r.n}</td><td class="num" data-mastery="ok">${r.ok}</td><td class="num" data-mastery="bad">${r.bad}</td><td class="last" data-mastery="last">${lastLabel(r.last)}</td><td class="num" data-mastery="streak">${r.streak}</td></tr>`).join('');
   const table = shown.length
-    ? `<table class="tbl"><thead><tr><th scope="col">${t('statsWord')}</th><th class="num" scope="col">${t('statsAnswered')}</th></tr></thead><tbody>${body}</tbody></table>`
+    ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">${t('statsWord')}</th><th class="num" scope="col">${t('statsAnswered')}</th><th class="num" scope="col">${t('statsOk')}</th><th class="num" scope="col">${t('statsBad')}</th><th class="last" scope="col">${t('statsLast')}</th><th class="num" scope="col">${t('statsStreak')}</th></tr></thead><tbody>${body}</tbody></table></div>`
     : `<p class="hint">${statsQuery.trim() ? t('statsNoMatch') : t('statsEmpty')}</p>`;
   const pager = pages > 1
     ? `<div class="pager"><button class="btn" type="button" data-act="stats-prev"${statsPage <= 1 ? ' disabled' : ''}>${t('statsPrev')}</button><span id="stats-pager-status" class="meta">${T('statsPage', {i: statsPage, n: pages})}</span><button class="btn" type="button" data-act="stats-next"${statsPage >= pages ? ' disabled' : ''}>${t('statsNext')}</button></div>`
@@ -519,8 +554,18 @@ function statsHTML(){
     <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${t('statsSearch')}" aria-label="${t('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
   </form>
   <div id="stats-list">${statsListHTML()}</div>
-  <div class="nav"><button class="btn" type="button" data-act="stats-back">${t('statsBack')}</button></div>
+  <div class="nav"><button class="btn" type="button" data-act="stats-back">${t('statsBack')}</button><button class="btn" type="button" data-act="stats-clear">${t('statsClear')}</button></div>
+  ${askClear ? `<div class="confirm"><p class="hint">${t('statsClearWarn')}</p><div class="nav"><button class="btn primary" type="button" data-act="stats-clear-confirm">${t('statsClearConfirm')}</button><button class="btn" type="button" data-act="stats-clear-cancel">${t('statsClearCancel')}</button></div></div>` : ''}
 </section>`;
+}
+
+// 清空只动累计统计与词条掌握度：当前题目、会话进度与设置都不受影响
+function clearStatsNow(){
+  ST = newStats();
+  LS.s('kaishi-stats', ST);
+  askClear = false;
+  statsQuery = ''; statsPage = 1;
+  draw();
 }
 
 function saveSession(){
@@ -546,7 +591,7 @@ function restoreSession(){
 function openStats(){
   stop();
   if (phase !== 'stats') statsFrom = phase === 'done' ? 'done' : 'home';
-  statsQuery = ''; statsPage = 1;
+  statsQuery = ''; statsPage = 1; askClear = false;
   phase = 'stats'; draw();
 }
 
@@ -569,6 +614,9 @@ document.addEventListener('click', e => {
   else if (a === 'home') { stop(); phase = 'home'; draw(); }
   else if (a === 'stats') openStats();
   else if (a === 'stats-back') { phase = statsFrom; draw(); }
+  else if (a === 'stats-clear') { askClear = true; draw(); }
+  else if (a === 'stats-clear-cancel') { askClear = false; draw(); }
+  else if (a === 'stats-clear-confirm') clearStatsNow();
   else if (a === 'stats-prev') { statsPage = Math.max(1, statsPage - 1); renderStatsList(); }
   else if (a === 'stats-next') { statsPage += 1; renderStatsList(); }
   else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
