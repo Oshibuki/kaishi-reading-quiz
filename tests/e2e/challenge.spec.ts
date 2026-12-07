@@ -21,6 +21,7 @@ import {
   expectQuiz,
   goHome,
   nextCard,
+  progress,
   reloadApp,
   resumeLabel,
   startRound,
@@ -312,6 +313,70 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await expectChallengeDone(page);
   });
 
+  test('挑战进行中在练习里作答会写进 kaishi-session，刷新后练习进度保留', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings({ count: 3 }),
+        [STORAGE.challenge]: challenge({ countN: 200 }),
+      },
+    });
+
+    await startRound(page);
+    expect(await progress(page), '刚开一轮时应一题未答').toEqual({
+      done: 0,
+      total: 3,
+      remaining: 3,
+    });
+
+    // 挑战跑起来之后回到练习答一题：这一笔也得落盘，否则刷新就丢进度
+    await startChallenge(page);
+    await gotoView(page, 'practice');
+    await expectQuiz(page);
+    await submitAnswer(page, 's');
+    await nextCard(page);
+
+    const saved = await readStored<StoredSession>(page, STORAGE.session);
+    expect(
+      saved?.Q.length,
+      `挑战进行中练习作答也应写进 kaishi-session，实际剩余题数：${saved?.Q.length}`,
+    ).toBe(2);
+    expect(
+      saved,
+      `会话应记下当前视图与练习本轮进度，实际：${JSON.stringify(saved)}`,
+    ).toMatchObject({ view: 'practice', phase: 'quiz', total: 3, skip: 1 });
+
+    await reloadApp(page);
+    await expectCurrentView(page, 'practice');
+    await expectQuiz(page);
+    expect(await progress(page), '刷新后练习进度应保留').toEqual({
+      done: 1,
+      total: 3,
+      remaining: 2,
+    });
+  });
+
+  test('挑战进行中切到统计后刷新，仍停在统计视图', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countN: 200 }),
+      },
+    });
+
+    await startChallenge(page);
+    await openStats(page);
+
+    const saved = await readStored<StoredSession>(page, STORAGE.session);
+    expect(
+      saved?.view,
+      `挑战进行中切视图也要把当前视图落盘，实际 kaishi-session.view：${saved?.view}`,
+    ).toBe('stats');
+
+    await reloadApp(page);
+    await expectCurrentView(page, 'stats');
+    await expectStats(page);
+  });
+
   test('不写入也不覆盖 kaishi-session，已有的续玩进度保持原样', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
 
@@ -355,7 +420,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     );
   });
 
-  test('挑战期间切走与到点都不写 kaishi-session', async ({ page }) => {
+  test('挑战期间切走与到点都不动轮次进度，只更新当前视图', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
 
     const [first, second] = await deckWords(page, 2);
@@ -387,7 +452,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
 
     await startChallenge(page);
     // 进挑战视图只会把「当前视图」记成 challenge（刷新后回到条件表单要用它），
-    // 轮次进度本身不动；挑战一旦跑起来，会话就一个字都不再改
+    // 轮次进度本身不动；挑战跑起来后会话只剩 `view` 会随导航更新
     expect(await readStored<StoredSession>(page, STORAGE.session), '进挑战视图不该动轮次进度').toMatchObject({
       view: 'challenge',
       phase: beforeChallenge?.phase,
@@ -400,17 +465,19 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await challengeAnswerCorrectly(page);
     expect(await readStored(page, STORAGE.session), '挑战答题不该改写会话').toEqual(baseline);
 
+    // 切到统计会记下「当前视图」（刷新要回到统计），轮次进度仍然一字不动
     await gotoView(page, 'stats');
     await expectStats(page);
-    expect(await readStored(page, STORAGE.session), '挑战中切到统计不该改写会话').toEqual(baseline);
+    const inStats = { ...baseline, view: 'stats' };
+    expect(await readStored(page, STORAGE.session), '挑战中切到统计只该更新当前视图').toEqual(inStats);
 
     // 停在统计视图等计时到点，挑战在后台结算
     await page.waitForTimeout(3500);
-    expect(await readStored(page, STORAGE.session), '到点结算不该改写会话').toEqual(baseline);
+    expect(await readStored(page, STORAGE.session), '到点结算不该改写会话').toEqual(inStats);
 
     await gotoView(page, 'challenge');
     await expectChallengeDone(page);
-    expect(await readStored(page, STORAGE.session), '看到结算页也不该改写会话').toEqual(baseline);
+    expect(await readStored(page, STORAGE.session), '看到结算页也不该改写会话').toEqual(inStats);
   });
 
   test('挑战中进统计视图后时间到时，切回「自由挑战」仍看到本次结算', async ({ page }) => {
