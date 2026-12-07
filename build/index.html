@@ -11,7 +11,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <div>
+    <div class="brand">
       <h1 id="title">读音练习</h1>
       <p class="sub" id="sub">Kaishi 1.5k · 读音测试卡包</p>
     </div>
@@ -22,6 +22,11 @@
       </div>
       <p class="tally" id="tally"></p>
     </div>
+    <nav class="nav-bar" id="nav" aria-label="视图 / Views">
+      <button type="button" class="nav-item" data-view="practice" aria-current="page">练习</button>
+      <button type="button" class="nav-item" data-view="stats">统计</button>
+      <button type="button" class="nav-item" data-view="challenge">自由挑战</button>
+    </nav>
   </header>
   <main id="app" aria-live="polite"></main>
 </div>

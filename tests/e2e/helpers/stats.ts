@@ -5,12 +5,12 @@ import {
   type StoredStats,
   type WordStats,
 } from './app';
+import { gotoView } from './nav';
 
 /**
  * 统计页的对外契约：
- * - 入口是 `[data-act="stats"]`（首页与结算页各一个）
+ * - 唯一的入口是顶部导航项「统计」（`gotoView(page, 'stats')`），页内没有入口也没有返回按钮
  * - 数字用 `[data-stat="名字"]` 标出名字，测试只按名字读数
- * - `[data-act="stats-back"]` 返回进入前的页面
  */
 export type StatName =
   | 'total'
@@ -80,21 +80,10 @@ export async function statsNumbers(page: Page): Promise<Record<StatName, string>
   return out;
 }
 
-/** 进入统计页的按钮（首页或结算页上的那个）。 */
-export function statsEntry(page: Page): Locator {
-  return page.locator('[data-act="stats"]').first();
-}
-
-/** 从当前页面进入统计页。 */
+/** 点导航项「统计」进入统计视图。 */
 export async function openStats(page: Page): Promise<void> {
-  await statsEntry(page).click();
+  await gotoView(page, 'stats');
   await expectStats(page);
-}
-
-/** 点统计页的返回按钮。 */
-export async function backFromStats(page: Page): Promise<void> {
-  await page.locator('[data-act="stats-back"]').click();
-  await expect(page.locator('#stats'), '返回后应离开统计页').toHaveCount(0);
 }
 
 /** 统计页词条列表里当前显示的词头（按显示顺序）。 */
