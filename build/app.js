@@ -154,6 +154,9 @@ function setLang(lang){
   const typed = $('#in') ? $('#in').value : null;
   applyLang();
   draw();
+  // live region 里可能还留着上一语言的判定文案，切语言时一起换掉
+  const live = $('#live');
+  if (live && live.textContent) live.textContent = liveText();
   if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
 }
 
@@ -543,7 +546,7 @@ function chDoneHTML(){
   <h2 class="head sm">${msg('chDoneTitle')}</h2>
   <p class="lede" data-chal="reason">${chReasonText()}</p>
   <ul class="cards">${card('total', chal.total, msg('chDoneTotal'))}${card('ok', chal.ok, msg('chDoneOk'))}${card('bad', chal.bad, msg('chDoneBad'))}${card('skip', chal.skip, msg('chDoneSkip'))}${card('accuracy', acc, msg('chDoneAcc'))}${card('elapsed', mmss(chal.elapsed), msg('chDoneElapsed'))}</ul>
-  ${chal.missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : ''}
+  ${chal.missed.length ? `<h3 class="sum-h">${msg('reviewHeading')}</h3><ol class="missed">${list}</ol>` : ''}
   <div class="nav"><button class="btn primary" type="button" data-act="ch-start">${msg('chAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
 </section>`;
 }
@@ -622,7 +625,7 @@ function doneHTML(){
   return `<section>
   <h2 class="head sm">${msg('doneTitle')}</h2>
   <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
-  ${missed.length ? `<p class="sum-h">${msg('reviewHeading')}</p><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
+  ${missed.length ? `<h3 class="sum-h">${msg('reviewHeading')}</h3><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
   <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn" type="button" data-act="stats">${msg('statsOpen')}</button></div>
 </section>`;
 }
@@ -653,7 +656,8 @@ function statsListHTML(){
   const pages = Math.max(1, Math.ceil(rows.length / STATS_PAGE));
   statsPage = Math.min(Math.max(1, statsPage), pages);
   const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
-  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers">${r.n}</td><td class="num" data-mastery="ok">${r.ok}</td><td class="num" data-mastery="bad">${r.bad}</td><td class="last" data-mastery="last">${lastLabel(r.last)}</td><td class="num" data-mastery="streak">${r.streak}</td></tr>`).join('');
+  // data-label 给窄屏堆叠列表用：表头藏起来后每行仍能看出每个数字是什么
+  const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers" data-label="${msg('statsAnswered')}">${r.n}</td><td class="num" data-mastery="ok" data-label="${msg('statsOk')}">${r.ok}</td><td class="num" data-mastery="bad" data-label="${msg('statsBad')}">${r.bad}</td><td class="last" data-mastery="last" data-label="${msg('statsLast')}">${lastLabel(r.last)}</td><td class="num" data-mastery="streak" data-label="${msg('statsStreak')}">${r.streak}</td></tr>`).join('');
   const table = shown.length
     ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">${msg('statsWord')}</th><th class="num" scope="col">${msg('statsAnswered')}</th><th class="num" scope="col">${msg('statsOk')}</th><th class="num" scope="col">${msg('statsBad')}</th><th class="last" scope="col">${msg('statsLast')}</th><th class="num" scope="col">${msg('statsStreak')}</th></tr></thead><tbody>${body}</tbody></table></div>`
     : `<p class="hint">${statsQuery.trim() ? msg('statsNoMatch') : msg('statsEmpty')}</p>`;
@@ -687,12 +691,12 @@ function statsHTML(){
   const card = (k, v, label) => `<li class="card"><b data-stat="${k}">${v}</b><span>${label}</span></li>`;
   return `<section id="stats">
   <h2 class="head sm">${msg('statsTitle')}</h2>
-  <p class="sum-h">${msg('statsAllTime')}</p>
+  <h3 class="sum-h">${msg('statsAllTime')}</h3>
   <ul class="cards">${card('total', ST.n, msg('statsTotal'))}${card('correct', ST.ok, msg('statsCorrect'))}${card('accuracy', acc, msg('statsAccuracy'))}</ul>
   ${accChartHTML()}
-  <p class="sum-h">${msg('statsRound')}</p>
+  <h3 class="sum-h">${msg('statsRound')}</h3>
   <ul class="cards">${card('round-total', round.total, msg('statsRoundTotal'))}${card('round-first-ok', round.firstOk, msg('statsRoundFirstOk'))}${card('round-skip', round.skip, msg('statsRoundSkip'))}${card('round-redo', round.redo, msg('statsRoundRedo'))}</ul>
-  <p class="sum-h">${msg('statsWords')}</p>
+  <h3 class="sum-h">${msg('statsWords')}</h3>
   <form class="srch" id="stats-search-form" role="search">
     <input id="stats-search" type="search" value="${esc(statsQuery)}" placeholder="${msg('statsSearch')}" aria-label="${msg('statsSearch')}" autocomplete="off" spellcheck="false" enterkeyhint="search">
   </form>
@@ -746,9 +750,26 @@ function openStats(){
 const VIEWS = {home: homeHTML, quiz: quizHTML, answer: answerHTML, chquiz: chQuizHTML,
                chanswer: answerHTML, chdone: chDoneHTML, done: doneHTML, stats: statsHTML};
 
+// 读屏播报：只报判定结果与视图切换，避免整块 main 重绘都进 live region
+let announcedPhase = null;
+function liveText(){
+  if (phase === 'answer' || phase === 'chanswer') {
+    if (!lastResult) return '';
+    const verdict = lastResult.kind === 'skip' ? msg('verdictSkip') : lastResult.ok ? msg('verdictOk') : msg('verdictBad');
+    return lastCard ? verdict + '：' + lastCard.a.join('、') : verdict;
+  }
+  if (phase === 'done') return fmt('doneSummary', {n: total, k: firstOk});
+  if (phase === 'chdone') return msg('chDoneTitle');
+  if (phase === 'stats') return msg('statsTitle');
+  return '';
+}
+
 function draw(play){
   $('#app').innerHTML = (VIEWS[phase] || homeHTML)();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
+  const live = $('#live'), text = liveText();
+  if (live && text && (play || phase !== announcedPhase)) live.textContent = text;
+  announcedPhase = phase;
   if (phase === 'quiz' || phase === 'chquiz') { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战不提供续玩：挑战期间不写 kaishi-session，也不覆盖已有的轮次进度
   if (!chal) saveSession();

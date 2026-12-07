@@ -52,3 +52,15 @@
 ## 已收口
 
 - [x] `README.md` 文档同步（#16）：改为 HTTP-only、`data` / `site` 两段式构建、新目录结构与测试命令；旧的单文件页面、本地文件打开与内联录音相关说法已全部删除，构建决策记入 `docs/adr/0004-split-build-output.md`。
+
+## 样式改造（2026-12-07 Material 审查后）
+
+决策见 `docs/adr/0006-material-design-baseline.md`：结构层用 M3，保留纸墨配色、日文明朝题字与朱印。
+
+- [x] **P0 规范硬伤**：`color-scheme` 与 `theme-color`、答题输入框可见焦点、语言开关 / 文本按钮 / 播放按钮 / 表单控件提升到 44px、表单字号 16px（避免 iOS 聚焦缩放）、控件描边改用 3.2:1 的 `--outline`。
+  - 验证：`python3 -m unittest discover -s build/tests` 50 OK；`KAISHI_TEST_PORT=4321 npx playwright test` 83 passed（dist 由当前源码构建）。
+- [x] **P1 组件规格**：按钮改 44dp 胶囊 + hover/pressed 状态层；答题输入改 filled text field（4dp 顶圆角、底部分隔线、聚焦 2dp 主色）；搜索框 56dp outlined；行内数字框与下拉 48dp outlined；卡片 12dp 圆角 + 16dp 内边距；进度条 4dp 圆端；文本按钮去下划线；统计表头/行距按 12/14 字号重排。
+  - 验证：`KAISHI_TEST_PORT=4321 npx playwright test --output=/tmp/kaishi-pw` 83 passed；320 / 390 / 768 / 1440 与深浅色实拍无横向溢出。
+- [x] **P1 语义**：`<main aria-live="polite">` 改为独立的 `#live` sr-only 区域，只在判定、结算与视图切换时播报；统计页 `p.sum-h` 改 `h3`。
+  - 验证：答错后 `#live` 内容为「不对：こと」；统计页 `#app h3` 为「累计 / 本轮 / 词条」。
+- [x] **P2 排版与布局**：字号收敛为 7 档令牌；间距归 4dp；正文 68ch 行长；≥1024 设置页双列；窄屏统计改堆叠列表。
