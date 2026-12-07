@@ -190,6 +190,11 @@ export function tally(page: Page): Locator {
   return page.locator('#tally');
 }
 
+/** 页脚的 GitHub 仓库链接。 */
+export function githubLink(page: Page): Locator {
+  return page.locator('#gh-link');
+}
+
 /** 当前实际出题范围里有多少个词（首页提示里给出的数字）。 */
 export async function availableCount(page: Page): Promise<number> {
   const hint = await page.locator('#opts .hint').innerText();

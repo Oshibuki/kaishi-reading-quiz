@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, langButton, setLanguage, settings, STORAGE } from './helpers/app';
+import { githubLink, openApp, langButton, setLanguage, settings, STORAGE } from './helpers/app';
 import { overflowAt, WIDTHS } from './helpers/layout';
 import {
   currentHeadword,
@@ -18,6 +18,7 @@ for (const width of WIDTHS) {
     await setLanguage(page, 'en');
 
     await expect(langButton(page, 'en'), `语言开关在 ${width}px 下应可见`).toBeInViewport();
+    await expect(githubLink(page), `页脚链接在 ${width}px 下应可见`).toBeVisible();
     expect(await overflowAt(page), `首页在 ${width}px 下溢出`).toEqual([]);
 
     await startRound(page);

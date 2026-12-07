@@ -44,4 +44,20 @@ test.describe('中文首页（设置）', () => {
     );
     expect(saved).toMatchObject({ count: 10, order: 'freq', kanji: true });
   });
+
+  test('首页有「怎么练」三步说明与快捷键提示', async ({ page }) => {
+    await openApp(page);
+
+    await expect(page.getByRole('heading', { name: '怎么练' })).toBeVisible();
+
+    const steps = page.locator('.how-steps li');
+    await expect(steps).toHaveCount(3);
+    await expect(steps.nth(0)).toContainText('平假名、片假名都行');
+    await expect(steps.nth(1)).toContainText('任一读音答对就算通过');
+    await expect(steps.nth(2)).toContainText('全部读音、释义和例句');
+
+    const tip = page.locator('.how .hint');
+    await expect(tip).toContainText('跳过');
+    await expect(tip).toContainText('进度会自动保存');
+  });
 });
