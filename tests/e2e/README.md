@@ -42,9 +42,11 @@ tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与�
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
+tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习数量徽标、`kaishi-fsrs` 调度卡
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
-                            round / language / language-default / layout / stats / challenge
+                            round / language / language-default / layout / stats / challenge /
+                            review
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
@@ -75,6 +77,10 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 统计页「本轮」显示本次挑战、挑战期间切走与到点都不动轮次进度只更新当前视图、切走再切回的当前题/已答数/剩余时间
 与练习互不覆盖（判定页也不串题）、停在统计视图到点不被打断而切回即见结算、刷新后回到可用的条件表单、
 切换语言保持计时/当前题/已输入内容，以及 320 / 768 / 1440 下的布局与计时刷新不打断输入。
+`review.spec.ts` 验证错词复习入口与待复习数量：统计视图最上方的入口卡（标题、数量徽标、按钮、空态引导）、
+练习与自由挑战里首次答错按规范词头建卡、新卡 due 为当前时间因此立即计入数量、同一轮重做再答错不涨到 2、
+跳过与「不再出现」不入清单、刷新后数量与调度卡不变、异形词与 ISO 日期旧数据的归并、中英文文案，
+以及「开始复习」按钮存在但暂不进入复习答题页（复习答题是下一个工单）。
 
 ## 可复用的辅助函数
 
@@ -120,6 +126,10 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `chartBars(page)` | 统计页条形图的各根条（名字、标签、条宽、百分比） |
 | `overflowAt(page)` / `documentOverflow(page)` / `WIDTHS` | 横向溢出元素列表 / 文档级横向溢出像素 / 布局用例统一覆盖的视口宽度 |
 | `WRONG_READING` | 一定不会与任何读音相同的错误输入，答错用例共用 |
+| `reviewEntry(page)` / `dueBadge(page)` / `reviewStartButton(page)` | 统计视图的错词复习入口卡 / 待复习数量徽标 / 「开始复习」按钮 |
+| `dueCount(page)` | 徽标上的待复习数量（读成数字） |
+| `storedFsrs(page)` / `storedCards(page)` / `dueMs(card)` | `kaishi-fsrs` 的调度状态 / 其中的卡 / 卡的到期毫秒 |
+| `EMPTY_FSRS` / `FSRS_STATE` | 空卡表（预置用）/ FSRS 的状态名（New、Learning、Review、Relearning） |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 

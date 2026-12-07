@@ -7,6 +7,7 @@ export const STORAGE = {
   session: 'kaishi-session',
   language: 'kaishi-lang',
   challenge: 'kaishi-challenge',
+  fsrs: 'kaishi-fsrs',
 } as const;
 
 /** 界面语言：中文或英文。 */
