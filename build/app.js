@@ -216,8 +216,16 @@ const THEME_NAME_KEY = {system:'themeSystem', light:'themeLight', dark:'themeDar
 // title 描述「下一次点击会切到哪态」，因此按当前态映射到下一态的提示文案
 const THEME_NEXT_KEY = {system:'themeNextLight', light:'themeNextDark', dark:'themeNextSystem'};
 const THEME_ORDER = ['system', 'light', 'dark'];
+// 主题色元信息取四组合的底色（出稿契约 §3.1）：外壳写好初始值，合成组合后同步当前值。
+const THEME_COLORS = {
+  'anime-light':'#FDF4F7', 'paper-light':'#FAF7F0',
+  'anime-dark':'#14122B', 'paper-dark':'#1B1917'
+};
 function applyTheme(){
-  document.body.setAttribute('data-ui-theme', ART + '-' + (wantsDark() ? 'dark' : 'light'));
+  const combo = ART + '-' + (wantsDark() ? 'dark' : 'light');
+  document.body.setAttribute('data-ui-theme', combo);
+  const meta = $('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', THEME_COLORS[combo]);
   const b = $('#theme-btn');
   if (!b) return;
   b.setAttribute('aria-label', msg(THEME_NAME_KEY[THEME]));
@@ -252,31 +260,6 @@ const countText = (oneKey, manyKey, n) =>
 
 // 导航项的文案键与视图名的对应关系（与界面语言无关）
 const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
-
-// ---- 吉祥物：四姿态共用一个内联 SVG 骨架，表情/手臂靠外层 class 由 CSS 切换（ADR-0008）。
-// 纯装饰、aria-hidden、不进读屏；配色取自 currentColor 与角色令牌，不写死色值。
-function mascotHTML(pose){
-  return `<span class="mascot mascot--${pose}" aria-hidden="true"><svg viewBox="14 8 58 96" focusable="false">
-  <path class="m-hair" d="M20 44C16 24 24 10 36 10s20 14 16 34c-2 8-5 13-8 17H28c-3-4-6-9-8-17z"/>
-  <path class="m-pony" d="M50 16c10-6 18 0 16 12-1 9-7 15-13 16 3-9 3-19-3-28z"/>
-  <path class="m-face" d="M25 40c0-12 5-20 11-20s11 8 11 20v8c0 10-5 16-11 16s-11-6-11-16z"/>
-  <path class="m-bang" d="M23 38c1-14 6-22 13-22s12 8 13 22c-4-6-8-9-13-9s-9 3-13 9z"/>
-  <path class="m-ribbon" d="M47 17c5-5 11-3 11 2s-6 7-11 2z"/><circle class="m-ribbon" cx="47" cy="19" r="3"/>
-  <g class="m-eye m-eye--idle"><ellipse cx="31" cy="44" rx="2.2" ry="3"/><ellipse cx="41" cy="44" rx="2.2" ry="3"/></g>
-  <g class="m-eye m-eye--ok"><path d="M28 44q3-4 6 0M38 44q3-4 6 0"/></g>
-  <g class="m-eye m-eye--bad"><path d="M28 42l6 3M44 42l-6 3"/></g>
-  <g class="m-eye m-eye--skip"><path d="M28 44h6M38 44h6"/></g>
-  <g class="m-mouth"><path class="m-mouth--idle" d="M33 52q3 2 6 0"/><path class="m-mouth--ok" d="M32 51q4 6 8 0z"/><path class="m-mouth--bad" d="M33 53q3-3 6 0"/><path class="m-mouth--skip" d="M34 52h4"/></g>
-  <path class="m-shirt" d="M24 68q12-7 24 0l1 20H23z"/>
-  <path class="m-denim" d="M24 88h10l1 16h-9z"/>
-  <path class="m-leg" d="M36 88h9l1 16h-9z"/>
-  <path class="m-strap" d="M35 96h11v3H35z"/>
-  <path class="m-sword" d="M58 64L68 100"/>
-  <g class="m-arm m-arm--idle"><path d="M25 72l-5 14"/><path d="M47 72l5 14"/></g>
-  <g class="m-arm m-arm--ok"><path d="M23 70l-9-9"/><path d="M49 70l9-9"/></g>
-  <path class="m-spark m-spark--ok" d="M60 30l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/>
-</svg></span>`;
-}
 
 // 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
 // 所以点当前项既不会重绘、也不会把滚动位置带回顶部
@@ -827,7 +810,6 @@ function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
   return `<section class="card how" aria-labelledby="how-title">
-  ${mascotHTML('idle')}
   <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
   <ol class="how-steps">
     <li>${msg('howStep1')}</li>
@@ -1330,9 +1312,6 @@ function syncReviewCur(){
 function draw(play){
   syncReviewCur();
   const app = $('#app');
-  // 复习复用练习的答题/判定/结算稿面：背景立绘也按练习页口径，不继承统计视图的角色立绘，
-  // 否则纸墨复习页会多出一张统计页立绘，成为第三种视觉语言。
-  app.dataset.bgView = inReview() ? 'practice' : view;
   app.innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
