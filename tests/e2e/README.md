@@ -48,7 +48,7 @@ tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与�
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
                             round / language / language-default / layout / stats / challenge /
-                            review
+                            review / visual-style
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
@@ -90,6 +90,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 复习中途刷新后回到当前复习题与已答进度（判定页、答题页、结算页各一条），复习进度里只存词头与计数、
 调度卡仍只在 `kaishi-fsrs` 里；切到练习或自由挑战再刷新只恢复那个视图、不带出复习进度；
 词头全失效时留在统计视图，判定页记着的词失效时退回该题的答题页；复习结束后再刷新停在统计视图，徽标按调度卡重算。
+`visual-style.spec.ts` 验证视觉风格开关：无偏好时默认二次元、`kaishi-art` 写入与刷新恢复、
+预置纸墨值首屏生效、中英文文案与无障碍名称同步，以及切风格不丢当前视图、题目、进度与已输入内容。
 
 ## 可复用的辅助函数
 
@@ -112,6 +114,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `deckWords(page, n)` / `acceptedReadings(page, word)` | 词表夹具 |
 | `deckEntry(page, word)` | 词条完整数据（含英文义项 `e`），用于断言英文文案来源 |
 | `setLanguage(page, 'en')` / `langButton(page, lang)` | 切换界面语言并等待 `<html lang>` 同步 |
+| `artButton(page)` / `toggleArt(page)` | 视觉风格开关按钮 / 点击切到另一种皮肤 |
+| `readArt(page)` / `expectArt(page, art)` | 读当前皮肤（`anime` / `paper`）/ 断言皮肤与 `aria-pressed` 一致 |
 | `uiStrings(page)` / `cjkStrings(texts)` | 收集界面文案（跳过日语内容与语言开关）/ 找出其中的中日文字符 |
 | `navItem(page, view)` / `navBar(page)` | 某个导航项 / 导航条本身 |
 | `gotoView(page, view)` / `currentView(page)` / `expectCurrentView(page, view)` | 切视图 / 读当前项 / 断言 `aria-current` 落在哪一项 |
