@@ -374,7 +374,7 @@ test.describe('复习答题链路：只练到期的错词', () => {
     await submitAnswer(page, 'わたし');
     expect((await verdict(page)).kind, '「私」应判为答对').toBe('ok');
     const days = await reviewNextDays(page);
-    expect(days, `判定页应显示「下次复习：N 天后」，实际 N=${days}`).toBeGreaterThanOrEqual(1);
+    expect(days, `判定页应显示「下次再见约 N 天」，实际 N=${days}`).toBeGreaterThanOrEqual(1);
 
     const after = ((await storedCards(page)) ?? {})['私'];
     expect(dueMs(after), '答对后该卡的 due 应推到将来').toBeGreaterThan(Date.now());

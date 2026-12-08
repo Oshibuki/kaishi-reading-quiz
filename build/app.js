@@ -15,6 +15,11 @@ const LS = {
 const I18N = {
   zh: {
     title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言', artLabel:'视觉风格开关', artName:'二次元风格',
+    // 导航条三个图标开关的可读名称与提示；主题名随三态变化
+    themeSystem:'主题：跟随系统', themeLight:'主题：浅色', themeDark:'主题：深色',
+    themeNextSystem:'点击切换到跟随系统', themeNextLight:'点击切换到浅色', themeNextDark:'点击切换到深色',
+    artTitle:'切换视觉风格', langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
+    langZhTitle:'切换到中文', langEnTitle:'切换到英文',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
@@ -41,6 +46,7 @@ const I18N = {
     progress:'已完成 {done} / {total}，剩余 {left}',
     quizPrompt:'打出读音（平假名或片假名），回车提交',
     readingLabel:'读音',
+    readingPlaceholder:'平假名或片假名',
     submit:'提交',
     skip:'跳过（输入 s）',
     drop:'不再出现（输入 d）',
@@ -61,10 +67,12 @@ const I18N = {
     // reviewDueJoin 把判定文案与数量变化拼成一次播报（「答对了：…。待复习 0 个」）
     reviewDueChanged:'待复习 {n} 个', reviewStartAnnounce:'开始复习',
     reviewBackAnnounce:'复习结束，待复习 {n} 个', reviewDueJoin:'。',
-    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答
-    reviewProgress:'复习 {done}/{total}', reviewNext:'下次复习：{n} 天后',
-    reviewDoneTitle:'复习结束', reviewDoneSummary:'本次复习 {n} 题，答对 {k} 题，答错 {b} 题。',
-    reviewBack:'返回统计',
+    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答。
+    // 差异文案按出稿契约 §2.5：判定写「下次再见约 N 天」、末条按钮「查看本次结果」，
+    // 结算标题「复习完成」且摘要只报本次答对/答错条数。
+    reviewProgress:'复习 {done}/{total}', reviewNext:'下次再见约 {n} 天',
+    reviewDoneTitle:'复习完成', reviewDoneSummary:'答对 {k} 条，答错 {b} 条。',
+    reviewBack:'返回统计', reviewSeeResults:'查看本次结果',
     // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
     reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
     reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
@@ -97,6 +105,10 @@ const I18N = {
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language', artLabel:'Visual style', artName:'Anime style',
+    themeSystem:'Theme: System', themeLight:'Theme: Light', themeDark:'Theme: Dark',
+    themeNextSystem:'Click to switch to System', themeNextLight:'Click to switch to Light', themeNextDark:'Click to switch to Dark',
+    artTitle:'Switch visual style', langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
+    langZhTitle:'Switch to Chinese', langEnTitle:'Switch to English',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     howTitle:'How it works',
@@ -122,6 +134,7 @@ const I18N = {
     progress:'{done} of {total} done, {left} left',
     quizPrompt:'Type the reading (hiragana or katakana), then press Enter',
     readingLabel:'Reading',
+    readingPlaceholder:'Hiragana or katakana',
     submit:'Submit',
     skip:'Skip (type s)',
     drop:'Skip for this round (type d)',
@@ -139,12 +152,12 @@ const I18N = {
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
     reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
     reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
-    // 复习答题页：一天才算一天，1 天用单数，其余用复数
+    // 复习答题页：1 天用单数，其余用复数；英文文案与中文 §2.5 对齐，已确认定稿。
     reviewProgress:'Review {done}/{total}',
-    reviewNextOne:'Next review: in {n} day', reviewNext:'Next review: in {n} days',
+    reviewNextOne:'See you again in about {n} day', reviewNext:'See you again in about {n} days',
     reviewDoneTitle:'Review complete',
-    reviewDoneSummary:'{n} reviewed: {k} correct, {b} wrong.',
-    reviewBack:'Back to stats',
+    reviewDoneSummary:'{k} correct, {b} wrong.',
+    reviewBack:'Back to stats', reviewSeeResults:'See these results',
     reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
     reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
     reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
@@ -185,6 +198,54 @@ let ART = (() => {
   const saved = LS.g('kaishi-art', null);
   return saved === 'anime' || saved === 'paper' ? saved : 'anime';
 })();
+// 主题偏好三态：默认跟随系统；与视觉风格正交，两者合成为 data-ui-theme 四值。
+// 组合挂在 body 上：documentElement 的旧 data-art 色值规则由清理工单再删，互不影响。
+let THEME = (() => {
+  const saved = LS.g('kaishi-theme', null);
+  return saved === 'system' || saved === 'light' || saved === 'dark' ? saved : 'system';
+})();
+const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const wantsDark = () => THEME === 'dark' || (THEME === 'system' && !!(DARK_QUERY && DARK_QUERY.matches));
+// 主题开关的图标与可读名称：跟随系统用显示器、浅色用太阳、深色用月亮
+const THEME_ICON = {
+  system:'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  light:'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
+  dark:'<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
+};
+const THEME_NAME_KEY = {system:'themeSystem', light:'themeLight', dark:'themeDark'};
+// title 描述「下一次点击会切到哪态」，因此按当前态映射到下一态的提示文案
+const THEME_NEXT_KEY = {system:'themeNextLight', light:'themeNextDark', dark:'themeNextSystem'};
+const THEME_ORDER = ['system', 'light', 'dark'];
+// 主题色元信息取当前组合 computed --surface：单点权威在 CSS/令牌，外壳只写 JS 启动前的兜底值。
+function applyTheme(){
+  const combo = ART + '-' + (wantsDark() ? 'dark' : 'light');
+  document.body.setAttribute('data-ui-theme', combo);
+  const meta = $('meta[name="theme-color"]');
+  if (meta) {
+    const surface = getComputedStyle(document.body).getPropertyValue('--surface').trim();
+    if (surface) meta.setAttribute('content', surface);
+  }
+  const b = $('#theme-btn');
+  if (!b) return;
+  b.setAttribute('aria-label', msg(THEME_NAME_KEY[THEME]));
+  b.setAttribute('title', msg(THEME_NEXT_KEY[THEME]));
+  b.innerHTML = THEME_ICON[THEME];
+}
+function setTheme(theme){
+  if (theme !== 'system' && theme !== 'light' && theme !== 'dark') return;
+  THEME = theme;
+  LS.s('kaishi-theme', theme);
+  applyTheme();
+}
+function cycleTheme(){
+  setTheme(THEME_ORDER[(THEME_ORDER.indexOf(THEME) + 1) % THEME_ORDER.length]);
+}
+// 跟随系统态要在系统深浅变化时实时换色；手动固定态不受影响。
+if (DARK_QUERY) {
+  const onSchemeChange = () => { if (THEME === 'system') applyTheme(); };
+  if (DARK_QUERY.addEventListener) DARK_QUERY.addEventListener('change', onSchemeChange);
+  else if (DARK_QUERY.addListener) DARK_QUERY.addListener(onSchemeChange);
+}
 // 文案查表：msg 取一条，fmt 再替换 {name} 占位符
 const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
 const fmt = (k, vars) => {
@@ -199,31 +260,6 @@ const countText = (oneKey, manyKey, n) =>
 // 导航项的文案键与视图名的对应关系（与界面语言无关）
 const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
 
-// ---- 吉祥物：四姿态共用一个内联 SVG 骨架，表情/手臂靠外层 class 由 CSS 切换（ADR-0008）。
-// 纯装饰、aria-hidden、不进读屏；配色取自 currentColor 与角色令牌，不写死色值。
-function mascotHTML(pose){
-  return `<span class="mascot mascot--${pose}" aria-hidden="true"><svg viewBox="14 8 58 96" focusable="false">
-  <path class="m-hair" d="M20 44C16 24 24 10 36 10s20 14 16 34c-2 8-5 13-8 17H28c-3-4-6-9-8-17z"/>
-  <path class="m-pony" d="M50 16c10-6 18 0 16 12-1 9-7 15-13 16 3-9 3-19-3-28z"/>
-  <path class="m-face" d="M25 40c0-12 5-20 11-20s11 8 11 20v8c0 10-5 16-11 16s-11-6-11-16z"/>
-  <path class="m-bang" d="M23 38c1-14 6-22 13-22s12 8 13 22c-4-6-8-9-13-9s-9 3-13 9z"/>
-  <path class="m-ribbon" d="M47 17c5-5 11-3 11 2s-6 7-11 2z"/><circle class="m-ribbon" cx="47" cy="19" r="3"/>
-  <g class="m-eye m-eye--idle"><ellipse cx="31" cy="44" rx="2.2" ry="3"/><ellipse cx="41" cy="44" rx="2.2" ry="3"/></g>
-  <g class="m-eye m-eye--ok"><path d="M28 44q3-4 6 0M38 44q3-4 6 0"/></g>
-  <g class="m-eye m-eye--bad"><path d="M28 42l6 3M44 42l-6 3"/></g>
-  <g class="m-eye m-eye--skip"><path d="M28 44h6M38 44h6"/></g>
-  <g class="m-mouth"><path class="m-mouth--idle" d="M33 52q3 2 6 0"/><path class="m-mouth--ok" d="M32 51q4 6 8 0z"/><path class="m-mouth--bad" d="M33 53q3-3 6 0"/><path class="m-mouth--skip" d="M34 52h4"/></g>
-  <path class="m-shirt" d="M24 68q12-7 24 0l1 20H23z"/>
-  <path class="m-denim" d="M24 88h10l1 16h-9z"/>
-  <path class="m-leg" d="M36 88h9l1 16h-9z"/>
-  <path class="m-strap" d="M35 96h11v3H35z"/>
-  <path class="m-sword" d="M58 64L68 100"/>
-  <g class="m-arm m-arm--idle"><path d="M25 72l-5 14"/><path d="M47 72l5 14"/></g>
-  <g class="m-arm m-arm--ok"><path d="M23 70l-9-9"/><path d="M49 70l9-9"/></g>
-  <path class="m-spark m-spark--ok" d="M60 30l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/>
-</svg></span>`;
-}
-
 // 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
 // 所以点当前项既不会重绘、也不会把滚动位置带回顶部
 function renderNav(){
@@ -237,14 +273,19 @@ function renderNav(){
   }
 }
 
-// 只切换 data-art 属性：令牌随属性层叠，语言切换时在这里同步按钮文案
+// 切换视觉风格：令牌随属性层叠，图标按钮的可读名称与提示在这里同步
 function applyArt(){
   document.documentElement.setAttribute('data-art', ART);
+  // 视觉风格是主题组合的一维：切风格时同步重算 body 上的四值组合。
+  applyTheme();
   const b = $('#art-btn');
   if (!b) return;
   b.setAttribute('aria-pressed', String(ART === 'anime'));
   b.setAttribute('aria-label', msg('artLabel'));
-  b.textContent = msg('artName');
+  b.setAttribute('title', msg('artTitle'));
+  // 调色板图标之外的文字只放在 sr-only 里，供读屏与无样式回退，不占导航宽度
+  const name = b.querySelector('.sr-only');
+  if (name) name.textContent = msg('artName');
 }
 function setArt(art){
   if (art !== 'anime' && art !== 'paper') return;
@@ -258,7 +299,12 @@ function applyLang(){
   $('#title').textContent = msg('h1');
   $('#sub').textContent = msg('sub');
   $('.lang').setAttribute('aria-label', msg('langGroup'));
-  for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+  for (const b of document.querySelectorAll('.lang-btn')) {
+    const zh = b.dataset.lang === 'zh';
+    b.setAttribute('aria-pressed', String(zh === (LANG === 'zh')));
+    b.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
+    b.setAttribute('title', msg(zh ? 'langZhTitle' : 'langEnTitle'));
+  }
   // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
   const gh = $('#gh-link'), ghText = $('#gh-text');
   gh.setAttribute('aria-label', msg('githubLabel'));
@@ -763,7 +809,6 @@ function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
   return `<section class="card how" aria-labelledby="how-title">
-  ${mascotHTML('idle')}
   <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
   <ol class="how-steps">
     <li>${msg('howStep1')}</li>
@@ -817,19 +862,25 @@ function chTopHTML(){
   const left = chal.deadline
     ? `<p class="meta">${msg('chRemaining')} <span class="ch-time" id="ch-time" data-chal="remaining">${mmss(chal.deadline - Date.now())}</span></p>`
     : '';
-  return `<p class="meta" data-chal="progress">${fmt('chProgress', {n: chal.total, k: chal.ok})}</p>
+  return `<p class="meta quiz-progress" data-chal="progress">${fmt('chProgress', {n: chal.total, k: chal.ok})}</p>
 ${left}
 <p class="hint" data-chal="conditions">${fmt('chConditions', {list: chConditionsText()})}</p>`;
+}
+
+/** 练习与挑战答题共用的读音字段：标签、输入框与提交按钮，避免两处 markup 各自漂移。 */
+function answerFieldsHTML(){
+  return `<label class="ans-label" for="in">${msg('readingLabel')}</label>
+<form id="qf" class="ans" autocomplete="off">
+  <span class="ans-field"><input id="in" lang="ja" aria-label="${msg('readingLabel')}" placeholder="${msg('readingPlaceholder')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></span>
+  <button class="btn primary" type="submit">${msg('submit')}</button>
+</form>`;
 }
 
 function chQuizHTML(){
   return `${chTopHTML()}
 <p class="prompt">${msg('quizPrompt')}</p>
-<h2 class="head" lang="ja">${headText(cur.d)}</h2>
-<form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
-  <button class="btn primary" type="submit">${msg('submit')}</button>
-</form>
+<h2 class="head quiz-head" lang="ja">${headText(cur.d)}</h2>
+${answerFieldsHTML()}
 <p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="ch-end">${msg('chEnd')}</button></p>`;
 }
 
@@ -858,20 +909,17 @@ function quizHTML(){
   const pct = Math.round(done * 100 / n);
   // 复习进度标成「复习 N/M」：复习没有「第几题」的轮次感，只有本次要复习多少条
   const meta = rv
-    ? `<p class="meta" data-review="progress">${fmt('reviewProgress', {done, total: n})}</p>`
-    : `<p class="meta">${fmt('progress', {done, total, left: Q.length})}</p>`;
+    ? `<p class="meta quiz-progress" data-review="progress">${fmt('reviewProgress', {done, total: n})}</p>`
+    : `<p class="meta quiz-progress">${fmt('progress', {done, total, left: Q.length})}</p>`;
   // 复习只允许作答：不给跳过与「不再出现」，返回按钮结束复习回统计
   const keys = rv
     ? `<p class="keys"><button class="link" type="button" data-act="review-back">${msg('reviewBack')}</button></p>`
     : `<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
   return `<div class="bar"><i style="width:${pct}%"></i></div>
 ${meta}
-<p class="prompt">${msg('quizPrompt')}${mascotHTML('idle')}</p>
-<h2 class="head" lang="ja">${headText(cur.d)}</h2>
-<form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
-  <button class="btn primary" type="submit">${msg('submit')}</button>
-</form>
+<p class="prompt">${msg('quizPrompt')}</p>
+<h2 class="head quiz-head" lang="ja">${headText(cur.d)}</h2>
+${answerFieldsHTML()}
 ${keys}`;
 }
 
@@ -927,12 +975,12 @@ function answerHTML(){
   const nav = inChallenge
     ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${msg('chEnd')}</button></div>`
     : inRev
-      ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${revLast ? msg('seeResults') : msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="review-back">${msg('reviewBack')}</button></div>`
+      ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${revLast ? msg('reviewSeeResults') : msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="review-back">${msg('reviewBack')}</button></div>`
       : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
   ${inChallenge ? chTopHTML() : ''}
-  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span>${mascotHTML(L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad')}<div><h3>${title}</h3>${you}${nextLine}</div></div>
-  <h2 class="head sm" lang="ja">${headText(d)}</h2>
+  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}${nextLine}</div></div>
+  <h2 class="head sm quiz-head" lang="ja">${headText(d)}</h2>
   <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
   <ol class="rd-list">${rows}</ol>
   ${nav}
@@ -1264,7 +1312,6 @@ function syncReviewCur(){
 function draw(play){
   syncReviewCur();
   const app = $('#app');
-  app.dataset.bgView = view;  // 供 CSS 按视图切换背景立绘（统计 / 自由挑战）
   app.innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
@@ -1299,6 +1346,8 @@ document.addEventListener('click', e => {
   // 时间已到：自由挑战视图里的下一次事件先结算，不让挑战继续；
   // 人在别的视图时不该被吞掉点击
   if (view === 'challenge' && chEndIfExpired()) return;
+  const tb = e.target.closest('[data-theme-toggle]');
+  if (tb) return cycleTheme();
   const lb = e.target.closest('[data-lang]');
   if (lb) return setLang(lb.dataset.lang);
   const ab = e.target.closest('[data-art-toggle]');

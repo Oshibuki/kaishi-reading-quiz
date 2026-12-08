@@ -62,14 +62,23 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(files_of(out), [
                 'assets/app.css',
                 'assets/app.js',
-                'assets/art/challenge-character.webp',
-                'assets/art/stats-character.webp',
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck.js',
                 'assets/vendor/fsrs.esm.js',
                 'index.html',
             ])
+            self.assertFalse((out / 'assets' / 'art').exists(),
+                             '四主题不再使用立绘，产物不应含 assets/art/ 资源')
+
+    def test_site_never_ships_character_art(self):
+        """旧双皮肤的背景立绘已从构建移除，连空目录都不该留在产物里。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            art = [p for p in out.rglob('*') if 'art' in p.relative_to(out).parts]
+            self.assertEqual(art, [], f'产物里不应有立绘资源，实际：{art}')
 
     def test_shipped_script_is_a_module_that_imports_deck_and_fetches_audio_by_key(self):
         """脚本变成 ES Module：DECK 从 deck.js 导入，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。"""

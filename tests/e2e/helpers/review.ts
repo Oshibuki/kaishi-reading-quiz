@@ -10,7 +10,7 @@ import { expectStats } from './stats';
  * - 数量为 0 时按钮禁用并显示空态文案；数量口径只认调度卡里 `due <= 现在` 的条数
  * - 点「开始复习」进入复习答题页：它是统计视图内的模式（导航仍停在「统计」），
  *   只出到期的词条，进度标成 `[data-review="progress"]` 的「复习 N/M」
- * - 判定页在印章下方多一行 `[data-review="next"]`：「下次复习：N 天后」
+ * - 判定页在印章下方多一行 `[data-review="next"]`：「下次再见约 N 天」
  * - 「返回统计」是 `[data-act="review-back"]`，结束复习回到统计视图
  * - 调度卡按规范词头存在 `STORAGE.fsrs`（`kaishi-fsrs`）里，日期是 epoch 毫秒
  *
@@ -130,14 +130,14 @@ export async function reviewProgress(page: Page): Promise<{ done: number; total:
   return { done: Number(match![1]), total: Number(match![2]) };
 }
 
-/** 判定页「下次复习：N 天后」里的天数。 */
+/** 判定页「下次再见约 N 天」里的天数。 */
 export async function reviewNextDays(page: Page): Promise<number> {
   const box = page.locator('[data-review="next"]');
-  await expect(box, '复习判定页应显示下次复习时间').toBeVisible();
+  await expect(box, '复习判定页应显示下次再见时间').toBeVisible();
   const text = (await box.innerText()).trim();
   const match =
-    text.match(/下次复习：\s*(\d+)\s*天后/) ?? text.match(/Next review:\s*in\s*(\d+)\s*days?/);
-  expect(match, `下次复习文案不符合预期：${text}`).not.toBeNull();
+    text.match(/下次再见约\s*(\d+)\s*天/) ?? text.match(/See you again in about\s*(\d+)\s*days?/);
+  expect(match, `下次再见文案不符合预期：${text}`).not.toBeNull();
   return Number(match![1]);
 }
 
@@ -158,19 +158,23 @@ export async function reviewBack(page: Page): Promise<void> {
   await expectStats(page);
 }
 
-/** 复习结算页的答对/答错数（读结算文案里的数字）。 */
+/**
+ * 复习结算页的答对/答错数。契约 §2.5 的摘要只报「答对 K 条，答错 B 条」，不再报总题数；
+ * 复习没有跳过，本次总条数就是两者之和，仍由页面可见数字推得，不读会话内部状态。
+ */
 export async function reviewDoneNumbers(
   page: Page,
 ): Promise<{ total: number; ok: number; bad: number }> {
   await expect(page.locator('#app h2.head'), '复习结束后应显示复习结算页').toHaveText(
-    /复习结束|Review complete/,
+    /复习完成|Review complete/,
   );
   const text = (await page.locator('#app .lede').first().innerText()).trim();
   const match =
-    text.match(/本次复习\s*(\d+)\s*题，答对\s*(\d+)\s*题，答错\s*(\d+)\s*题/) ??
-    text.match(/(\d+)\s+reviewed:\s*(\d+)\s+correct,\s*(\d+)\s+wrong/);
+    text.match(/答对\s*(\d+)\s*条，答错\s*(\d+)\s*条/) ??
+    text.match(/(\d+)\s+correct,\s*(\d+)\s+wrong/);
   expect(match, `复习结算文案不符合预期：${text}`).not.toBeNull();
-  return { total: Number(match![1]), ok: Number(match![2]), bad: Number(match![3]) };
+  const ok = Number(match![1]), bad = Number(match![2]);
+  return { total: ok + bad, ok, bad };
 }
 
 /**
