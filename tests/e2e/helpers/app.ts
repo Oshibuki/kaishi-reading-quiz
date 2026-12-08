@@ -18,18 +18,18 @@ export type Language = 'zh' | 'en';
 /** 视觉风格：二次元或纸墨。 */
 export type Art = 'anime' | 'paper';
 
-/** 顶部语言开关里的某个按钮。 */
-export function langButton(page: Page, lang: Language): Locator {
-  return page.locator(`[data-lang="${lang}"]`);
+/** 顶部语言开关：单枚循环按钮，可见字形是当前界面语言。 */
+export function langToggle(page: Page): Locator {
+  return page.locator('[data-lang-toggle]');
 }
 
-/** 点击语言开关并等待 `<html lang>` 同步为新语言。 */
+/** 切到目标界面语言并等待 `<html lang>` 同步；已是目标语言时不点击（按钮是循环开关）。 */
 export async function setLanguage(page: Page, lang: Language): Promise<void> {
-  await langButton(page, lang).click();
-  await expect(page.locator('html'), `切到 ${lang} 后 <html lang> 应同步`).toHaveAttribute(
-    'lang',
-    lang === 'en' ? 'en' : 'zh-CN',
-  );
+  const want = lang === 'en' ? 'en' : 'zh-CN';
+  if ((await page.locator('html').getAttribute('lang')) !== want) {
+    await langToggle(page).click();
+  }
+  await expect(page.locator('html'), `切到 ${lang} 后 <html lang> 应同步`).toHaveAttribute('lang', want);
 }
 
 /** 顶部工具条里的视觉风格开关按钮。 */
@@ -90,7 +90,7 @@ export async function uiStrings(page: Page, selector = '#app'): Promise<string[]
           if (text) out.push(text);
         } else if (child.nodeType === Node.ELEMENT_NODE) {
           const el = child as HTMLElement;
-          if (el.matches('[lang="ja"], [data-lang], script, style, kbd')) continue;
+          if (el.matches('[lang="ja"], [data-lang-toggle], script, style, kbd')) continue;
           walk(el);
         }
       }

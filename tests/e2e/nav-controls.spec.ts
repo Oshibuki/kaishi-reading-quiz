@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
+  langToggle,
   openApp,
   readStored,
   settings,
@@ -20,7 +21,6 @@ type Art = 'anime' | 'paper';
 
 const themeButton = (page: Page): Locator => page.locator('[data-theme-toggle]');
 const artToggle = (page: Page): Locator => page.locator('[data-art-toggle]');
-const langToggle = (page: Page, lang: 'zh' | 'en'): Locator => page.locator(`[data-lang="${lang}"]`);
 const tallyLine = (page: Page): Locator => page.locator('#tally');
 
 /** 主题按钮的可读名称随三态变化；这是用户（含读屏）能看到的状态。 */
@@ -73,13 +73,13 @@ test.describe('四组合下的导航条配色', () => {
 
 test.describe('控件圆角按 D3 随组合变化', () => {
   for (const { combo, art, theme, scheme } of CASES) {
-    test(`${combo}：图标开关与语言分段控件圆角取该组合形状阶`, async ({ page }) => {
+    test(`${combo}：图标开关与语言开关圆角取该组合形状阶`, async ({ page }) => {
       await openWide(page, art, theme, scheme);
       const radius = combo.startsWith('anime') ? '8px' : '4px';
       for (const [name, locator] of [
         ['主题开关', themeButton(page)],
         ['风格开关', artToggle(page)],
-        ['语言分段', page.locator('.lang')],
+        ['语言开关', langToggle(page)],
       ] as const) {
         const actual = await locator.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
         expect(actual, `${combo} 的${name}圆角期望 ${radius}，实际：${actual}`).toBe(radius);
@@ -94,8 +94,7 @@ test.describe('三个图标开关的可读名称与键盘操作', () => {
     for (const [name, control] of [
       ['主题', themeButton(page)],
       ['风格', artToggle(page)],
-      ['语言中文', langToggle(page, 'zh')],
-      ['语言英文', langToggle(page, 'en')],
+      ['语言', langToggle(page)],
     ] as const) {
       const label = await control.getAttribute('aria-label');
       const title = await control.getAttribute('title');
@@ -105,6 +104,9 @@ test.describe('三个图标开关的可读名称与键盘操作', () => {
       expect(box!.height, `${name}图标高度应不小于 44px，实际：${box!.height}`).toBeGreaterThanOrEqual(44);
       expect(box!.width, `${name}图标宽度应不小于 44px，实际：${box!.width}`).toBeGreaterThanOrEqual(44);
     }
+    await expect(langToggle(page), '语言开关是循环按钮，不该有两态的 aria-pressed').not.toHaveAttribute(
+      'aria-pressed',
+    );
   });
 
   test('主题开关在跟随系统 / 浅色 / 深色间循环，名称随之更新', async ({ page }) => {
@@ -139,7 +141,7 @@ test.describe('三个图标开关的可读名称与键盘操作', () => {
     await page.keyboard.press('Space');
     await expect(page.locator('html'), '空格应切换风格').toHaveAttribute('data-art', 'paper');
 
-    await langToggle(page, 'en').focus();
+    await langToggle(page).focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('html'), '回车应切换语言').toHaveAttribute('lang', 'en');
   });
@@ -154,7 +156,7 @@ test.describe('三个图标开关的可读名称与键盘操作', () => {
     const bgAfter = await navBar(page).evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(bgAfter, '切主题与风格后顶栏底色应变化').not.toBe(bgBefore);
 
-    await langToggle(page, 'en').click();
+    await langToggle(page).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     const bgAfterLang = await navBar(page).evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(bgAfterLang, '切语言不该改变主题组合的底色').toBe(bgAfter);
@@ -188,7 +190,7 @@ test.describe('导航布局与累计统计', () => {
         ).toBe(true);
         expect(box!.right, `${width}px 导航项不该伸出视口`).toBeLessThanOrEqual(width);
       }
-      for (const control of [themeButton(page), artToggle(page), langToggle(page, 'en')]) {
+      for (const control of [themeButton(page), artToggle(page), langToggle(page)]) {
         const box = await boxOf(control);
         expect(box!.right, `${width}px 开关不该伸出视口`).toBeLessThanOrEqual(width);
       }
