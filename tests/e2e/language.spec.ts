@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   openApp,
-  langButton,
+  langToggle,
   setLanguage,
   uiStrings,
   cjkStrings,
@@ -27,22 +27,40 @@ import {
 } from './helpers/quiz';
 
 test.describe('语言开关', () => {
-  test('顶部有「中文 / EN」开关，点 EN 后标题与 html lang 变为英文', async ({ page }) => {
+  test('语言区只有一枚图标按钮，中/A 显示当前语言且点击循环切换', async ({ page }) => {
     await openApp(page);
+    const button = page.locator('[data-lang-toggle]');
 
-    await expect(langButton(page, 'zh')).toHaveText('中文');
-    await expect(langButton(page, 'en')).toHaveText('EN');
-    await expect(langButton(page, 'zh')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button, '导航语言区应只有一枚按钮').toHaveCount(1);
+    await expect(page.locator('[data-lang]'), '不应再有「中 / A」两态分段按钮').toHaveCount(0);
+    await expect(button, '中文态可见字形应为「中」').toHaveText('中');
+    await expect(button, '不应保留两态按钮的 aria-pressed').not.toHaveAttribute('aria-pressed');
+    const glyphSize = await button.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(glyphSize, `字形应与图标一致（18–20px），实际：${glyphSize}px`).toBeGreaterThanOrEqual(18);
+    expect(glyphSize, `字形应小到与图标一致（18–20px），实际：${glyphSize}px`).toBeLessThanOrEqual(20);
+    await expect(button, '中文态可读名称应说明当前语言').toHaveAttribute('aria-label', '界面语言：中文');
+    await expect(button, '中文态提示应说明点击动作').toHaveAttribute('title', '点击切换到英文');
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
 
-    await setLanguage(page, 'en');
+    await button.click();
 
-    await expect(langButton(page, 'en')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(button, '英文态可见字形应为「A」').toHaveText('A');
+    await expect(button, '英文态可读名称应用英文说明当前语言').toHaveAttribute(
+      'aria-label',
+      'Interface language: English',
+    );
+    await expect(button, '英文态提示应用英文说明点击动作').toHaveAttribute(
+      'title',
+      'Click to switch to Chinese',
+    );
     await expect(page.getByRole('heading', { name: 'Reading Practice' })).toBeVisible();
     await expect(page).toHaveTitle('Kaishi Reading Practice');
 
-    await setLanguage(page, 'zh');
+    await button.click();
 
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(button, '再次点击应回到中文字形').toHaveText('中');
     await expect(page.getByRole('heading', { name: '读音练习' })).toBeVisible();
     await expect(page).toHaveTitle('Kaishi 读音练习');
   });
@@ -310,7 +328,11 @@ test.describe('语言选择的记忆', () => {
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: 'Reading Practice' })).toBeVisible();
-    await expect(langButton(page, 'en')).toHaveAttribute('aria-pressed', 'true');
+    await expect(langToggle(page), '刷新后字形应仍是英文态的「A」').toHaveText('A');
+    await expect(langToggle(page), '刷新后可读名称应是英文').toHaveAttribute(
+      'aria-label',
+      'Interface language: English',
+    );
   });
 
   test('预置英文后再切回中文，刷新后保持中文', async ({ page }) => {

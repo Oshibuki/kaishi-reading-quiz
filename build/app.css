@@ -103,22 +103,16 @@ body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
-/* 图标开关：主题与风格各一枚圆角图标按钮，语言收进「中 / A」两态分段控件。
-   全部 44×44 触控目标，配色只引用角色层令牌。 */
+/* 图标开关：主题、风格、界面语言各一枚圆角图标按钮，共用 44×44 触控目标。
+   配色只引用角色层令牌；界面语言沿用 ADR-0009 的「中 / A」字形，不引入图标资源。 */
 .icon-btn{font:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:1px solid transparent;border-radius:var(--shape-sm);color:var(--on-surface);cursor:pointer}
 .icon-btn svg{width:24px;height:24px;flex:none}
 .icon-btn:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
 /* 视觉风格：调色板图标，aria-pressed=true 表示二次元 */
 .icon-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-/* 用内描边而不是 border：分段控件整体仍是 44px 高，不会把导航条撑成 46px */
-.lang{display:inline-flex;flex:none;border-radius:var(--shape-sm);box-shadow:inset 0 0 0 1px var(--outline-variant);overflow:hidden}
-.lang-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:0;color:var(--on-surface-variant);cursor:pointer}
-/* 可见字形写在伪元素上；DOM 里保留语言全名，供读屏与无样式回退使用 */
-.lang-btn::before{font-weight:700}
-.lang-btn[data-lang=zh]::before{content:"中"}
-.lang-btn[data-lang=en]::before{content:"A"}
-.lang-btn+.lang-btn{border-left:1px solid var(--outline-variant)}
-.lang-btn[aria-pressed=true]{background:var(--primary);color:var(--on-primary)}
+/* 界面语言：单枚循环按钮。字形缩到与 24px 图标相当，命中区仍是 .icon-btn 的 44×44；
+   可读名称与提示由脚本同步当前语言与点击动作，按钮本身没有 aria-pressed。 */
+.lang-btn{font-size:19px;font-weight:700}
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0;position:relative}

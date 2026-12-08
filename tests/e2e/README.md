@@ -37,7 +37,7 @@ npm run check                     # 构建脚本测试 + npm test，CI 跑的就
 ```
 playwright.config.ts        测试配置（无头、超时、静态服务器根目录 dist/）
 tests/e2e/static-server.js  只读静态服务器
-tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置
+tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置、语言/风格开关
 tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与滚动、导航行位置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
@@ -60,8 +60,10 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 以及调度器随站点本地提供——断网（只放行 `127.0.0.1`）加载页面时 `assets/vendor/fsrs.esm.js` 由页面脚本自己 import 到，
 能建出第一张调度卡，且全程没有外部请求。
 
-`language*.spec.ts` 验证中英文切换：英文模式下各页与页脚文案、词头与读音保持日语、状态不丢、选择记忆、
-缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
+`language*.spec.ts` 验证中英文切换：导航里单枚语言图标按钮显示当前界面语言（中文态「中」、英文态「A」）、
+点击一次循环切换、可读名称与提示说明当前语言及点击动作、没有两态按钮的 `aria-pressed`；以及英文模式下
+各页与页脚文案、词头与读音保持日语、状态不丢、选择记忆、缺少英文内容时的占位符，与首次访问按浏览器语言
+选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
 `layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本与页脚不横向溢出。
 `footer.spec.ts` 验证页脚的仓库链接：三个视图都可见、指向仓库根目录、在新标签页打开并带
 `rel="noopener noreferrer"`，以及链接文案与无障碍名称跟随界面语言。
@@ -99,7 +101,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 预置纸墨值首屏生效、中英文文案与无障碍名称同步，以及切风格不丢当前视图、题目、进度与已输入内容。
 `theme-tokens.spec.ts` 验证四组合角色色值落到真实元素、主题三态持久化与跟随系统，
 以及次按钮描边对底色 ≥3.2:1（ADR-0006）、主按钮文字过 AA。
-`nav-controls.spec.ts` 验证三个图标开关的可读名称、键盘操作与循环切换、窄屏隐藏累计统计、导航项不溢出。
+`nav-controls.spec.ts` 验证主题、风格、语言三枚图标开关的可读名称、44px 触控目标、键盘操作与循环切换、
+四组合形状阶圆角、窄屏隐藏累计统计、导航项不溢出。
 `answer-four-theme.spec.ts`、`verdict-done-four-theme.spec.ts`、`stats-challenge-four-theme.spec.ts`、
 `review-four-theme.spec.ts` 分别覆盖答题、判定/结算、统计/自由挑战、复习流程在四组合与
 320 / 390 / 720 / 1440 宽度下的色值、对比度、布局与触控目标。
@@ -125,7 +128,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `progress(page)` / `missedWords(page)` | 本轮进度 / 结算页错词 |
 | `deckWords(page, n)` / `acceptedReadings(page, word)` | 词表夹具 |
 | `deckEntry(page, word)` | 词条完整数据（含英文义项 `e`），用于断言英文文案来源 |
-| `setLanguage(page, 'en')` / `langButton(page, lang)` | 切换界面语言并等待 `<html lang>` 同步 |
+| `setLanguage(page, 'en')` / `langToggle(page)` | 切到目标界面语言并等待 `<html lang>` 同步（已是目标语言则不点击）/ 单枚循环语言按钮 |
 | `artButton(page)` / `toggleArt(page)` | 视觉风格开关按钮 / 点击切到另一种皮肤 |
 | `readArt(page)` / `expectArt(page, art)` | 读当前皮肤（`anime` / `paper`）/ 断言皮肤与 `aria-pressed` 一致 |
 | `readToken(page, '--token')` | 读取 documentElement 上 CSS 令牌的计算值（trim 前后空格、缺失抛错） |
