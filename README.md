@@ -61,7 +61,7 @@ python3 build/build.py site
 ```
 
 - `data` 把词条写成 `data/deck.json`（一条一行，更新卡包时 diff 可读），录音写成 `data/audio/<key>.mp3`，并删掉数据里已不存在的旧录音。默认输出到 `data`，可用 `--out` 改。
-- `site` 读 `data/` 与 `build/`，每次整目录重建 `dist/`（`--data` / `--out` 可改）。`dist/` 是生成产物，不入库。
+- `site` 读 `data/` 与 `build/`，增量组装 `dist/`：逐个比对产物内容，只有变化的文件才写入，未变的录音保持原文件不被重写；数据里已删除的录音与上次残留的多余文件仍会清掉（`--data` / `--out` 可改）。`dist/` 是生成产物，不入库。
 - `data --from-html <旧页面>` 是一次性迁移路径：从旧版单文件页面里抽出 `DECK` / `AUDIO` 重建 `data/`。仓库里的数据早已迁完，只有再导入一份旧页面时才用得到。
 
 依赖：

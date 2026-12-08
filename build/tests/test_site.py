@@ -4,6 +4,7 @@
 不导入构建模块，也不断言 build.py 的内部实现细节。
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -127,10 +128,75 @@ class SiteCommandTest(unittest.TestCase):
             # 上次构建残留的资源与半成品都不应留下来
             (out / 'assets' / 'audio' / 'stale.mp3').write_bytes(b'stale')
             (out / 'assets' / 'old.js').write_text('old', encoding='utf-8')
+            (out / 'assets' / 'old-dir').mkdir()
+            (out / 'assets' / 'old-dir' / 'x.txt').write_text('x', encoding='utf-8')
             self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
             self.assertEqual({p.relative_to(out).as_posix(): p.read_bytes()
                               for p in out.rglob('*') if p.is_file()},
                              first, '重新构建应清掉上一次的产物')
+            self.assertFalse((out / 'assets' / 'old-dir').exists(), '空掉的旧目录也不该残留')
+
+    def test_unchanged_output_files_survive_a_rerun_without_being_rewritten(self):
+        """同样的输入再构建一次：不删目录、不重写文件，连输出目录的 inode 都不变。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = fixture_data(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            stamp = 1_600_000_000_000_000_000
+            for p in out.rglob('*'):
+                if p.is_file():
+                    os.utime(p, ns=(stamp, stamp))
+            before = {p.relative_to(out).as_posix(): p.stat().st_mtime_ns
+                      for p in out.rglob('*') if p.is_file()}
+            dir_inode = out.stat().st_ino
+
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+            after = {p.relative_to(out).as_posix(): p.stat().st_mtime_ns
+                     for p in out.rglob('*') if p.is_file()}
+            self.assertEqual(after, before, '输入没变时每个产物都该保持原文件，不被重写')
+            self.assertEqual(out.stat().st_ino, dir_inode, '不该整目录删除再重建')
+
+    def test_changed_added_and_removed_recordings_only_touch_their_own_files(self):
+        """录音改内容/新增/删除时只动相关文件，其余保留；最终产物与全新构建逐字节一致。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = fixture_data(td)
+            (data / 'audio' / '3.mp3').write_bytes(MP3 + b'3')
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            stamp = 1_600_000_000_000_000_000
+            for p in out.rglob('*'):
+                if p.is_file():
+                    os.utime(p, ns=(stamp, stamp))
+
+            (data / 'audio' / '1.mp3').write_bytes(MP3 + b'changed')
+            (data / 'audio' / '4.mp3').write_bytes(MP3 + b'4')
+            (data / 'audio' / '3.mp3').unlink()
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            audio = out / 'assets' / 'audio'
+            self.assertEqual((audio / '1.mp3').read_bytes(), MP3 + b'changed')
+            self.assertNotEqual((audio / '1.mp3').stat().st_mtime_ns, stamp, '改动的录音应被重写')
+            self.assertEqual((audio / '2.mp3').read_bytes(), MP3 + b'2')
+            self.assertEqual((audio / '2.mp3').stat().st_mtime_ns, stamp, '未变的录音不该被重写')
+            self.assertEqual((audio / '4.mp3').read_bytes(), MP3 + b'4')
+            self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
+            for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
+                        'assets/vendor/fsrs.esm.js'):
+                self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
+
+            fresh = td / 'fresh'
+            self.assertEqual(run_site('--data', data, '--out', fresh).returncode, 0)
+            self.assertEqual(
+                {p.relative_to(out).as_posix(): p.read_bytes()
+                 for p in out.rglob('*') if p.is_file()},
+                {p.relative_to(fresh).as_posix(): p.read_bytes()
+                 for p in fresh.rglob('*') if p.is_file()},
+                '增量构建的最终结果必须与全新构建一致',
+            )
 
     def test_shipped_page_uses_i18n_table_and_a_single_injected_alias_table(self):
         """文案表按 ADR-0001 叫 I18N；别名表由构建注入 deck.js，源文件里不再有第二份。"""
