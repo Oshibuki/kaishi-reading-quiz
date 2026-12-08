@@ -156,8 +156,6 @@ DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
 # 调度器是提交进 build/vendor/ 的 ESM 产物：原样复制进 assets/vendor/，页面按相对路径取
 FSRS_SOURCE = HERE / 'vendor' / 'fsrs.esm.js'
 FSRS_PLACEHOLDER = '/*__FSRS__*/'
-# 立绘背景图：透明 WebP，随站点复制到 assets/art/，由 CSS 作为视图背景引用
-ART_SOURCE = HERE / 'art'
 # app.js 里调度器占位符的位置改放导入语句：评分只用到建参数、建卡、两档评分与状态枚举
 FSRS_IMPORT = ("import {fsrs, generatorParameters, createEmptyCard, Rating, State} "
                "from './vendor/fsrs.esm.js';")
@@ -195,7 +193,6 @@ def site_outputs(data_dir):
     deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
     fsrs = FSRS_SOURCE.read_bytes()
-    art = {p.name: p.read_bytes() for p in sorted(ART_SOURCE.glob('*.webp'))}
 
     files = {
         'index.html': page.encode('utf-8'),
@@ -205,8 +202,6 @@ def site_outputs(data_dir):
         'assets/deck.js': deck_js(deck).encode('utf-8'),
         f'assets/vendor/{FSRS_SOURCE.name}': fsrs,
     }
-    for name, blob in art.items():
-        files[f'assets/art/{name}'] = blob
     # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
     for name in audio:
         files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()

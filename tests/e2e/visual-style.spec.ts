@@ -8,7 +8,6 @@ import {
   artButton,
   expectArt,
   readArt,
-  readToken,
   toggleArt,
 } from './helpers/app';
 import { documentOverflow, overflowAt, WIDTHS } from './helpers/layout';
@@ -185,178 +184,41 @@ test.describe('切换视觉风格不丢当前状态', () => {
   });
 });
 
-/** 四种组合都断言同一组角色令牌：键是语义名，值是 CSS 自定义属性名。 */
-const TOKENS = {
-  bg: '--paper',
-  card: '--card',
-  text: '--ink',
-  primary: '--primary',
-  onPrimary: '--on-primary',
-  variant: '--surface-variant',
-  outline: '--outline',
-  error: '--error',
-} as const;
+/**
+ * 主题色元信息跟随四组合：静态外壳给出初始权威色，脚本在合成组合后同步当前底色。
+ * 读的是浏览器里的 <meta name="theme-color">，与用户看到的地址栏着色一致。
+ */
+test.describe('theme-color 元信息跟随四组合', () => {
+  const CASES = [
+    { art: 'anime', theme: 'light', scheme: 'dark', color: '#FDF4F7' },
+    { art: 'paper', theme: 'light', scheme: 'light', color: '#FAF7F0' },
+    { art: 'anime', theme: 'dark', scheme: 'light', color: '#14122B' },
+    { art: 'paper', theme: 'dark', scheme: 'dark', color: '#1B1917' },
+  ] as const;
+  const meta = (page: Page) => page.locator('meta[name="theme-color"]');
 
-type Palette = Record<keyof typeof TOKENS, string>;
-
-/** 读出当前整套令牌，用于比较四种组合与切风格前后的整体还原。 */
-async function readPalette(page: Page): Promise<Palette> {
-  const palette = {} as Palette;
-  for (const [key, cssVar] of Object.entries(TOKENS)) {
-    palette[key as keyof Palette] = await readToken(page, cssVar as `--${string}`);
+  for (const c of CASES) {
+    test(`${c.art}-${c.theme}：theme-color 为该组合底色 ${c.color}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: c.scheme });
+      await openApp(page, { storage: { [STORAGE.art]: c.art, [STORAGE.theme]: c.theme } });
+      await expect(meta(page), `${c.art}-${c.theme} 的主题色元信息`).toHaveAttribute(
+        'content',
+        c.color,
+      );
+    });
   }
-  return palette;
-}
 
-/** 逐项断言令牌并带上实际值，失败时能直接看出是哪一项偏了。 */
-async function expectPalette(page: Page, expected: Palette): Promise<void> {
-  const actual = await readPalette(page);
-  for (const key of Object.keys(expected) as (keyof Palette)[]) {
-    expect(actual[key], `${TOKENS[key]} 期望 ${expected[key]}，实际：${actual[key]}`).toBe(
-      expected[key],
-    );
-  }
-}
+  test('不刷新切换风格与主题时 theme-color 同步更新', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openApp(page, { storage: { [STORAGE.art]: 'anime', [STORAGE.theme]: 'system' } });
 
-/** 二次元 + 系统浅色：纸白背景、莓粉主色、浅粉点缀。 */
-const ANIME_LIGHT: Palette = {
-  bg: '#F7F3ED',
-  card: '#FFFCF7',
-  text: '#4A4149',
-  primary: '#B0567E',
-  onPrimary: '#FFFFFF',
-  variant: '#F6E3EA',
-  outline: '#A97E93',
-  error: '#B0567E',
-};
-
-/** 夜萌：二次元 + 系统深色，深紫棕底 + 粉彩强调。 */
-const ANIME_DARK: Palette = {
-  bg: '#2A2230',
-  card: '#352B3C',
-  text: '#F7EAF0',
-  primary: '#F2A6C8',
-  onPrimary: '#2A2230',
-  variant: '#3E3246',
-  outline: '#9B7F93',
-  error: '#F2A6C8',
-};
-
-/** 纸墨 + 系统浅色：ADR-0006 原色板（纸底、朱印、藏青）。 */
-const PAPER_LIGHT: Palette = {
-  bg: '#F3EEE2',
-  card: '#FBF8F1',
-  text: '#1D2433',
-  primary: '#2D4A6E',
-  onPrimary: '#F3EEE2',
-  variant: '#E6DECD',
-  outline: '#8C8474',
-  error: '#B33B2A',
-};
-
-/** 纸墨 + 系统深色：关闭二次元后的原深色。 */
-const PAPER_DARK: Palette = {
-  bg: '#14171E',
-  card: '#1A1E27',
-  text: '#E9E4D7',
-  primary: '#9CB6D9',
-  onPrimary: '#14171E',
-  variant: '#2B3240',
-  outline: '#8E8778',
-  error: '#E8806A',
-};
-
-test.describe('四种主题组合的视觉令牌', () => {
-  test.describe('系统浅色', () => {
-    test.use({ colorScheme: 'light' });
-
-    test('二次元 + 浅色：背景 #F7F3ED、主色 #B0567E、卡片 #FFFCF7、浅粉 #F6E3EA', async ({
-      page,
-    }) => {
-      await openApp(page);
-      await expectArt(page, 'anime');
-
-      await expectPalette(page, ANIME_LIGHT);
-      // 旧 data-art 色值规则仍留在根元素上（由 08 收口）；body 已改用角色令牌，
-      // 因此页面背景取四主题确认稿的底色，而不是旧二次元皮肤底色。
-      await expect(page.locator('body'), '四主题下页面背景应取确认稿底色 #FDF4F7，实际背景色见下').toHaveCSS(
-        'background-color',
-        'rgb(253, 244, 247)',
-      );
-    });
-
-    test('纸墨 + 浅色：原色板（纸底 #F3EEE2、朱印 #B33B2A）', async ({ page }) => {
-      await openApp(page, { storage: { [STORAGE.art]: 'paper' } });
-      await expectArt(page, 'paper');
-
-      await expectPalette(page, PAPER_LIGHT);
-      await expect(page.locator('body'), '四主题下页面背景应取确认稿底色 #FAF7F0，实际背景色见下').toHaveCSS(
-        'background-color',
-        'rgb(250, 247, 240)',
-      );
-    });
-  });
-
-  test.describe('系统深色', () => {
-    test.use({ colorScheme: 'dark' });
-
-    test('二次元 + 深色：夜萌 #2A2230 + 粉彩强调 #F2A6C8', async ({ page }) => {
-      await openApp(page);
-      await expectArt(page, 'anime');
-
-      await expectPalette(page, ANIME_DARK);
-      await expect(page.locator('body'), '四主题下页面背景应取深色确认稿底色 #14122B，实际背景色见下').toHaveCSS(
-        'background-color',
-        'rgb(20, 18, 43)',
-      );
-    });
-
-    test('纸墨 + 深色：回到原深色 #14171E', async ({ page }) => {
-      await openApp(page, { storage: { [STORAGE.art]: 'paper' } });
-      await expectArt(page, 'paper');
-
-      await expectPalette(page, PAPER_DARK);
-      await expect(page.locator('body'), '四主题下页面背景应取深色确认稿底色 #1B1917，实际背景色见下').toHaveCSS(
-        'background-color',
-        'rgb(27, 25, 23)',
-      );
-    });
-
-    test('深色下切风格：夜萌与纸墨深色互不污染，来回切换整套还原', async ({ page }) => {
-      await openApp(page);
-      await expectArt(page, 'anime');
-      const night = await readPalette(page);
-      expect(night.bg, `夜萌背景期望 #2A2230，实际：${night.bg}`).toBe('#2A2230');
-
-      await toggleArt(page);
-      await expectArt(page, 'paper');
-      const ink = await readPalette(page);
-      expect(ink.bg, `切到纸墨后背景期望 #14171E，实际：${ink.bg}`).toBe('#14171E');
-      expect(ink.primary, `切到纸墨后主色期望 #9CB6D9，实际：${ink.primary}`).toBe('#9CB6D9');
-      expect(ink.variant, `纸墨深色点缀期望 #2B3240，实际：${ink.variant}`).toBe('#2B3240');
-      expect(ink.bg, '纸墨深色不应残留夜萌背景').not.toBe(night.bg);
-      expect(ink.primary, '纸墨深色不应残留夜萌粉彩主色').not.toBe(night.primary);
-
-      await toggleArt(page);
-      await expectArt(page, 'anime');
-      expect(await readPalette(page), '切回二次元应整套还原夜萌令牌').toEqual(night);
-    });
-
-    test('手动深浅预留态与视觉风格正交：夜萌在 dark 生效，强制 light 回到浅色', async ({
-      page,
-    }) => {
-      await openApp(page);
-      await expectArt(page, 'anime');
-
-      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-      await expectPalette(page, ANIME_DARK);
-
-      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
-      await expectPalette(page, ANIME_LIGHT);
-
-      await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
-      await expectPalette(page, ANIME_DARK);
-    });
+    await expect(meta(page), '浅色二次元初始底色').toHaveAttribute('content', '#FDF4F7');
+    await toggleArt(page);
+    await expect(meta(page), '切到浅色纸墨应换底色').toHaveAttribute('content', '#FAF7F0');
+    await page.locator('[data-theme-toggle]').click();
+    await expect(meta(page), '手动浅色仍是浅色纸墨底色').toHaveAttribute('content', '#FAF7F0');
+    await page.locator('[data-theme-toggle]').click();
+    await expect(meta(page), '切到深色纸墨应换底色').toHaveAttribute('content', '#1B1917');
   });
 });
 
@@ -395,23 +257,21 @@ test.describe('视觉风格开关的窄屏布局', () => {
   }
 });
 
-test.describe('吉祥物与朱印在判定页的呈现', () => {
-  test('设置页保留待机姿态，答题与判定页不出吉祥物，判定页由朱印反馈结果', async ({ page }) => {
+test.describe('吉祥物已删净，判定页由朱印反馈结果', () => {
+  test('两种风格下设置页都不再出现吉祥物，判定反馈由纸墨朱印承担', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
-    const mascot = page.locator('.mascot');
-    await expect(mascot.first(), '设置页应有吉祥物').toBeVisible();
-    expect(await mascot.first().getAttribute('class'), '设置页应为待机姿态').toContain('mascot--idle');
+    await expect(page.locator('.mascot'), '二次元设置页不应有吉祥物').toHaveCount(0);
+    await toggleArt(page);
+    await expectArt(page, 'paper');
+    await expect(page.locator('.mascot'), '纸墨设置页不应有吉祥物').toHaveCount(0);
 
     await startRound(page);
-    // 四主题答题页与判定页按确认稿都不出现吉祥物；判定反馈由纸墨朱印承担。
-    await expect(page.locator('.prompt > .mascot'), '答题页词头上方不应再有吉祥物').toHaveCount(0);
+    await expect(page.locator('.mascot'), '答题页不应有吉祥物').toHaveCount(0);
 
     const word = await currentHeadword(page);
     await submitAnswer(page, (await deckEntry(page, word)).a[0]);
-    await expect(page.locator('.verdict > .mascot'), '判定页不应出现吉祥物').toHaveCount(0);
-    await toggleArt(page);
-    await expectArt(page, 'paper');
+    await expect(page.locator('.mascot'), '判定页不应有吉祥物').toHaveCount(0);
     expect(await page.locator('.verdict .seal').innerText(), '纸墨判定页答对应盖「正」印').toBe('正');
   });
 
@@ -427,19 +287,5 @@ test.describe('吉祥物与朱印在判定页的呈现', () => {
     await nextCard(page);
     await page.locator('[data-act="skip"]').click();
     expect(await page.locator('.verdict .seal').innerText(), '跳过应盖「跳」印').toBe('跳');
-  });
-
-  test('切回纸墨皮肤后吉祥物完全隐藏，切回二次元恢复', async ({ page }) => {
-    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
-    const mascot = page.locator('.mascot');
-    await expect(mascot.first(), '二次元皮肤下设置页吉祥物应可见').toBeVisible();
-
-    await toggleArt(page);
-    await expectArt(page, 'paper');
-    await expect(mascot.first(), '纸墨皮肤下吉祥物应隐藏').toBeHidden();
-
-    await toggleArt(page);
-    await expectArt(page, 'anime');
-    await expect(mascot.first(), '切回二次元后吉祥物应恢复').toBeVisible();
   });
 });

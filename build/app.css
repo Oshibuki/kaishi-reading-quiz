@@ -1,10 +1,9 @@
 :root{
-  --paper:#F3EEE2;--card:#FBF8F1;--ink:#1D2433;--ai:#2D4A6E;--shu:#B33B2A;--mute:#6F695B;--rule:#D6CCB7;
-  /* M3 角色令牌：先映射到现有纸墨色板，新增规则只引用角色层；P1 再逐项替换旧变量 */
-  --primary:var(--ai);--on-primary:var(--paper);
-  --surface:var(--paper);--surface-card:var(--card);--surface-variant:#E6DECD;
-  --on-surface:var(--ink);--on-surface-variant:var(--mute);
-  --outline:#8C8474;--outline-variant:var(--rule);--error:var(--shu);
+  /* M3 角色令牌：四主题稿 §3.2 修正后色值直接取值；body[data-ui-theme] 逐组合覆盖（ADR-0009）。 */
+  --primary:#CC3167;--on-primary:#FFF3F7;
+  --surface:#FDF4F7;--surface-card:#FFFFFF;
+  --on-surface:#2A1A24;--on-surface-variant:#796C73;
+  --outline:#796C73;--outline-variant:#E8D5DE;--error:#B8341F;
   /* 形状与高度阶：P1 组件改造直接取用 */
   --shape-xs:4px;--shape-sm:8px;--shape-md:12px;--shape-lg:16px;--shape-xl:28px;--shape-full:999px;
   --elev-1:0 1px 2px rgba(29,36,51,.08),0 1px 3px 1px rgba(29,36,51,.06);
@@ -24,30 +23,9 @@
   --font-zh:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Microsoft JhengHei","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Micro Hei","Noto Sans SC",sans-serif;
   --font-ja:"Hiragino Mincho ProN","Hiragino Mincho Pro","Yu Mincho",YuMincho,"MS PMincho","Noto Serif CJK JP","Source Han Serif JP","Noto Serif JP","Songti SC",SimSun,serif
 }
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#14171E;--card:#1A1E27;--ink:#E9E4D7;--ai:#9CB6D9;--shu:#E8806A;--mute:#A39C8C;--rule:#2F3543;--outline:#8E8778;--surface-variant:#2B3240;color-scheme:dark}}
-:root[data-theme=dark]{--paper:#14171E;--card:#1A1E27;--ink:#E9E4D7;--ai:#9CB6D9;--shu:#E8806A;--mute:#A39C8C;--rule:#2F3543;--outline:#8E8778;--surface-variant:#2B3240;color-scheme:dark}
-:root[data-theme=light]{color-scheme:light}
-/* 二次元皮肤：覆盖旧变量，角色令牌经 var() 自动跟随；放在深色媒体查询之后以同特异性胜出 */
-:root[data-art=anime]{
-  --paper:#F7F3ED;--card:#FFFCF7;--ink:#4A4149;--ai:#B0567E;--shu:#B0567E;--mute:#6F6673;--rule:#E4DCE5;
-  --surface-variant:#F6E3EA;--outline:#A97E93;--on-primary:#FFFFFF
-}
-/* 夜萌：系统深色下用更高特异性盖过浅色二次元令牌 */
-@media (prefers-color-scheme:dark){
-  :root[data-art=anime]:not([data-theme=light]){
-    --paper:#2A2230;--card:#352B3C;--ink:#F7EAF0;--ai:#F2A6C8;--shu:#F2A6C8;--mute:#C0AEC4;--rule:#4A3B52;
-    --surface-variant:#3E3246;--outline:#9B7F93;--on-primary:#2A2230
-  }
-}
-/* 夜萌：手动深色（data-theme=dark 是 CSS 预留态，无 UI，仍要保证正交） */
-:root[data-art=anime][data-theme=dark]{
-  --paper:#2A2230;--card:#352B3C;--ink:#F7EAF0;--ai:#F2A6C8;--shu:#F2A6C8;--mute:#C0AEC4;--rule:#4A3B52;
-  --surface-variant:#3E3246;--outline:#9B7F93;--on-primary:#2A2230
-}
 /* 四主题令牌底座（工单 02）：稿源变量 --theme-* 只作源，映射到现有 M3 角色令牌；
    组件选择器继续只引用角色令牌。data-ui-theme 由视觉风格 × 主题偏好 × 系统深浅合成，
-   挂在 body 作用域：documentElement 上的旧 data-art 色值规则留给 07/08 统一删除，
-   因此只在这里覆盖角色令牌，不必改任何引用方。
+   挂在 body 作用域；documentElement 上的旧双皮肤色值规则已随 08 收口删除。
    色值取自出稿契约 §3.2 / §4.3 的修正后取值（次要文字与强调已过 AA）。 */
 [data-ui-theme=anime-light]{
   --theme-bg:#FDF4F7;--theme-surface:#FFFFFF;--theme-ink:#2A1A24;--theme-ink-soft:#796C73;
@@ -91,32 +69,11 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0}
-/* 深色下页面回弹区不要露出白底 */
-html{background:var(--paper)}
 /* 形制按可用宽度切换：判据是容器宽度（body 的 inline-size），不是视口媒体查询。
    分栏或预览框比视口窄时，也应当得到窄屏形制。 */
 body{container-type:inline-size}
 body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh);font-size:var(--type-body);line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [lang="ja"]{font-family:var(--font-ja)}
-/* 视图背景立绘：固定铺在视口右下、内容之下；按 #app 的 data-view 切换。
-   透明 WebP 由构建复制到 assets/art/；只用 filter/opacity 调融入，不新增颜色令牌（ADR-0006）。 */
-body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background-position:right 6vh;background-repeat:no-repeat;background-size:auto min(68vh,760px);opacity:.42;transition:opacity .3s}
-body:has(#app[data-bg-view=stats])::before{background-image:url("art/stats-character.webp")}
-body:has(#app[data-bg-view=challenge])::before{background-image:url("art/challenge-character.webp")}
-/* 答题/判定/统计的长文字区：压低不透明度，保证可读；深色下再调暗 */
-body:has(#app[data-bg-view=stats]):has(#in)::before,
-body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) body::before{filter:brightness(.62) saturate(.85);opacity:.32}}
-:root[data-theme=dark] body::before{filter:brightness(.62) saturate(.85);opacity:.32}
-/* 四主题下二次元组合不呈现背景立绘（含统计与自由挑战的 WebP 立绘）；
-   声明放在背景图规则之后，同特异性下由后写的 none 生效。 */
-body[data-ui-theme^=anime]:has(#qf)::before,
-body[data-ui-theme^=anime]:has(.verdict)::before,
-body[data-ui-theme^=anime]:has(#app[data-bg-view=stats])::before,
-body[data-ui-theme^=anime]:has(#app[data-bg-view=challenge])::before{background-image:none}
-/* 窄容器：立绘缩到最小并进一步压低，不糊住文字 */
-@container (max-width:719px){body::before{background-size:auto 46vh;opacity:.2}}
-@media (prefers-reduced-motion:reduce){body::before{transition:none}}
 .wrap{max-width:760px;margin:0 auto;padding:24px 24px 72px;position:relative;z-index:1}
 /* 窄屏默认：头部容器不生成盒子，主标头随内容滚走，只有导航行贴在视口顶部。
    若头部生成盒子，固定条只会粘在头部自身高度内，滚过就没了。 */
@@ -180,9 +137,9 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 .how-steps li{margin:4px 0;line-height:1.7}
 .how .hint{margin-top:8px}
 fieldset{border:0;padding:0;margin:24px 0 0}
-legend{font-weight:700;padding:0;margin-bottom:8px;color:var(--ai)}
+legend{font-weight:700;padding:0;margin-bottom:8px;color:var(--primary)}
 label{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0;cursor:pointer}
-input[type=checkbox],input[type=radio]{accent-color:var(--ai);width:18px;height:18px;margin:0;flex:none}
+input[type=checkbox],input[type=radio]{accent-color:var(--primary);width:18px;height:18px;margin:0;flex:none}
 /* #06 自由挑战表单：图例与勾选框跟随四主题强调色，不沿用旧皮肤变量。 */
 #ch-opts legend{color:var(--primary)}
 #ch-opts input[type=checkbox]{accent-color:var(--primary)}
@@ -200,50 +157,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ai);width:18px;height:
 /* M3 文本按钮：无下划线，靠主色与状态层表达可点 */
 .link{font:inherit;font-size:var(--type-label);font-weight:500;line-height:20px;color:var(--primary);background:none;border:0;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 8px;border-radius:var(--shape-full);position:relative;overflow:hidden;cursor:pointer;text-decoration:none}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
-kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:2px 5px;color:var(--mute)}
+kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:2px 5px;color:var(--on-surface-variant)}
 /* 键位提示出现在主色按钮内，改用按钮前景色，避免灰字压在深底上 */
 .btn.primary kbd{color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent)}
 .bar{height:4px;border-radius:var(--shape-full);background:var(--outline-variant);overflow:hidden;margin:24px 0 12px}
 .bar i{display:block;height:100%;border-radius:inherit;background:var(--primary);transition:width .3s}
 .prompt{margin:24px 0 0;color:var(--on-surface-variant);position:relative;min-height:64px;display:flex;align-items:center}
-/* 吉祥物：四姿态共用一个 SVG，姿态靠外层 class 切换显隐；颜色取角色令牌，不写死色值（ADR-0008/0006） */
-.mascot{display:inline-flex;flex:none;width:72px;height:100px;color:var(--ink);vertical-align:middle}
-.mascot svg{width:100%;height:100%;display:block;overflow:visible}
-/* 黑发高马尾 + 莓红发带 + 紫瞳（由主色与墨色派生，不写死色值） */
-.mascot .m-hair,.mascot .m-pony,.mascot .m-bang{fill:currentColor}
-.mascot .m-face{fill:color-mix(in srgb,var(--surface-card) 88%,currentColor 12%)}
-.mascot .m-ribbon{fill:var(--primary)}
-.mascot .m-shirt{fill:var(--surface-card);stroke:var(--outline-variant);stroke-width:1}
-.mascot .m-denim{fill:color-mix(in srgb,var(--ink) 55%,var(--surface-variant) 45%)}
-.mascot .m-leg{fill:color-mix(in srgb,var(--surface-card) 82%,var(--primary) 18%)}
-.mascot .m-strap{fill:var(--primary)}
-.mascot .m-sword{fill:none;stroke:var(--outline);stroke-width:2;stroke-linecap:round}
-.mascot .m-eye circle{fill:color-mix(in srgb,var(--primary) 55%,var(--ink) 45%)}
-.mascot .m-eye path,.mascot .m-mouth path,.mascot .m-arm path{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.mascot .m-mouth--ok{fill:var(--ink)}
-.mascot .m-spark{fill:var(--shu)}
-/* 答题页/设置页：右上定位；判定页在 flex 流内 */
-.prompt>.mascot{position:absolute;right:0;top:50%;transform:translateY(-50%)}
-.how>.mascot{position:absolute;right:16px;top:12px}
-.verdict>.mascot{margin-left:-4px}
-/* 姿态显隐：默认全隐藏，按 class 打开对应组 */
-.mascot .m-eye,.mascot .m-mouth path,.mascot .m-arm,.mascot .m-spark{display:none}
-.mascot--idle .m-eye--idle,.mascot--ok .m-eye--ok,.mascot--bad .m-eye--bad,.mascot--skip .m-eye--skip{display:block}
-.mascot--idle .m-mouth--idle,.mascot--ok .m-mouth--ok,.mascot--bad .m-mouth--bad,.mascot--skip .m-mouth--skip{display:block}
-.mascot--idle .m-arm--idle,.mascot--ok .m-arm--ok{display:block}
-.mascot--ok .m-spark--ok{display:block}
-/* 用户触发的反馈动效：答对弹跳、答错轻晃；无循环动画 */
-@media (prefers-reduced-motion:no-preference){
-  .mascot--ok{animation:mascot-hop .42s cubic-bezier(.2,.8,.3,1)}
-  .mascot--bad{animation:mascot-shake .36s ease-in-out}
-}
-@keyframes mascot-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-@keyframes mascot-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
-/* 切回纸墨皮肤时吉祥物完全隐藏，无残留（ADR-0008 后果） */
-:root[data-art=paper] .mascot{display:none!important}
-/* 窄容器：缩小并让出文字空间 */
-@container (max-width:719px){.mascot{width:56px;height:78px}.prompt{min-height:60px;padding-right:60px}}
-@media (prefers-reduced-motion:reduce){.mascot--ok,.mascot--bad{animation:none}}
 .head{font-size:var(--type-display);line-height:1.1;font-weight:700;margin:8px 0 16px;word-break:keep-all}
 [lang="ja"].head{font-family:var(--font-ja);letter-spacing:.02em}
 .head.sm{font-size:var(--type-headline);line-height:1.2;margin:0 0 8px}
