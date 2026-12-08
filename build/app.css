@@ -108,10 +108,12 @@ body:has(#app[data-bg-view=stats]):has(#in)::before,
 body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) body::before{filter:brightness(.62) saturate(.85);opacity:.32}}
 :root[data-theme=dark] body::before{filter:brightness(.62) saturate(.85);opacity:.32}
-/* 四主题答题/判定视图：二次元组合不呈现背景立绘（含自由挑战的 WebP 立绘）；
+/* 四主题下二次元组合不呈现背景立绘（含统计与自由挑战的 WebP 立绘）；
    声明放在背景图规则之后，同特异性下由后写的 none 生效。 */
 body[data-ui-theme^=anime]:has(#qf)::before,
-body[data-ui-theme^=anime]:has(.verdict)::before{background-image:none}
+body[data-ui-theme^=anime]:has(.verdict)::before,
+body[data-ui-theme^=anime]:has(#app[data-bg-view=stats])::before,
+body[data-ui-theme^=anime]:has(#app[data-bg-view=challenge])::before{background-image:none}
 /* 窄容器：立绘缩到最小并进一步压低，不糊住文字 */
 @container (max-width:719px){body::before{background-size:auto 46vh;opacity:.2}}
 @media (prefers-reduced-motion:reduce){body::before{transition:none}}
@@ -181,6 +183,9 @@ fieldset{border:0;padding:0;margin:24px 0 0}
 legend{font-weight:700;padding:0;margin-bottom:8px;color:var(--ai)}
 label{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 0;cursor:pointer}
 input[type=checkbox],input[type=radio]{accent-color:var(--ai);width:18px;height:18px;margin:0;flex:none}
+/* #06 自由挑战表单：图例与勾选框跟随四主题强调色，不沿用旧皮肤变量。 */
+#ch-opts legend{color:var(--primary)}
+#ch-opts input[type=checkbox]{accent-color:var(--primary)}
 .seg{display:flex;flex-wrap:wrap;gap:4px 24px;padding:4px 0}
 .hint{margin:8px 0 0}
 /* M3 按钮：胶囊圆角 + 状态层（用 currentColor 叠加，填充按钮自动取 on-primary） */
@@ -289,13 +294,17 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 条形图：条宽按百分比随容器自适应，窄屏也不溢出 */
 .chart{display:grid;gap:8px;margin:12px 0 0}
 .chart-row{display:flex;align-items:center;gap:12px;min-width:0}
-.chart-key{flex:none;width:4.5em;font-size:var(--type-label);color:var(--mute)}
-.chart-track{flex:1 1 auto;min-width:0;height:8px;border-radius:var(--shape-full);background:var(--surface-variant);overflow:hidden}
+/* 条形图四组合迁移：标签/数值用弱化前景，轨道用弱描边，错误条用弱化前景；
+   全部取角色令牌，随 data-ui-theme 一起换色。 */
+.chart-key{flex:none;width:4.5em;font-size:var(--type-label);color:var(--on-surface-variant)}
+.chart-track{flex:1 1 auto;min-width:0;height:8px;border-radius:var(--shape-full);background:var(--outline-variant);overflow:hidden}
 .chart-track i{display:block;width:0;height:100%;border-radius:inherit;background:var(--primary)}
-.chart-row.bad .chart-track i{background:var(--shu)}
-.chart-val{flex:none;width:3.5em;text-align:right;font-size:var(--type-label);color:var(--mute);font-variant-numeric:tabular-nums}
+.chart-row.bad .chart-track i{background:var(--on-surface-variant)}
+.chart-val{flex:none;width:3.5em;text-align:right;font-size:var(--type-label);color:var(--on-surface-variant);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:no-preference){.chart-track i{transition:width .3s}}
 .card{border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--card);padding:16px}
+/* #06 只给统计与挑战结算加作用域覆盖：基础 .card 由 #05 统一迁移，避免并行改同一行。 */
+#stats .card,#ch-done .card{background:var(--surface-card)}
 .card b{display:block;font-size:var(--type-title);line-height:32px;font-weight:700;font-variant-numeric:tabular-nums}
 .card span{display:block;margin-top:4px;color:var(--on-surface-variant);font-size:var(--type-caption);line-height:16px}
 /* 错词复习：入口卡与待复习清单都用 .review-* 前缀。入口卡在统计视图最上方，
@@ -318,7 +327,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .review-group-sum:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 /* 组名、计数与词头都是 span：卡内的 .card span 小字规则更具体，这里显式压回正文基线 */
 .review-list .review-group-name{display:inline;margin:0;color:var(--on-surface);font-size:var(--type-body);font-weight:600}
-.review-list .review-group-count{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:24px;margin:0 0 0 8px;padding:0 8px;border-radius:var(--shape-full);background:var(--surface-variant);color:var(--on-surface);font-size:var(--type-label);line-height:1;font-variant-numeric:tabular-nums}
+.review-list .review-group-count{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:24px;margin:0 0 0 8px;padding:0 8px;border-radius:var(--shape-full);background:var(--outline-variant);color:var(--on-surface);font-size:var(--type-label);line-height:1;font-variant-numeric:tabular-nums}
 .review-words{margin:0 0 8px}
 .review-words>li{border-top:1px solid var(--outline-variant);padding:8px 0}
 .review-row{display:flex;align-items:center;gap:12px}
@@ -328,7 +337,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .review-none{margin:0 0 8px}
 .review-none,#review-list-title,.review-word,.review-group-sum{overflow-wrap:anywhere}
 .srch{margin:12px 0 0}
-.srch input{font:inherit;font-size:var(--type-body);min-height:56px;width:100%;max-width:100%;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-xs);padding:0 16px}
+.srch input{font:inherit;font-size:var(--type-body);min-height:56px;width:100%;max-width:100%;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 16px}
 .tbl-wrap{margin:12px 0 0;overflow-x:auto}
 .tbl{width:100%;margin:0;border-collapse:collapse;table-layout:fixed;min-width:28em}
 .tbl th,.tbl td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--outline-variant);font-size:var(--type-label);line-height:20px;overflow-wrap:anywhere}
@@ -336,14 +345,14 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:4.2em}
 .tbl td.last,.tbl th.last{width:5.2em}
 .pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
-.confirm{margin-top:16px;padding:16px;border:1px solid var(--error);border-radius:var(--shape-md);background:var(--card)}
+.confirm{margin-top:16px;padding:16px;border:1px solid var(--error);border-radius:var(--shape-md);background:var(--surface-card)}
 .confirm .hint{margin:0}
 /* 自由挑战：结束条件行、数字输入、计时器；计时器只改一行文字，不重绘整页 */
 .chal{margin-top:24px}
 .ch-cond{flex-wrap:wrap;row-gap:8px}
 /* 限定到数字输入框：表格里的 th.num / td.num 也带 num 类，不能被输入框样式命中 */
-input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;text-align:right;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-xs);padding:0 12px;font-variant-numeric:tabular-nums}
-.chal select{font:inherit;font-size:var(--type-body);min-height:48px;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-xs);padding:0 12px}
+input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;text-align:right;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 12px;font-variant-numeric:tabular-nums}
+.chal select{font:inherit;font-size:var(--type-body);min-height:48px;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 12px}
 /* 表单控件聚焦：边框变 2dp 主色，替代默认 outline */
 .srch input:focus-visible,input.num:focus-visible,.chal select:focus-visible{outline:none;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
 .ch-time{font-variant-numeric:tabular-nums}
