@@ -4,6 +4,7 @@
 不导入构建模块，也不断言 build.py 的内部实现细节。
 """
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'build.py'
 DATA = ROOT / 'data'
+VENDOR = ROOT / 'build' / 'vendor' / 'fsrs.esm.js'
 
 MP3 = b'\xff\xfb\x90\x00fake-mp3-bytes'
 
@@ -62,6 +64,7 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck.js',
+                'assets/vendor/fsrs.esm.js',
                 'index.html',
             ])
 
@@ -169,6 +172,61 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((out / 'assets' / 'app.css').read_bytes(),
                              (ROOT / 'build' / 'app.css').read_bytes())
 
+    def test_vendored_scheduler_is_copied_byte_for_byte(self):
+        """调度器随站点一起发：dist/assets/vendor/fsrs.esm.js 与 build/vendor/fsrs.esm.js 逐字节相同。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            shipped = out / 'assets' / 'vendor' / 'fsrs.esm.js'
+
+            self.assertTrue(shipped.is_file(), '产物里应有 assets/vendor/fsrs.esm.js')
+            self.assertEqual(shipped.read_bytes(), VENDOR.read_bytes(),
+                             '调度器产物应原样复制，不在构建里加工')
+
+    def test_import_paths_in_the_shipped_script_all_resolve_inside_the_output(self):
+        """产物里的模块依赖只能指向产物自己：相对路径逐个解析成真实文件，没有外部包或 CDN。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            app_path = out / 'assets' / 'app.js'
+            app = app_path.read_text(encoding='utf-8')
+
+            self.assertIn("from './vendor/fsrs.esm.js'", app,
+                          '调度器应从 assets/vendor/ 下的相对路径导入')
+            self.assertNotIn('/*__FSRS__*/', app, '调度器占位符应被导入语句替换')
+
+            specifiers = re.findall(r"""from\s*['"]([^'"]+)['"]""", app)
+            self.assertIn('./vendor/fsrs.esm.js', specifiers)
+            for spec in specifiers:
+                with self.subTest(specifier=spec):
+                    self.assertTrue(spec.startswith('./') or spec.startswith('../'),
+                                    f'导入必须用相对路径，不应引用外部包：{spec}')
+                    target = (app_path.parent / spec).resolve()
+                    self.assertTrue(target.is_file(),
+                                    f'导入路径 {spec} 应解析到产物里的文件：{target}')
+
+    def test_vendored_scheduler_exports_what_the_shipped_script_imports(self):
+        """导入的名字在 vendor 产物里真实存在：文件过期或换包会在这里先红。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
+            imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\./vendor/fsrs\.esm\.js'""", app)
+            self.assertEqual(len(imported), 1, '应恰好有一条从 vendor 导入的语句')
+
+            names = [n.strip() for n in imported[0].split(',') if n.strip()]
+            self.assertEqual(names, ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating', 'State'],
+                             '页面只需要这五个入口：建参数、建卡、两档评分与状态枚举')
+
+            vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
+            exported = {n.strip().rstrip(',') for n in vendor.rsplit('export {', 1)[1]
+                        .split('}', 1)[0].split('\n') if n.strip()}
+            for name in names:
+                self.assertIn(name, exported, f'vendor 产物应导出 {name}')
+
     def test_shipped_page_is_structure_only(self):
         """站点页面只剩结构：样式与脚本都外置，页面里没有任何内联数据。"""
         with tempfile.TemporaryDirectory() as td:
@@ -185,6 +243,38 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotIn('data:audio', page, '页面里不应有 base64 录音')
             self.assertNotIn('わたし', page, '词条数据应放在 assets/deck.js，不内联进页面')
             self.assertLess(len(page.encode('utf-8')), 100 * 1024, '页面应远小于 100 KB')
+
+
+class VendoredSchedulerTest(unittest.TestCase):
+    """提交进 build/vendor/ 的调度器产物：断网可用的前提是它自身不拉任何外部东西。"""
+
+    def test_vendored_scheduler_is_a_self_contained_bundle(self):
+        """单文件 ESM：没有模块依赖边，也没有任何取网 API 或 CDN 主机名。
+
+        上游的文档注释里留着指向 issue 与 MDN 的链接，那些只是注释文本，
+        运行时不请求；真正的断网证据是 e2e 里的「零外部请求」用例。
+        """
+        text = VENDOR.read_text(encoding='utf-8')
+
+        self.assertNotRegex(text, r'(?m)^\s*import[\s{*]', '产物不应再 import 任何模块')
+        self.assertNotRegex(text, r'(?m)^\s*export\s+\*\s*from', '产物不应再 re-export 任何模块')
+        self.assertNotIn('require(', text, '产物不应含 CommonJS require')
+        self.assertNotRegex(text, r'\bimport\s*\(', '产物不应含动态 import')
+        for api in ('fetch(', 'XMLHttpRequest', 'importScripts', 'sendBeacon'):
+            self.assertNotIn(api, text, f'产物不应含取网 API：{api}')
+        for host in ('esm.sh', 'jsdelivr', 'unpkg', 'cdnjs', 'cdn.'):
+            self.assertNotIn(host, text, f'产物不应引用 CDN：{host}')
+
+    def test_vendored_scheduler_carries_its_provenance_and_license(self):
+        """文件头写明版本、打包命令与 MIT 来源：重新打包时能照着复现，删除许可会被拦下。"""
+        head = VENDOR.read_text(encoding='utf-8')[:4096]
+
+        self.assertIn('ts-fsrs 6.0.1', head, '应写明上游包与版本')
+        self.assertIn('esbuild', head, '应写明打包工具')
+        self.assertIn('--bundle', head, '应写明可复现的打包命令')
+        self.assertIn('--format=esm', head, '应写明产物格式')
+        self.assertIn('MIT', head, '应写明许可')
+        self.assertIn('Permission is hereby granted', head, '应带上 MIT 许可全文')
 
 
 class RealDataSiteTest(unittest.TestCase):

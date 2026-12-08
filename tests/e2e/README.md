@@ -42,13 +42,19 @@ tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与�
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
+tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习数量徽标、`kaishi-fsrs` 调度卡、
+                                复习答题链路（进度、下次复习天数、返回统计）、`#live` 播报文案
+tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与词条、折叠、到期标记、清单里的播放按钮
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
-                            round / language / language-default / layout / stats / challenge
+                            round / language / language-default / layout / stats / challenge /
+                            review
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
-静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存。
+静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存；
+以及调度器随站点本地提供——断网（只放行 `127.0.0.1`）加载页面时 `assets/vendor/fsrs.esm.js` 由页面脚本自己 import 到，
+能建出第一张调度卡，且全程没有外部请求。
 
 `language*.spec.ts` 验证中英文切换：英文模式下各页与页脚文案、词头与读音保持日语、状态不丢、选择记忆、
 缺少英文内容时的占位符，以及首次访问按浏览器语言选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
@@ -73,6 +79,17 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 统计页「本轮」显示本次挑战、挑战期间切走与到点都不动轮次进度只更新当前视图、切走再切回的当前题/已答数/剩余时间
 与练习互不覆盖（判定页也不串题）、停在统计视图到点不被打断而切回即见结算、刷新后回到可用的条件表单、
 切换语言保持计时/当前题/已输入内容，以及 320 / 768 / 1440 下的布局与计时刷新不打断输入。
+`review.spec.ts` 验证错词复习入口与待复习数量：统计视图最上方的入口卡（标题、数量徽标、按钮、空态引导）、
+练习与自由挑战里首次答错按规范词头建卡、新卡 due 为当前时间因此立即计入数量、同一轮重做再答错不涨到 2、
+跳过与「不再出现」不入清单、刷新后数量与调度卡不变、异形词与 ISO 日期旧数据的归并、中英文文案；
+以及复习答题链路：入口只出当前到期的词条、进度标成「复习 N/M」、不给跳过与「不再出现」、
+答对按 Good 推后 due（判定页给出「下次复习：N 天后」）并让数量减一、答错按 Again 更新且该词仍待复习、
+复习作答照常写累计统计与词条掌握度（`ST.n`/`ST.ok`、`last`/`streak`）、结算页给出本次答对/答错数、
+复习中切走再切回不串题、整条链路（答错入队→复习答对→due 推后→数量减一→刷新保持）与断网下可完成。
+`review.spec.ts` 的「复习刷新续做」一组守会话里的复习进度（`kaishi-session` 的 `rev` / `revPhase`）：
+复习中途刷新后回到当前复习题与已答进度（判定页、答题页、结算页各一条），复习进度里只存词头与计数、
+调度卡仍只在 `kaishi-fsrs` 里；切到练习或自由挑战再刷新只恢复那个视图、不带出复习进度；
+词头全失效时留在统计视图，判定页记着的词失效时退回该题的答题页；复习结束后再刷新停在统计视图，徽标按调度卡重算。
 
 ## 可复用的辅助函数
 
@@ -118,6 +135,16 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `chartBars(page)` | 统计页条形图的各根条（名字、标签、条宽、百分比） |
 | `overflowAt(page)` / `documentOverflow(page)` / `WIDTHS` | 横向溢出元素列表 / 文档级横向溢出像素 / 布局用例统一覆盖的视口宽度 |
 | `WRONG_READING` | 一定不会与任何读音相同的错误输入，答错用例共用 |
+| `reviewEntry(page)` / `dueBadge(page)` / `reviewStartButton(page)` | 统计视图的错词复习入口卡 / 待复习数量徽标 / 「开始复习」按钮 |
+| `startReview(page)` / `reviewProgress(page)` / `reviewNextDays(page)` | 进入复习答题页 / 读「复习 N/M」进度 / 读「下次复习：N 天后」 |
+| `reviewBackButton(page)` / `reviewBack(page)` / `reviewDoneNumbers(page)` | 「返回统计」按钮 / 结束复习回统计 / 复习结算的答对、答错数 |
+| `dueCount(page)` | 徽标上的待复习数量（读成数字） |
+| `storedFsrs(page)` / `storedCards(page)` / `dueMs(card)` | `kaishi-fsrs` 的调度状态 / 其中的卡 / 卡的到期毫秒 |
+| `EMPTY_FSRS` / `FSRS_STATE` / `fsrsWith` / `fsrsCard` / `laterCard` | 空卡表 / 状态名（New、Learning、Review、Relearning）/ 卡表 / 到期卡 / 未到期卡（预置用） |
+| `liveAnnouncement(page)` | 读屏播报区 `#live` 的当前文案（待复习数量变化、复习开始与结束） |
+| `reviewList(page)` / `reviewGroup(page, group)` / `reviewGroupSummary(page, group)` | 待复习清单卡 / 某一组（`<details>`）/ 该组的标题行 |
+| `reviewGroupOrder(page)` / `reviewGroupCount(page, group)` / `reviewGroupWords(page, group)` | 四组按渲染顺序的组名 / 组计数 / 组内词头 |
+| `reviewDueLabel(page, word)` / `reviewPlayButton(page, word)` / `scheduleCard(state, due)` | 词条的到期标记 / 词条的播放按钮 / 预置一张指定状态与到期的卡 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。
 
