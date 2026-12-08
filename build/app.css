@@ -260,25 +260,28 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
-.verdict{display:flex;gap:16px;align-items:center;padding:4px 0 16px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+/* 四主题判定区（工单 05）：旧变量迁到角色令牌，四组合下随 data-ui-theme 一起换色。 */
+.verdict{display:flex;gap:16px;align-items:center;padding:4px 0 16px;border-bottom:1px solid var(--outline-variant);margin-bottom:12px}
 .verdict h3{margin:0;font-size:var(--type-subtitle);line-height:28px;font-weight:700}
-.seal{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:var(--shape-sm);background:var(--shu);color:var(--paper);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
-.bad .seal{background:transparent;color:var(--shu);box-shadow:inset 0 0 0 2px var(--shu)}
-.skip .seal{background:transparent;color:var(--mute);box-shadow:inset 0 0 0 2px var(--mute)}
+.seal{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
+.bad .seal{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
+.skip .seal{background:transparent;color:var(--on-surface-variant);box-shadow:inset 0 0 0 2px var(--on-surface-variant)}
+/* D2：朱印只在纸墨判定页出现；二次元两组合不出朱印 */
+body[data-ui-theme^=anime] .verdict .seal{display:none}
 .readline{margin:0;font-size:var(--type-body);line-height:1.6}
 @keyframes stamp{from{transform:rotate(-5deg) scale(1.5);opacity:0}to{transform:rotate(-5deg);opacity:1}}
 @media (prefers-reduced-motion:reduce){.seal{animation:none}.bar i{transition:none}}
 .rd-list{list-style:none;margin:0;padding:0}
-.rd-list>li{border-top:1px solid var(--rule);padding:16px 0 24px}
+.rd-list>li{border-top:1px solid var(--outline-variant);padding:16px 0 24px}
 .row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .kana{font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.25;font-weight:400}
-.icon{width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--outline);background:var(--card);color:var(--primary);cursor:pointer;font-size:var(--type-label);flex:none;transition:background-color .15s}
-.icon:hover{background:color-mix(in srgb,var(--primary) 8%,var(--card))}
-.icon:active{background:color-mix(in srgb,var(--primary) 10%,var(--card))}
+.icon{width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--outline-variant);background:var(--surface-card);color:var(--primary);cursor:pointer;font-size:var(--type-label);flex:none;transition:background-color .15s}
+.icon:hover{background:color-mix(in srgb,var(--primary) 8%,var(--surface-card))}
+.icon:active{background:color-mix(in srgb,var(--primary) 10%,var(--surface-card))}
 .mean{margin:8px 0 4px;font-size:var(--type-body);line-height:1.6}
-.note{font-size:var(--type-label);line-height:20px;color:var(--mute);margin:4px 0 0}
-.sent{margin:16px 0 0;padding-left:16px;border-left:2px solid var(--ai);font-family:var(--font-ja);font-size:var(--type-body);line-height:1.75;font-weight:400;line-break:strict}
-.sent b{color:var(--ai);font-weight:700}
+.note{font-size:var(--type-label);line-height:20px;color:var(--on-surface-variant);margin:4px 0 0}
+.sent{margin:16px 0 0;padding-left:16px;border-left:2px solid var(--primary);font-family:var(--font-ja);font-size:var(--type-body);line-height:1.75;font-weight:400;line-break:strict}
+.sent b{color:var(--primary);font-weight:700}
 .sent-zh{margin:4px 0 8px 16px}
 .nav{margin-top:24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .missed{padding-left:24px}
@@ -295,7 +298,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .chart-row.bad .chart-track i{background:var(--shu)}
 .chart-val{flex:none;width:3.5em;text-align:right;font-size:var(--type-label);color:var(--mute);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:no-preference){.chart-track i{transition:width .3s}}
-.card{border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--card);padding:16px}
+/* 统计卡（结算/统计/挑战共用）：取卡片表面，圆角按 D3 规整为纸墨 4px / 二次元 8px */
+.card{border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card);padding:16px}
+[data-ui-theme^=anime] .card{border-radius:var(--shape-sm)}
 .card b{display:block;font-size:var(--type-title);line-height:32px;font-weight:700;font-variant-numeric:tabular-nums}
 .card span{display:block;margin-top:4px;color:var(--on-surface-variant);font-size:var(--type-caption);line-height:16px}
 /* 错词复习：入口卡与待复习清单都用 .review-* 前缀。入口卡在统计视图最上方，
