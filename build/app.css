@@ -78,13 +78,19 @@ body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
 .nav-item[aria-current=page]{color:var(--ink);border-bottom-color:var(--primary);font-weight:700}
 /* 语言与累计：窄屏竖排在品牌下方，右对齐 */
 .top-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex:none}
-/* 可用宽度够时：品牌 / 导航 / 语言 / 累计在同一行，整条头部一起固定 */
+/* 可用宽度够时：品牌 / 导航 / 语言 / 累计在同一行，整条头部一起固定。
+   头部用满可用宽度（封顶 960，与练习设置页双列同宽），而不是跟着 760 的阅读列：
+   否则答案页的「累计 1 题 · 正确率 P%」一长，导航条就被挤成两行。
+   阅读列仍居中，只有头部靠负外边距向两侧各撑出 (可用宽度 − 阅读列) / 2。 */
 @container (min-width:720px){
-  .top{display:flex;align-items:center;gap:18px;position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule);margin:-24px -24px 22px;padding:12px 24px}
+  .top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule);margin:-24px calc((min(960px,100cqw - 48px) - 100%) / -2) 22px;padding:12px 24px}
   .top h1{font-size:var(--type-subtitle)}
   .brand{order:1}
-  .nav-bar{order:2;flex:1 1 auto;position:static;margin:0;padding:0;border:0;background:transparent}
-  .top-side{order:3;flex-direction:row;align-items:center;gap:14px}
+  /* 导航条吃掉剩余宽度，但三项整项不拆字、不换行：宽度不够时折行的是右侧控件行，
+     而不是把「自由挑战」单独甩到第二行 */
+  .nav-bar{order:2;flex:1 1 auto;flex-wrap:nowrap;position:static;margin:0;padding:0;border:0;background:transparent}
+  .nav-item{white-space:nowrap}
+  .top-side{order:3;flex-direction:row;align-items:center;gap:12px;margin-left:auto}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--mute);font-size:var(--type-label);line-height:20px;margin:0}

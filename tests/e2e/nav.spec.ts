@@ -11,12 +11,14 @@ import {
 import { expectStats } from './helpers/stats';
 import {
   currentHeadword,
+  deckEntry,
   deckWords,
   expectDone,
   expectQuiz,
   nextCard,
   progress,
   reloadApp,
+  startRound,
   submitAnswer,
   WRONG_READING,
 } from './helpers/quiz';
@@ -440,10 +442,24 @@ test.describe('导航的布局与吸顶', () => {
       const navBox = await boxOf(navBar(page));
       const titleBox = await boxOf(page.locator('#title'));
       if (wide) {
-        expect(
-          sameRow(navBox!, await boxOf(page.locator('#tally'))),
-          `宽屏品牌、导航与累计统计应在同一行`,
-        ).toBe(true);
+        // 导航条自身永远是单行：整项折行只属于窄屏形制，宽屏下把「自由挑战」甩到第二行
+        // 会让点击位置错位（详见下面「显示答案」的回归用例）。
+        expect(navBox!.height, `${width}px 宽屏导航条应只有一行高`).toBeLessThanOrEqual(44);
+        const navBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
+        for (const [index, box] of navBoxes.entries()) {
+          expect(
+            sameRow(box!, navBoxes[0]!),
+            `${width}px 宽屏的导航项「${VIEWS[index]}」应与「${VIEWS[0]}」在同一行`,
+          ).toBe(true);
+        }
+        // 一行放得下品牌、导航、语言与风格开关和累计统计时，整条头部只有一行；
+        // 宽度不够（英文界面 720~900）时第二行是右侧开关与累计统计，导航条不动。
+        if (width >= 1000) {
+          expect(
+            sameRow(navBox!, await boxOf(page.locator('#tally'))),
+            `宽屏品牌、导航与累计统计应在同一行`,
+          ).toBe(true);
+        }
       } else {
         expect(sameRow(navBox!, titleBox!), '窄屏导航行应独占一行').toBe(false);
       }
@@ -475,6 +491,43 @@ test.describe('导航的布局与吸顶', () => {
       }
       // 统计页的表格是容器内横滚，这里要守的是「页面本身不横向滚动」
       expect(await documentOverflow(page), `${width}px 英文界面统计视图横向溢出`).toBeLessThanOrEqual(1);
+    });
+  }
+
+  /**
+   * 回归：「显示答案」不该改变头部形制。
+   *
+   * 答案页的累计统计从「尚未开始」变成「累计 N 题 · 正确率 P%」，头部可用宽度不够时
+   * 导航条会被挤成两行（练习/统计 一行、自由挑战 另一行），点错位置还会误切视图。
+   * 这里钉住两件事：三个导航项始终在同一行，且这一行与品牌、累计统计同处一排。
+   */
+  for (const width of [1050, 1440] as const) {
+    test(`答完一题进入答案页后，${width}px 宽屏头部仍是一整行`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+      await startRound(page);
+
+      const word = await currentHeadword(page);
+      await submitAnswer(page, (await deckEntry(page, word)).a[0]);
+      await expect(page.locator('#app .verdict'), '作答后应停在答案页').toBeVisible();
+
+      const navBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
+      for (const [index, box] of navBoxes.entries()) {
+        expect(
+          sameRow(box!, navBoxes[0]!),
+          `${width}px 答案页的导航项「${VIEWS[index]}」应与「${VIEWS[0]}」在同一行：` +
+            `top=${box!.top}（首项 top=${navBoxes[0]!.top}）`,
+        ).toBe(true);
+      }
+
+      const bar = await boxOf(navBar(page));
+      expect(bar!.height, `${width}px 答案页导航条应只有一行高`).toBeLessThanOrEqual(44);
+
+      expect(
+        sameRow(bar!, (await boxOf(page.locator('#tally')))!),
+        `${width}px 答案页的累计统计应与导航条在同一行`,
+      ).toBe(true);
+      await expect(page.locator('#title'), `${width}px 答案页品牌仍应可见`).toBeInViewport();
     });
   }
 
