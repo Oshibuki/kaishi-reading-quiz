@@ -14,7 +14,7 @@ const LS = {
 // ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
 const I18N = {
   zh: {
-    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言',
+    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言', artLabel:'视觉风格开关', artOn:'二次元风格',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
@@ -95,7 +95,7 @@ const I18N = {
     chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
   },
   en: {
-    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language',
+    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language', artLabel:'Visual style', artOn:'Anime style',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     howTitle:'How it works',
@@ -178,6 +178,11 @@ let LANG = (() => {
   if (saved === 'zh' || saved === 'en') return saved;
   return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
 })();
+// 视觉风格默认开二次元；data-art 只影响表现层，与系统深色偏好正交
+let ART = (() => {
+  const saved = LS.g('kaishi-art', null);
+  return saved === 'anime' || saved === 'paper' ? saved : 'anime';
+})();
 // 文案查表：msg 取一条，fmt 再替换 {name} 占位符
 const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
 const fmt = (k, vars) => {
@@ -205,6 +210,21 @@ function renderNav(){
   }
 }
 
+// 只切换 data-art 属性：令牌随属性层叠，语言切换时在这里同步按钮文案
+function applyArt(){
+  document.documentElement.setAttribute('data-art', ART);
+  const b = $('#art-btn');
+  if (!b) return;
+  b.setAttribute('aria-pressed', String(ART === 'anime'));
+  b.setAttribute('aria-label', msg('artLabel'));
+  b.textContent = msg('artOn');
+}
+function setArt(art){
+  if (art !== 'anime' && art !== 'paper') return;
+  ART = art;
+  LS.s('kaishi-art', art);
+  applyArt();
+}
 function applyLang(){
   document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
   document.title = msg('title');
@@ -216,6 +236,7 @@ function applyLang(){
   const gh = $('#gh-link'), ghText = $('#gh-text');
   gh.setAttribute('aria-label', msg('githubLabel'));
   ghText.textContent = msg('githubLink');
+  applyArt();
   renderNav();
 }
 
@@ -1218,6 +1239,8 @@ document.addEventListener('click', e => {
   if (view === 'challenge' && chEndIfExpired()) return;
   const lb = e.target.closest('[data-lang]');
   if (lb) return setLang(lb.dataset.lang);
+  const ab = e.target.closest('[data-art-toggle]');
+  if (ab) return setArt(ART === 'anime' ? 'paper' : 'anime');
   // 导航项：点当前项是 no-op（不重绘、不动滚动位置），gotoView 自己判重
   const vb = e.target.closest('[data-view]');
   if (vb) return gotoView(vb.dataset.view);
