@@ -96,7 +96,7 @@ html{background:var(--paper)}
 /* 形制按可用宽度切换：判据是容器宽度（body 的 inline-size），不是视口媒体查询。
    分栏或预览框比视口窄时，也应当得到窄屏形制。 */
 body{container-type:inline-size}
-body{background:var(--paper);color:var(--ink);font-family:var(--font-zh);font-size:var(--type-body);line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh);font-size:var(--type-body);line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [lang="ja"]{font-family:var(--font-ja)}
 /* 视图背景立绘：固定铺在视口右下、内容之下；按 #app 的 data-view 切换。
    透明 WebP 由构建复制到 assets/art/；只用 filter/opacity 调融入，不新增颜色令牌（ADR-0006）。 */
@@ -108,6 +108,10 @@ body:has(#app[data-bg-view=stats]):has(#in)::before,
 body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) body::before{filter:brightness(.62) saturate(.85);opacity:.32}}
 :root[data-theme=dark] body::before{filter:brightness(.62) saturate(.85);opacity:.32}
+/* 四主题答题/判定视图：二次元组合不呈现背景立绘（含自由挑战的 WebP 立绘）；
+   声明放在背景图规则之后，同特异性下由后写的 none 生效。 */
+body[data-ui-theme^=anime]:has(#qf)::before,
+body[data-ui-theme^=anime]:has(.verdict)::before{background-image:none}
 /* 窄容器：立绘缩到最小并进一步压低，不糊住文字 */
 @container (max-width:719px){body::before{background-size:auto 46vh;opacity:.2}}
 @media (prefers-reduced-motion:reduce){body::before{transition:none}}
@@ -148,7 +152,7 @@ body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
   .tally{order:3;margin-left:auto}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
-.sub,.tally,.meta,.hint,.sent-zh{color:var(--mute);font-size:var(--type-label);line-height:20px;margin:0}
+.sub,.tally,.meta,.hint,.sent-zh{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
 /* 图标开关：主题与风格各一枚圆角图标按钮，语言收进「中 / A」两态分段控件。
    全部 44×44 触控目标，配色只引用角色层令牌。 */
@@ -190,13 +194,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ai);width:18px;height:
 .btn.big{margin-top:24px;min-height:48px;padding:0 28px}
 /* M3 文本按钮：无下划线，靠主色与状态层表达可点 */
 .link{font:inherit;font-size:var(--type-label);font-weight:500;line-height:20px;color:var(--primary);background:none;border:0;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 8px;border-radius:var(--shape-full);position:relative;overflow:hidden;cursor:pointer;text-decoration:none}
-button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ai);outline-offset:3px}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:2px 5px;color:var(--mute)}
 /* 键位提示出现在主色按钮内，改用按钮前景色，避免灰字压在深底上 */
 .btn.primary kbd{color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent)}
-.bar{height:4px;border-radius:var(--shape-full);background:var(--surface-variant);overflow:hidden;margin:24px 0 12px}
+.bar{height:4px;border-radius:var(--shape-full);background:var(--outline-variant);overflow:hidden;margin:24px 0 12px}
 .bar i{display:block;height:100%;border-radius:inherit;background:var(--primary);transition:width .3s}
-.prompt{margin:24px 0 0;color:var(--mute);position:relative;min-height:64px;display:flex;align-items:center}
+.prompt{margin:24px 0 0;color:var(--on-surface-variant);position:relative;min-height:64px;display:flex;align-items:center}
 /* 吉祥物：四姿态共用一个 SVG，姿态靠外层 class 切换显隐；颜色取角色令牌，不写死色值（ADR-0008/0006） */
 .mascot{display:inline-flex;flex:none;width:72px;height:100px;color:var(--ink);vertical-align:middle}
 .mascot svg{width:100%;height:100%;display:block;overflow:visible}
@@ -238,10 +242,23 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .head{font-size:var(--type-display);line-height:1.1;font-weight:700;margin:8px 0 16px;word-break:keep-all}
 [lang="ja"].head{font-family:var(--font-ja);letter-spacing:.02em}
 .head.sm{font-size:var(--type-headline);line-height:1.2;margin:0 0 8px}
-/* 答题输入：M3 filled text field——4dp 顶圆角、底部分隔线，聚焦时压 1dp 主色线 */
-.ans{display:flex;gap:8px;align-items:center;border:0;border-bottom:1px solid var(--outline);border-radius:var(--shape-xs) var(--shape-xs) 0 0;background:var(--surface-card);padding:4px 8px 4px 16px;margin:0}
-.ans:focus-within{border-bottom-color:var(--primary);box-shadow:inset 0 -1px 0 var(--primary)}
-.ans input{flex:1;min-width:0;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
+/* 四主题答题题面（工单 04）：四组合共用布局，只换配色与题面呈现（D1/D6）。
+   明朝体词头沿用 [lang=ja].head，不在主题里另立字体。 */
+.quiz-head{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:clamp(180px,32vw,320px);margin:16px 0 24px;padding:24px 16px;text-align:center;border-radius:var(--shape-xs);word-break:keep-all;overflow-wrap:anywhere}
+[data-ui-theme^=anime] .quiz-head{background:var(--head-block);color:var(--on-primary);border-radius:var(--shape-sm)}
+[data-ui-theme^=paper] .quiz-head{background:transparent;color:var(--on-surface)}
+[data-ui-theme^=paper] .quiz-head::after{content:"";display:block;width:220px;height:2px;margin:20px 0 0;background:var(--primary)}
+.quiz-progress{font-variant-numeric:tabular-nums}
+[data-ui-theme^=anime] .ans-field{border:2px solid var(--primary);border-radius:var(--shape-sm)}
+/* D5：浅色二次元的提交按钮用墨底反色字，避免与题面色块争抢强调 */
+[data-ui-theme=anime-light] #qf .btn.primary{background:var(--on-surface);color:var(--on-primary)}
+/* 答题输入：四组合同一套 filled text field，只换描边与圆角（D3/D4） */
+.ans-label{display:block;font-size:var(--type-label);line-height:20px;font-weight:600;color:var(--on-surface);margin:20px 0 8px}
+.ans{display:flex;gap:12px;align-items:stretch;margin:0}
+.ans-field{flex:1 1 auto;min-width:0;display:flex;align-items:center;background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 16px}
+.ans-field:focus-within{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+.ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
+.ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
 .verdict{display:flex;gap:16px;align-items:center;padding:4px 0 16px;border-bottom:1px solid var(--rule);margin-bottom:12px}
 .verdict h3{margin:0;font-size:var(--type-subtitle);line-height:28px;font-weight:700}
@@ -337,7 +354,7 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 /* 读屏专用实时区：只播报判定与进度，不再把整个 main 当 live region */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 /* 页脚：跨视图常驻，只提供仓库入口；链接沿用 .link 的 44px 触控目标 */
-.foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--outline-variant);display:flex;justify-content:flex-end;background:color-mix(in srgb,var(--paper) 86%,transparent)}
+.foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--outline-variant);display:flex;justify-content:flex-end;background:color-mix(in srgb,var(--surface) 86%,transparent)}
 .foot-link{gap:8px;text-decoration:none}
 .foot-link svg{flex:none}
 

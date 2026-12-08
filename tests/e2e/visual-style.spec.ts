@@ -277,9 +277,11 @@ test.describe('四种主题组合的视觉令牌', () => {
       await expectArt(page, 'anime');
 
       await expectPalette(page, ANIME_LIGHT);
-      await expect(page.locator('body'), '令牌应作用到页面背景，实际背景色见下').toHaveCSS(
+      // 旧 data-art 色值规则仍留在根元素上（由 08 收口）；body 已改用角色令牌，
+      // 因此页面背景取四主题确认稿的底色，而不是旧二次元皮肤底色。
+      await expect(page.locator('body'), '四主题下页面背景应取确认稿底色 #FDF4F7，实际背景色见下').toHaveCSS(
         'background-color',
-        'rgb(247, 243, 237)',
+        'rgb(253, 244, 247)',
       );
     });
 
@@ -288,9 +290,9 @@ test.describe('四种主题组合的视觉令牌', () => {
       await expectArt(page, 'paper');
 
       await expectPalette(page, PAPER_LIGHT);
-      await expect(page.locator('body'), '令牌应作用到页面背景，实际背景色见下').toHaveCSS(
+      await expect(page.locator('body'), '四主题下页面背景应取确认稿底色 #FAF7F0，实际背景色见下').toHaveCSS(
         'background-color',
-        'rgb(243, 238, 226)',
+        'rgb(250, 247, 240)',
       );
     });
   });
@@ -303,9 +305,9 @@ test.describe('四种主题组合的视觉令牌', () => {
       await expectArt(page, 'anime');
 
       await expectPalette(page, ANIME_DARK);
-      await expect(page.locator('body'), '夜萌背景应作用到页面，实际背景色见下').toHaveCSS(
+      await expect(page.locator('body'), '四主题下页面背景应取深色确认稿底色 #14122B，实际背景色见下').toHaveCSS(
         'background-color',
-        'rgb(42, 34, 48)',
+        'rgb(20, 18, 43)',
       );
     });
 
@@ -314,9 +316,9 @@ test.describe('四种主题组合的视觉令牌', () => {
       await expectArt(page, 'paper');
 
       await expectPalette(page, PAPER_DARK);
-      await expect(page.locator('body'), '纸墨深色应作用到页面，实际背景色见下').toHaveCSS(
+      await expect(page.locator('body'), '四主题下页面背景应取深色确认稿底色 #1B1917，实际背景色见下').toHaveCSS(
         'background-color',
-        'rgb(20, 23, 30)',
+        'rgb(27, 25, 23)',
       );
     });
 
@@ -393,8 +395,8 @@ test.describe('视觉风格开关的窄屏布局', () => {
   }
 });
 
-test.describe('答题页吉祥物', () => {
-  test('设置页与答题页常驻待机姿态，判定页按结果切换姿态', async ({ page }) => {
+test.describe('吉祥物在四主题答题页的呈现', () => {
+  test('设置页保留待机姿态，答题页不出吉祥物，判定页仍按结果切换姿态', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
     const mascot = page.locator('.mascot');
@@ -402,9 +404,8 @@ test.describe('答题页吉祥物', () => {
     expect(await mascot.first().getAttribute('class'), '设置页应为待机姿态').toContain('mascot--idle');
 
     await startRound(page);
-    const quizMascot = page.locator('.prompt > .mascot');
-    await expect(quizMascot, '答题页词头上方应有吉祥物').toBeVisible();
-    expect(await quizMascot.getAttribute('class'), '答题页应为待机姿态').toContain('mascot--idle');
+    // 四主题答题页按确认稿不出现吉祥物；判定页的朱印/姿态由后续工单收口。
+    await expect(page.locator('.prompt > .mascot'), '答题页词头上方不应再有吉祥物').toHaveCount(0);
 
     const word = await currentHeadword(page);
     await submitAnswer(page, (await deckEntry(page, word)).a[0]);
@@ -428,9 +429,8 @@ test.describe('答题页吉祥物', () => {
 
   test('切回纸墨皮肤后吉祥物完全隐藏，切回二次元恢复', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
-    await startRound(page);
     const mascot = page.locator('.mascot');
-    await expect(mascot.first(), '二次元皮肤下吉祥物应可见').toBeVisible();
+    await expect(mascot.first(), '二次元皮肤下设置页吉祥物应可见').toBeVisible();
 
     await toggleArt(page);
     await expectArt(page, 'paper');

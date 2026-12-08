@@ -46,6 +46,7 @@ const I18N = {
     progress:'已完成 {done} / {total}，剩余 {left}',
     quizPrompt:'打出读音（平假名或片假名），回车提交',
     readingLabel:'读音',
+    readingPlaceholder:'平假名或片假名',
     submit:'提交',
     skip:'跳过（输入 s）',
     drop:'不再出现（输入 d）',
@@ -131,6 +132,7 @@ const I18N = {
     progress:'{done} of {total} done, {left} left',
     quizPrompt:'Type the reading (hiragana or katakana), then press Enter',
     readingLabel:'Reading',
+    readingPlaceholder:'Hiragana or katakana',
     submit:'Submit',
     skip:'Skip (type s)',
     drop:'Skip for this round (type d)',
@@ -877,7 +879,7 @@ function chTopHTML(){
   const left = chal.deadline
     ? `<p class="meta">${msg('chRemaining')} <span class="ch-time" id="ch-time" data-chal="remaining">${mmss(chal.deadline - Date.now())}</span></p>`
     : '';
-  return `<p class="meta" data-chal="progress">${fmt('chProgress', {n: chal.total, k: chal.ok})}</p>
+  return `<p class="meta quiz-progress" data-chal="progress">${fmt('chProgress', {n: chal.total, k: chal.ok})}</p>
 ${left}
 <p class="hint" data-chal="conditions">${fmt('chConditions', {list: chConditionsText()})}</p>`;
 }
@@ -885,9 +887,10 @@ ${left}
 function chQuizHTML(){
   return `${chTopHTML()}
 <p class="prompt">${msg('quizPrompt')}</p>
-<h2 class="head" lang="ja">${headText(cur.d)}</h2>
+<h2 class="head quiz-head" lang="ja">${headText(cur.d)}</h2>
+<label class="ans-label" for="in">${msg('readingLabel')}</label>
 <form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <span class="ans-field"><input id="in" lang="ja" aria-label="${msg('readingLabel')}" placeholder="${msg('readingPlaceholder')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></span>
   <button class="btn primary" type="submit">${msg('submit')}</button>
 </form>
 <p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="ch-end">${msg('chEnd')}</button></p>`;
@@ -918,18 +921,19 @@ function quizHTML(){
   const pct = Math.round(done * 100 / n);
   // 复习进度标成「复习 N/M」：复习没有「第几题」的轮次感，只有本次要复习多少条
   const meta = rv
-    ? `<p class="meta" data-review="progress">${fmt('reviewProgress', {done, total: n})}</p>`
-    : `<p class="meta">${fmt('progress', {done, total, left: Q.length})}</p>`;
+    ? `<p class="meta quiz-progress" data-review="progress">${fmt('reviewProgress', {done, total: n})}</p>`
+    : `<p class="meta quiz-progress">${fmt('progress', {done, total, left: Q.length})}</p>`;
   // 复习只允许作答：不给跳过与「不再出现」，返回按钮结束复习回统计
   const keys = rv
     ? `<p class="keys"><button class="link" type="button" data-act="review-back">${msg('reviewBack')}</button></p>`
     : `<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
   return `<div class="bar"><i style="width:${pct}%"></i></div>
 ${meta}
-<p class="prompt">${msg('quizPrompt')}${mascotHTML('idle')}</p>
-<h2 class="head" lang="ja">${headText(cur.d)}</h2>
+<p class="prompt">${msg('quizPrompt')}</p>
+<h2 class="head quiz-head" lang="ja">${headText(cur.d)}</h2>
+<label class="ans-label" for="in">${msg('readingLabel')}</label>
 <form id="qf" class="ans" autocomplete="off">
-  <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  <span class="ans-field"><input id="in" lang="ja" aria-label="${msg('readingLabel')}" placeholder="${msg('readingPlaceholder')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></span>
   <button class="btn primary" type="submit">${msg('submit')}</button>
 </form>
 ${keys}`;
