@@ -116,6 +116,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `setLanguage(page, 'en')` / `langButton(page, lang)` | 切换界面语言并等待 `<html lang>` 同步 |
 | `artButton(page)` / `toggleArt(page)` | 视觉风格开关按钮 / 点击切到另一种皮肤 |
 | `readArt(page)` / `expectArt(page, art)` | 读当前皮肤（`anime` / `paper`）/ 断言皮肤与 `aria-pressed` 一致 |
+| `readToken(page, '--token')` | 读取 documentElement 上 CSS 令牌的计算值（trim 前后空格、缺失抛错） |
 | `uiStrings(page)` / `cjkStrings(texts)` | 收集界面文案（跳过日语内容与语言开关）/ 找出其中的中日文字符 |
 | `navItem(page, view)` / `navBar(page)` | 某个导航项 / 导航条本身 |
 | `gotoView(page, view)` / `currentView(page)` / `expectCurrentView(page, view)` | 切视图 / 读当前项 / 断言 `aria-current` 落在哪一项 |
