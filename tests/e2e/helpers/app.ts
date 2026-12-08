@@ -7,6 +7,7 @@ export const STORAGE = {
   session: 'kaishi-session',
   language: 'kaishi-lang',
   art: 'kaishi-art',
+  theme: 'kaishi-theme',
   challenge: 'kaishi-challenge',
   fsrs: 'kaishi-fsrs',
 } as const;

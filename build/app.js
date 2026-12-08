@@ -185,6 +185,29 @@ let ART = (() => {
   const saved = LS.g('kaishi-art', null);
   return saved === 'anime' || saved === 'paper' ? saved : 'anime';
 })();
+// 主题偏好三态：默认跟随系统；与视觉风格正交，两者合成为 data-ui-theme 四值。
+// 组合挂在 body 上：documentElement 的旧 data-art 色值规则由清理工单再删，互不影响。
+let THEME = (() => {
+  const saved = LS.g('kaishi-theme', null);
+  return saved === 'system' || saved === 'light' || saved === 'dark' ? saved : 'system';
+})();
+const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const wantsDark = () => THEME === 'dark' || (THEME === 'system' && !!(DARK_QUERY && DARK_QUERY.matches));
+function applyTheme(){
+  document.body.setAttribute('data-ui-theme', ART + '-' + (wantsDark() ? 'dark' : 'light'));
+}
+function setTheme(theme){
+  if (theme !== 'system' && theme !== 'light' && theme !== 'dark') return;
+  THEME = theme;
+  LS.s('kaishi-theme', theme);
+  applyTheme();
+}
+// 跟随系统态要在系统深浅变化时实时换色；手动固定态不受影响。
+if (DARK_QUERY) {
+  const onSchemeChange = () => { if (THEME === 'system') applyTheme(); };
+  if (DARK_QUERY.addEventListener) DARK_QUERY.addEventListener('change', onSchemeChange);
+  else if (DARK_QUERY.addListener) DARK_QUERY.addListener(onSchemeChange);
+}
 // 文案查表：msg 取一条，fmt 再替换 {name} 占位符
 const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
 const fmt = (k, vars) => {
@@ -240,6 +263,8 @@ function renderNav(){
 // 只切换 data-art 属性：令牌随属性层叠，语言切换时在这里同步按钮文案
 function applyArt(){
   document.documentElement.setAttribute('data-art', ART);
+  // 视觉风格是主题组合的一维：切风格时同步重算 body 上的四值组合。
+  applyTheme();
   const b = $('#art-btn');
   if (!b) return;
   b.setAttribute('aria-pressed', String(ART === 'anime'));
