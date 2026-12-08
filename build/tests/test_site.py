@@ -61,6 +61,8 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(files_of(out), [
                 'assets/app.css',
                 'assets/app.js',
+                'assets/art/challenge-character.webp',
+                'assets/art/stats-character.webp',
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck.js',

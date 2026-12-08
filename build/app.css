@@ -53,7 +53,20 @@ html{background:var(--paper)}
 body{container-type:inline-size}
 body{background:var(--paper);color:var(--ink);font-family:var(--font-zh);font-size:var(--type-body);line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [lang="ja"]{font-family:var(--font-ja)}
-.wrap{max-width:760px;margin:0 auto;padding:24px 24px 72px}
+/* 视图背景立绘：固定铺在视口右下、内容之下；按 #app 的 data-view 切换。
+   透明 WebP 由构建复制到 assets/art/；只用 filter/opacity 调融入，不新增颜色令牌（ADR-0006）。 */
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background-position:right 6vh;background-repeat:no-repeat;background-size:auto min(68vh,760px);opacity:.42;transition:opacity .3s}
+body:has(#app[data-bg-view=stats])::before{background-image:url("art/stats-character.webp")}
+body:has(#app[data-bg-view=challenge])::before{background-image:url("art/challenge-character.webp")}
+/* 答题/判定/统计的长文字区：压低不透明度，保证可读；深色下再调暗 */
+body:has(#app[data-bg-view=stats]):has(#in)::before,
+body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) body::before{filter:brightness(.62) saturate(.85);opacity:.32}}
+:root[data-theme=dark] body::before{filter:brightness(.62) saturate(.85);opacity:.32}
+/* 窄容器：立绘缩到最小并进一步压低，不糊住文字 */
+@container (max-width:719px){body::before{background-size:auto 46vh;opacity:.2}}
+@media (prefers-reduced-motion:reduce){body::before{transition:none}}
+.wrap{max-width:760px;margin:0 auto;padding:24px 24px 72px;position:relative;z-index:1}
 /* 窄屏默认：头部容器不生成盒子，主标头随内容滚走，只有导航行贴在视口顶部。
    若头部生成盒子，固定条只会粘在头部自身高度内，滚过就没了。 */
 .top{display:contents}
@@ -216,7 +229,7 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 /* 读屏专用实时区：只播报判定与进度，不再把整个 main 当 live region */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 /* 页脚：跨视图常驻，只提供仓库入口；链接沿用 .link 的 44px 触控目标 */
-.foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--outline-variant);display:flex;justify-content:flex-end}
+.foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--outline-variant);display:flex;justify-content:flex-end;background:color-mix(in srgb,var(--paper) 86%,transparent)}
 .foot-link{gap:8px;text-decoration:none}
 .foot-link svg{flex:none}
 
