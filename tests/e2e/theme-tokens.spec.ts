@@ -214,8 +214,13 @@ test.describe('按钮与描边随主题组合变化', () => {
       const actual = await buttonColors(page);
       expect(
         actual.outline,
-        `${combo} 次按钮描边期望 ${want.outline}，实际：${actual.outline}`,
-      ).toBe(want.outline);
+        `${combo} 次按钮描边期望弱化前景 ${want.soft}，实际：${actual.outline}`,
+      ).toBe(want.soft);
+      const borderRatio = contrast(actual.outline, want.bg);
+      expect(
+        borderRatio,
+        `${combo} 次按钮描边/底色应 ≥3.2:1（ADR-0006），实际 ${borderRatio.toFixed(2)}:1（${actual.outline} / ${want.bg}）`,
+      ).toBeGreaterThanOrEqual(3.2);
       expect(
         actual.primary,
         `${combo} 主按钮底色期望 ${want.primary}，实际：${actual.primary}`,

@@ -27,11 +27,13 @@
    组件选择器继续只引用角色令牌。data-ui-theme 由视觉风格 × 主题偏好 × 系统深浅合成，
    挂在 body 作用域；documentElement 上的旧双皮肤色值规则已随 08 收口删除。
    色值取自出稿契约 §3.2 / §4.3 的修正后取值（次要文字与强调已过 AA）。 */
-/* 角色映射单点：四组合只换 --theme-* 源变量取值与形状阶；描边与错误色随组合同步（§3.1 / Story 3）。 */
+/* 角色映射单点：四组合只换 --theme-* 源变量取值与形状阶；描边与错误色随组合同步（§3.1 / Story 3）。
+   弱描边（--outline-variant）取稿描边色；控件边界（--outline）取弱化前景色，
+   契约保证它对底色与卡片表面 ≥4.5:1，满足 ADR-0006 的 3.2:1 底线，且比弱描边明显更深。 */
 [data-ui-theme]{
   --surface:var(--theme-bg);--surface-card:var(--theme-surface);
   --on-surface:var(--theme-ink);--on-surface-variant:var(--theme-ink-soft);
-  --outline:var(--theme-outline);--outline-variant:var(--theme-outline);
+  --outline:var(--theme-ink-soft);--outline-variant:var(--theme-outline);
   --primary:var(--theme-accent);--on-primary:var(--theme-on-accent);
   --error:var(--theme-accent);--head-block:var(--theme-head-block)
 }

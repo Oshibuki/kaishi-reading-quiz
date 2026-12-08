@@ -46,9 +46,12 @@ tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习
                                 复习答题链路（进度、下次再见天数、返回统计）、`#live` 播报文案
 tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与词条、折叠、到期标记、清单里的播放按钮
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
+tests/e2e/helpers/four-theme.ts 四主题验收共用口径：组合矩阵、契约 §3.2 修正后色值、WCAG 对比工具
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
                             round / language / language-default / layout / stats / challenge /
-                            review / visual-style
+                            review / visual-style / theme-tokens / nav-controls /
+                            answer-four-theme / verdict-done-four-theme /
+                            stats-challenge-four-theme / review-four-theme
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
@@ -93,6 +96,12 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 词头全失效时留在统计视图，判定页记着的词失效时退回该题的答题页；复习结束后再刷新停在统计视图，徽标按调度卡重算。
 `visual-style.spec.ts` 验证视觉风格开关：无偏好时默认二次元、`kaishi-art` 写入与刷新恢复、
 预置纸墨值首屏生效、中英文文案与无障碍名称同步，以及切风格不丢当前视图、题目、进度与已输入内容。
+`theme-tokens.spec.ts` 验证四组合角色色值落到真实元素、主题三态持久化与跟随系统，
+以及次按钮描边对底色 ≥3.2:1（ADR-0006）、主按钮文字过 AA。
+`nav-controls.spec.ts` 验证三个图标开关的可读名称、键盘操作与循环切换、窄屏隐藏累计统计、导航项不溢出。
+`answer-four-theme.spec.ts`、`verdict-done-four-theme.spec.ts`、`stats-challenge-four-theme.spec.ts`、
+`review-four-theme.spec.ts` 分别覆盖答题、判定/结算、统计/自由挑战、复习流程在四组合与
+320 / 390 / 720 / 1440 宽度下的色值、对比度、布局与触控目标。
 
 ## 可复用的辅助函数
 
@@ -150,6 +159,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `liveAnnouncement(page)` | 读屏播报区 `#live` 的当前文案（待复习数量变化、复习开始与结束） |
 | `reviewList(page)` / `reviewGroup(page, group)` / `reviewGroupSummary(page, group)` | 待复习清单卡 / 某一组（`<details>`）/ 该组的标题行 |
 | `reviewGroupOrder(page)` / `reviewGroupCount(page, group)` / `reviewGroupWords(page, group)` | 四组按渲染顺序的组名 / 组计数 / 组内词头 |
+| `CASES` / `COLORS` / `contrast` / `lum` | 四组合矩阵（显式偏好与系统偏好相反）、契约 §3.2 修正后色值、WCAG 对比工具；五个四主题 spec 共用 |
 | `reviewDueLabel(page, word)` / `reviewPlayButton(page, word)` / `scheduleCard(state, due)` | 词条的到期标记 / 词条的播放按钮 / 预置一张指定状态与到期的卡 |
 
 新增用例时优先复用上表；只有出现新的界面契约（例如语言切换按钮、统计卡片）才在 helper 里加函数。

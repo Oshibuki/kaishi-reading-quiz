@@ -24,7 +24,7 @@ export type FourThemeColors = {
   soft: string;
   primary: string;
   onPrimary: string;
-  /** 弱描边（--outline-variant）；描边角色令牌同步取此值。 */
+  /** 弱描边（--outline-variant）；控件边界（--outline）另取 soft，满足 ADR-0006 的 3.2:1 底线。 */
   outline: string;
   card: string;
   /** 题面色块；纸墨组合不设。 */
