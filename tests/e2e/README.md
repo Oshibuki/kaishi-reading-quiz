@@ -43,7 +43,7 @@ tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表�
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
 tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习数量徽标、`kaishi-fsrs` 调度卡、
-                                复习答题链路（进度、下次复习天数、返回统计）、`#live` 播报文案
+                                复习答题链路（进度、下次再见天数、返回统计）、`#live` 播报文案
 tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与词条、折叠、到期标记、清单里的播放按钮
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
@@ -84,7 +84,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 练习与自由挑战里首次答错按规范词头建卡、新卡 due 为当前时间因此立即计入数量、同一轮重做再答错不涨到 2、
 跳过与「不再出现」不入清单、刷新后数量与调度卡不变、异形词与 ISO 日期旧数据的归并、中英文文案；
 以及复习答题链路：入口只出当前到期的词条、进度标成「复习 N/M」、不给跳过与「不再出现」、
-答对按 Good 推后 due（判定页给出「下次复习：N 天后」）并让数量减一、答错按 Again 更新且该词仍待复习、
+答对按 Good 推后 due（判定页给出「下次再见约 N 天」）并让数量减一、答错按 Again 更新且该词仍待复习、
 复习作答照常写累计统计与词条掌握度（`ST.n`/`ST.ok`、`last`/`streak`）、结算页给出本次答对/答错数、
 复习中切走再切回不串题、整条链路（答错入队→复习答对→due 推后→数量减一→刷新保持）与断网下可完成。
 `review.spec.ts` 的「复习刷新续做」一组守会话里的复习进度（`kaishi-session` 的 `rev` / `revPhase`）：
@@ -142,7 +142,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | `overflowAt(page)` / `documentOverflow(page)` / `WIDTHS` | 横向溢出元素列表 / 文档级横向溢出像素 / 布局用例统一覆盖的视口宽度 |
 | `WRONG_READING` | 一定不会与任何读音相同的错误输入，答错用例共用 |
 | `reviewEntry(page)` / `dueBadge(page)` / `reviewStartButton(page)` | 统计视图的错词复习入口卡 / 待复习数量徽标 / 「开始复习」按钮 |
-| `startReview(page)` / `reviewProgress(page)` / `reviewNextDays(page)` | 进入复习答题页 / 读「复习 N/M」进度 / 读「下次复习：N 天后」 |
+| `startReview(page)` / `reviewProgress(page)` / `reviewNextDays(page)` | 进入复习答题页 / 读「复习 N/M」进度 / 读「下次再见约 N 天」 |
 | `reviewBackButton(page)` / `reviewBack(page)` / `reviewDoneNumbers(page)` | 「返回统计」按钮 / 结束复习回统计 / 复习结算的答对、答错数 |
 | `dueCount(page)` | 徽标上的待复习数量（读成数字） |
 | `storedFsrs(page)` / `storedCards(page)` / `dueMs(card)` | `kaishi-fsrs` 的调度状态 / 其中的卡 / 卡的到期毫秒 |
