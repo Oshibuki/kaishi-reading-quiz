@@ -57,6 +57,20 @@ export async function toggleArt(page: Page): Promise<void> {
 }
 
 /**
+ * 读取文档根元素上某个 CSS 令牌的计算值。
+ *
+ * 自定义属性跟随皮肤与深浅主题层叠，`getPropertyValue` 会带回前后空格，断言前先 trim。
+ * 没有计算值（拼写错误或令牌未定义）时抛错，避免断言空跑。
+ */
+export async function readToken(page: Page, name: `--${string}`): Promise<string> {
+  return page.evaluate((prop) => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(prop);
+    if (!raw.trim()) throw new Error(`readToken: ${prop} 没有计算值`);
+    return raw.trim();
+  }, name);
+}
+
+/**
  * 收集某个容器里的界面文案，跳过日语内容（`[lang="ja"]`）和语言开关本身。
  *
  * 词头、读音、例句都是日语原文，不属于界面文案；语言开关里的「中文」是语言名，

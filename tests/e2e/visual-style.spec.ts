@@ -8,8 +8,10 @@ import {
   artButton,
   expectArt,
   readArt,
+  readToken,
   toggleArt,
 } from './helpers/app';
+import { documentOverflow, overflowAt, WIDTHS } from './helpers/layout';
 import {
   currentHeadword,
   deckEntry,
@@ -181,4 +183,212 @@ test.describe('切换视觉风格不丢当前状态', () => {
     await expectCurrentView(page, 'stats');
     await expectArt(page, 'paper');
   });
+});
+
+/** 四种组合都断言同一组角色令牌：键是语义名，值是 CSS 自定义属性名。 */
+const TOKENS = {
+  bg: '--paper',
+  card: '--card',
+  text: '--ink',
+  primary: '--primary',
+  onPrimary: '--on-primary',
+  variant: '--surface-variant',
+  outline: '--outline',
+  error: '--error',
+} as const;
+
+type Palette = Record<keyof typeof TOKENS, string>;
+
+/** 读出当前整套令牌，用于比较四种组合与切风格前后的整体还原。 */
+async function readPalette(page: Page): Promise<Palette> {
+  const palette = {} as Palette;
+  for (const [key, cssVar] of Object.entries(TOKENS)) {
+    palette[key as keyof Palette] = await readToken(page, cssVar as `--${string}`);
+  }
+  return palette;
+}
+
+/** 逐项断言令牌并带上实际值，失败时能直接看出是哪一项偏了。 */
+async function expectPalette(page: Page, expected: Palette): Promise<void> {
+  const actual = await readPalette(page);
+  for (const key of Object.keys(expected) as (keyof Palette)[]) {
+    expect(actual[key], `${TOKENS[key]} 期望 ${expected[key]}，实际：${actual[key]}`).toBe(
+      expected[key],
+    );
+  }
+}
+
+/** 二次元 + 系统浅色：纸白背景、莓粉主色、浅粉点缀。 */
+const ANIME_LIGHT: Palette = {
+  bg: '#F7F3ED',
+  card: '#FFFCF7',
+  text: '#4A4149',
+  primary: '#B0567E',
+  onPrimary: '#FFFFFF',
+  variant: '#F6E3EA',
+  outline: '#A97E93',
+  error: '#B0567E',
+};
+
+/** 夜萌：二次元 + 系统深色，深紫棕底 + 粉彩强调。 */
+const ANIME_DARK: Palette = {
+  bg: '#2A2230',
+  card: '#352B3C',
+  text: '#F7EAF0',
+  primary: '#F2A6C8',
+  onPrimary: '#2A2230',
+  variant: '#3E3246',
+  outline: '#9B7F93',
+  error: '#F2A6C8',
+};
+
+/** 纸墨 + 系统浅色：ADR-0006 原色板（纸底、朱印、藏青）。 */
+const PAPER_LIGHT: Palette = {
+  bg: '#F3EEE2',
+  card: '#FBF8F1',
+  text: '#1D2433',
+  primary: '#2D4A6E',
+  onPrimary: '#F3EEE2',
+  variant: '#E6DECD',
+  outline: '#8C8474',
+  error: '#B33B2A',
+};
+
+/** 纸墨 + 系统深色：关闭二次元后的原深色。 */
+const PAPER_DARK: Palette = {
+  bg: '#14171E',
+  card: '#1A1E27',
+  text: '#E9E4D7',
+  primary: '#9CB6D9',
+  onPrimary: '#14171E',
+  variant: '#2B3240',
+  outline: '#8E8778',
+  error: '#E8806A',
+};
+
+test.describe('四种主题组合的视觉令牌', () => {
+  test.describe('系统浅色', () => {
+    test.use({ colorScheme: 'light' });
+
+    test('二次元 + 浅色：背景 #F7F3ED、主色 #B0567E、卡片 #FFFCF7、浅粉 #F6E3EA', async ({
+      page,
+    }) => {
+      await openApp(page);
+      await expectArt(page, 'anime');
+
+      await expectPalette(page, ANIME_LIGHT);
+      await expect(page.locator('body'), '令牌应作用到页面背景，实际背景色见下').toHaveCSS(
+        'background-color',
+        'rgb(247, 243, 237)',
+      );
+    });
+
+    test('纸墨 + 浅色：原色板（纸底 #F3EEE2、朱印 #B33B2A）', async ({ page }) => {
+      await openApp(page, { storage: { [STORAGE.art]: 'paper' } });
+      await expectArt(page, 'paper');
+
+      await expectPalette(page, PAPER_LIGHT);
+      await expect(page.locator('body'), '令牌应作用到页面背景，实际背景色见下').toHaveCSS(
+        'background-color',
+        'rgb(243, 238, 226)',
+      );
+    });
+  });
+
+  test.describe('系统深色', () => {
+    test.use({ colorScheme: 'dark' });
+
+    test('二次元 + 深色：夜萌 #2A2230 + 粉彩强调 #F2A6C8', async ({ page }) => {
+      await openApp(page);
+      await expectArt(page, 'anime');
+
+      await expectPalette(page, ANIME_DARK);
+      await expect(page.locator('body'), '夜萌背景应作用到页面，实际背景色见下').toHaveCSS(
+        'background-color',
+        'rgb(42, 34, 48)',
+      );
+    });
+
+    test('纸墨 + 深色：回到原深色 #14171E', async ({ page }) => {
+      await openApp(page, { storage: { [STORAGE.art]: 'paper' } });
+      await expectArt(page, 'paper');
+
+      await expectPalette(page, PAPER_DARK);
+      await expect(page.locator('body'), '纸墨深色应作用到页面，实际背景色见下').toHaveCSS(
+        'background-color',
+        'rgb(20, 23, 30)',
+      );
+    });
+
+    test('深色下切风格：夜萌与纸墨深色互不污染，来回切换整套还原', async ({ page }) => {
+      await openApp(page);
+      await expectArt(page, 'anime');
+      const night = await readPalette(page);
+      expect(night.bg, `夜萌背景期望 #2A2230，实际：${night.bg}`).toBe('#2A2230');
+
+      await toggleArt(page);
+      await expectArt(page, 'paper');
+      const ink = await readPalette(page);
+      expect(ink.bg, `切到纸墨后背景期望 #14171E，实际：${ink.bg}`).toBe('#14171E');
+      expect(ink.primary, `切到纸墨后主色期望 #9CB6D9，实际：${ink.primary}`).toBe('#9CB6D9');
+      expect(ink.variant, `纸墨深色点缀期望 #2B3240，实际：${ink.variant}`).toBe('#2B3240');
+      expect(ink.bg, '纸墨深色不应残留夜萌背景').not.toBe(night.bg);
+      expect(ink.primary, '纸墨深色不应残留夜萌粉彩主色').not.toBe(night.primary);
+
+      await toggleArt(page);
+      await expectArt(page, 'anime');
+      expect(await readPalette(page), '切回二次元应整套还原夜萌令牌').toEqual(night);
+    });
+
+    test('手动深浅预留态与视觉风格正交：夜萌在 dark 生效，强制 light 回到浅色', async ({
+      page,
+    }) => {
+      await openApp(page);
+      await expectArt(page, 'anime');
+
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await expectPalette(page, ANIME_DARK);
+
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+      await expectPalette(page, ANIME_LIGHT);
+
+      await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+      await expectPalette(page, ANIME_DARK);
+    });
+  });
+});
+
+test.describe('视觉风格开关的窄屏布局', () => {
+  for (const width of WIDTHS) {
+    test(`${width}px 下开关按钮不横向溢出`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openApp(page);
+
+      const check = async (label: string): Promise<void> => {
+        await expect(artButton(page), `${label} 在 ${width}px 下应可见`).toBeVisible();
+        const box = await artButton(page).boundingBox();
+        expect(box, `${label} 在 ${width}px 下应有包围盒`).not.toBeNull();
+        const right = Math.round(box!.x + box!.width);
+        expect(
+          right,
+          `${label} 在 ${width}px 下右边界应不超出视口，实际：${right}`,
+        ).toBeLessThanOrEqual(width);
+        expect(
+          await documentOverflow(page),
+          `${label} 在 ${width}px 下页面不应横向溢出`,
+        ).toBe(0);
+        expect(await overflowAt(page), `${label} 在 ${width}px 下有溢出元素`).toEqual([]);
+      };
+
+      await check('二次元中文');
+      await toggleArt(page);
+      await expectArt(page, 'paper');
+      await check('纸墨中文');
+      await setLanguage(page, 'en');
+      await check('纸墨英文');
+      await toggleArt(page);
+      await expectArt(page, 'anime');
+      await check('二次元英文');
+    });
+  }
 });
