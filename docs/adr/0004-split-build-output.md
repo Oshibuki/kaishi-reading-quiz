@@ -13,6 +13,7 @@
 
 - 只能通过 HTTP 访问：本地 `npm run site` 后 `npm run serve`，CI 由静态服务器提供 `dist/`；用浏览器打开本地文件拿不到 ES 模块，页面不会工作。
 - `dist/` 共 1494 个文件（外壳 + 3 个资源 + 1490 段录音），不再入库。仓库只提交 `data/`，约 5.1 MB（1476 个词条加 4.52 MB 录音），`dist/` 写进 `.gitignore`。
+- `build.py site` 增量写产物：先把输入读齐算出产物清单，再逐文件按内容比对，一致的录音等文件原样保留、不重写也不删目录；只有变化的文件落盘，数据里已删除的录音和残留的多余文件才清理。这样重复构建不会给磁盘带来 1490 段录音的无谓写入，最终产物仍与全新构建逐字节一致（构建测试守着这两条）。
 - 发布改为 GitHub Actions：`ci.yml` 在 PR 上跑 `npm run check`，main 上再 `build.py site`，用 `upload-pages-artifact` / `deploy-pages` 发布；仓库的 Pages Source 必须设为「GitHub Actions」，否则发布作业在 `configure-pages` 失败。
 - 不做缓存哈希：依赖 GitHub Pages 默认的约 10 分钟缓存。改了 `app.js` 或 `deck.js` 后可能短暂拿到旧文件，刷新即可。
 - 测试与本地预览都指向 `dist/`：`npm test` 的 `pretest` 先跑 `site`，端口被占用时直接失败，避免复用旧服务器跑在过期产物上。

@@ -178,12 +178,12 @@ def deck_js(deck):
             f'export const ALIASES={js_json(ALIASES)};\n')
 
 
-def write_site(data_dir, out_dir):
-    """把源数据与页面源文件组装成站点：dist/index.html + dist/assets/*。
+def site_outputs(data_dir):
+    """把全部输入读齐，算出「产物相对路径 -> 字节」清单。
 
-    先把所有输入读齐再动输出目录，任何一步失败都不会留下半成品。
+    读输入放在动输出目录之前：缺文件、占位符不对等错误不会留下半成品。
     """
-    data, out = Path(data_dir), Path(out_dir)
+    data = Path(data_dir)
     shell = (HERE / 'index.html').read_text(encoding='utf-8')
     css = (HERE / 'app.css').read_text(encoding='utf-8')
     app = (HERE / 'app.js').read_text(encoding='utf-8')
@@ -194,31 +194,54 @@ def write_site(data_dir, out_dir):
     page = site_page(shell)
     deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
-    # 调度器产物是构建输入之一：复制前就读进内存，缺文件时不会留下半成品目录
     fsrs = FSRS_SOURCE.read_bytes()
-    # 立绘先读进内存，缺文件时同样不会留下半成品目录
     art = {p.name: p.read_bytes() for p in sorted(ART_SOURCE.glob('*.webp'))}
 
-    # 产物不提交，每次整目录重建：旧的资源不会残留
-    if out.exists():
-        shutil.rmtree(out)
-    assets = out / 'assets'
-    (assets / 'audio').mkdir(parents=True)
-    (assets / 'vendor').mkdir(parents=True)
-    (assets / 'art').mkdir(parents=True)
-
-    (out / 'index.html').write_text(page, encoding='utf-8')
-    (assets / 'app.css').write_text(css, encoding='utf-8')
-    (assets / 'app.js').write_text(
-        app.replace(FSRS_PLACEHOLDER, FSRS_IMPORT).replace('/*__DATA__*/', DATA_IMPORT),
-        encoding='utf-8')
-    (assets / 'deck.js').write_text(deck_js(deck), encoding='utf-8')
-    (assets / 'vendor' / FSRS_SOURCE.name).write_bytes(fsrs)
+    files = {
+        'index.html': page.encode('utf-8'),
+        'assets/app.css': css.encode('utf-8'),
+        'assets/app.js': app.replace(FSRS_PLACEHOLDER, FSRS_IMPORT)
+                            .replace('/*__DATA__*/', DATA_IMPORT).encode('utf-8'),
+        'assets/deck.js': deck_js(deck).encode('utf-8'),
+        f'assets/vendor/{FSRS_SOURCE.name}': fsrs,
+    }
     for name, blob in art.items():
-        (assets / 'art' / name).write_bytes(blob)
+        files[f'assets/art/{name}'] = blob
+    # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
     for name in audio:
-        shutil.copyfile(data / 'audio' / name, assets / 'audio' / name)
-    return len(deck), len(audio)
+        files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
+    return files, len(deck), len(audio)
+
+
+def write_site(data_dir, out_dir):
+    """把源数据与页面源文件组装成站点：dist/index.html + dist/assets/*。
+
+    增量写产物：内容相同的文件原样保留，只有变化的文件才落盘；上次构建残留的
+    多余文件（包括数据里已删除的录音）才删除。1490 段录音不会因为重跑构建被
+    批量删除再复制一遍，输出目录本身也保持不变。
+    """
+    files, n_deck, n_audio = site_outputs(data_dir)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    for rel, blob in files.items():
+        target = out / rel
+        if target.is_file() and not target.is_symlink() and target.read_bytes() == blob:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(blob)
+
+    # 自底向上清理：先删不再需要的旧文件，再收掉因此空掉的旧目录。
+    # 正常构建没有可删文件，这段不会碰任何未变的录音。
+    expected_dirs = {str(Path(rel).parent) for rel in files}
+    for path in sorted(out.rglob('*'), key=lambda p: len(p.parts), reverse=True):
+        rel = path.relative_to(out).as_posix()
+        if path.is_symlink() or path.is_file():
+            if rel not in files:
+                path.unlink()
+        elif path.is_dir() and rel not in expected_dirs and not any(path.iterdir()):
+            path.rmdir()
+    return n_deck, n_audio
 
 
 def run_site(argv):
