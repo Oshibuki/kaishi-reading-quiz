@@ -6,12 +6,16 @@ export const STORAGE = {
   stats: 'kaishi-stats',
   session: 'kaishi-session',
   language: 'kaishi-lang',
+  art: 'kaishi-art',
   challenge: 'kaishi-challenge',
   fsrs: 'kaishi-fsrs',
 } as const;
 
 /** 界面语言：中文或英文。 */
 export type Language = 'zh' | 'en';
+
+/** 视觉风格：二次元或纸墨。 */
+export type Art = 'anime' | 'paper';
 
 /** 顶部语言开关里的某个按钮。 */
 export function langButton(page: Page, lang: Language): Locator {
@@ -25,6 +29,45 @@ export async function setLanguage(page: Page, lang: Language): Promise<void> {
     'lang',
     lang === 'en' ? 'en' : 'zh-CN',
   );
+}
+
+/** 顶部工具条里的视觉风格开关按钮。 */
+export function artButton(page: Page): Locator {
+  return page.locator('[data-art-toggle]');
+}
+
+/** 当前视觉风格：页面脚本在启动时把偏好同步到 `<html data-art>`。 */
+export async function readArt(page: Page): Promise<Art | null> {
+  const value = await page.locator('html').getAttribute('data-art');
+  return value === 'anime' || value === 'paper' ? value : null;
+}
+
+/** 断言当前视觉风格与开关状态一致（皮肤属性 + aria-pressed）。 */
+export async function expectArt(page: Page, art: Art): Promise<void> {
+  await expect(page.locator('html'), `当前皮肤应为 ${art}`).toHaveAttribute('data-art', art);
+  await expect(
+    artButton(page),
+    `皮肤为 ${art} 时开关 aria-pressed 应为 ${art === 'anime'}`,
+  ).toHaveAttribute('aria-pressed', String(art === 'anime'));
+}
+
+/** 点击视觉风格开关，切到另一种皮肤。 */
+export async function toggleArt(page: Page): Promise<void> {
+  await artButton(page).click();
+}
+
+/**
+ * 读取文档根元素上某个 CSS 令牌的计算值。
+ *
+ * 自定义属性跟随皮肤与深浅主题层叠，`getPropertyValue` 会带回前后空格，断言前先 trim。
+ * 没有计算值（拼写错误或令牌未定义）时抛错，避免断言空跑。
+ */
+export async function readToken(page: Page, name: `--${string}`): Promise<string> {
+  return page.evaluate((prop) => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(prop);
+    if (!raw.trim()) throw new Error(`readToken: ${prop} 没有计算值`);
+    return raw.trim();
+  }, name);
 }
 
 /**

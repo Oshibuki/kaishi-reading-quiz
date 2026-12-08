@@ -27,6 +27,23 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#14171E;--card:#1A1E27;--ink:#E9E4D7;--ai:#9CB6D9;--shu:#E8806A;--mute:#A39C8C;--rule:#2F3543;--outline:#8E8778;--surface-variant:#2B3240;color-scheme:dark}}
 :root[data-theme=dark]{--paper:#14171E;--card:#1A1E27;--ink:#E9E4D7;--ai:#9CB6D9;--shu:#E8806A;--mute:#A39C8C;--rule:#2F3543;--outline:#8E8778;--surface-variant:#2B3240;color-scheme:dark}
 :root[data-theme=light]{color-scheme:light}
+/* 二次元皮肤：覆盖旧变量，角色令牌经 var() 自动跟随；放在深色媒体查询之后以同特异性胜出 */
+:root[data-art=anime]{
+  --paper:#F7F3ED;--card:#FFFCF7;--ink:#4A4149;--ai:#B0567E;--shu:#B0567E;--mute:#6F6673;--rule:#E4DCE5;
+  --surface-variant:#F6E3EA;--outline:#A97E93;--on-primary:#FFFFFF
+}
+/* 夜萌：系统深色下用更高特异性盖过浅色二次元令牌 */
+@media (prefers-color-scheme:dark){
+  :root[data-art=anime]:not([data-theme=light]){
+    --paper:#2A2230;--card:#352B3C;--ink:#F7EAF0;--ai:#F2A6C8;--shu:#F2A6C8;--mute:#C0AEC4;--rule:#4A3B52;
+    --surface-variant:#3E3246;--outline:#9B7F93;--on-primary:#2A2230
+  }
+}
+/* 夜萌：手动深色（data-theme=dark 是 CSS 预留态，无 UI，仍要保证正交） */
+:root[data-art=anime][data-theme=dark]{
+  --paper:#2A2230;--card:#352B3C;--ink:#F7EAF0;--ai:#F2A6C8;--shu:#F2A6C8;--mute:#C0AEC4;--rule:#4A3B52;
+  --surface-variant:#3E3246;--outline:#9B7F93;--on-primary:#2A2230
+}
 *{box-sizing:border-box}
 html,body{margin:0}
 /* 深色下页面回弹区不要露出白底 */
@@ -63,6 +80,9 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 .lang-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;background:transparent;border:0;color:var(--mute);cursor:pointer}
 .lang-btn+.lang-btn{border-left:1px solid var(--rule)}
 .lang-btn[aria-pressed=true]{background:var(--ai);color:var(--paper)}
+/* 视觉风格开关：与语言开关并排的独立 toggle，状态用 aria-pressed 表达 */
+.art-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;background:transparent;border:1px solid var(--outline);border-radius:var(--shape-xs);color:var(--mute);cursor:pointer;white-space:nowrap}
+.art-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0}
