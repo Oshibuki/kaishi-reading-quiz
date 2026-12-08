@@ -152,8 +152,7 @@ const I18N = {
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
     reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
     reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
-    // 复习答题页：一天才算一天，1 天用单数，其余用复数；文案与中文 §2.5 对齐。
-    // 注：英文为暂定意译，契约 §2.5 只给中文，待设计确认后再定稿。
+    // 复习答题页：1 天用单数，其余用复数；英文文案与中文 §2.5 对齐，已确认定稿。
     reviewProgress:'Review {done}/{total}',
     reviewNextOne:'See you again in about {n} day', reviewNext:'See you again in about {n} days',
     reviewDoneTitle:'Review complete',
