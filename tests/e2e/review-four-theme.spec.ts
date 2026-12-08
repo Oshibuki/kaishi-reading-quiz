@@ -9,6 +9,7 @@ import {
   dueCount, fsrsCard, fsrsWith, reviewBack, reviewProgress, startReview, storedCards, dueMs,
 } from './helpers/review';
 import { overflowAt } from './helpers/layout';
+import { CASES, COLORS, contrast, type Theme, type Scheme } from './helpers/four-theme';
 
 /**
  * 复习流程四组合外观的浏览器验收（工单 07）。
@@ -16,37 +17,6 @@ import { overflowAt } from './helpers/layout';
  * 同一组合下复习各步与练习对应页的真实计算色值/组件一致、差异文案可见、
  * 无横向溢出、关键色对过 AA、触控目标 ≥44px；不读令牌名或内部实现。
  */
-type Combo = 'anime-light' | 'paper-light' | 'anime-dark' | 'paper-dark';
-type Theme = 'system' | 'light' | 'dark';
-type Scheme = 'light' | 'dark';
-
-type Case = { combo: Combo; art: Art; theme: Theme; scheme: Scheme };
-const CASES: Case[] = [
-  { combo: 'anime-light', art: 'anime', theme: 'light', scheme: 'dark' },
-  { combo: 'paper-light', art: 'paper', theme: 'light', scheme: 'light' },
-  { combo: 'anime-dark', art: 'anime', theme: 'dark', scheme: 'light' },
-  { combo: 'paper-dark', art: 'paper', theme: 'dark', scheme: 'dark' },
-];
-
-/** 契约 §3.2 修正后的角色色；断言用浏览器实际算出的 rgb 值。 */
-const COLORS: Record<Combo, { bg: string; soft: string; primary: string; onPrimary: string; ink: string }> = {
-  'anime-light': {
-    bg: 'rgb(253, 244, 247)', soft: 'rgb(121, 108, 115)', primary: 'rgb(204, 49, 103)',
-    onPrimary: 'rgb(255, 243, 247)', ink: 'rgb(42, 26, 36)',
-  },
-  'paper-light': {
-    bg: 'rgb(250, 247, 240)', soft: 'rgb(118, 111, 101)', primary: 'rgb(184, 52, 31)',
-    onPrimary: 'rgb(255, 255, 255)', ink: 'rgb(26, 26, 26)',
-  },
-  'anime-dark': {
-    bg: 'rgb(20, 18, 43)', soft: 'rgb(147, 138, 168)', primary: 'rgb(240, 98, 156)',
-    onPrimary: 'rgb(26, 16, 48)', ink: 'rgb(242, 236, 250)',
-  },
-  'paper-dark': {
-    bg: 'rgb(27, 25, 23)', soft: 'rgb(146, 139, 127)', primary: 'rgb(218, 90, 68)',
-    onPrimary: 'rgb(27, 25, 23)', ink: 'rgb(242, 237, 228)',
-  },
-};
 
 /** 预置若干到期调度卡，进入复习答题页。复习不依赖设置里的题数，练习对照页会用 count=1。 */
 async function openReview(
@@ -132,21 +102,6 @@ async function practiceQuiz(page: Page): Promise<void> {
   await reviewBack(page);
   await gotoView(page, 'practice');
   await startRound(page);
-}
-
-/** 从 rgb(...) 取亮度，按 WCAG 2.1 算对比比；只依赖页面实际算出的颜色。 */
-function lum(rgb: string): number {
-  const m = rgb.match(/\d+/g);
-  if (!m || m.length < 3) throw new Error(`无法解析颜色：${rgb}`);
-  const lin = (v: number) => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
-}
-function contrast(a: string, b: string): number {
-  const x = lum(a), y = lum(b);
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
 test.describe('复习各步复用答题/判定/结算外观，四组合一致', () => {

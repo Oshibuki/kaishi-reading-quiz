@@ -152,7 +152,8 @@ const I18N = {
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
     reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
     reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
-    // 复习答题页：一天才算一天，1 天用单数，其余用复数；文案与中文 §2.5 对齐
+    // 复习答题页：一天才算一天，1 天用单数，其余用复数；文案与中文 §2.5 对齐。
+    // 注：英文为暂定意译，契约 §2.5 只给中文，待设计确认后再定稿。
     reviewProgress:'Review {done}/{total}',
     reviewNextOne:'See you again in about {n} day', reviewNext:'See you again in about {n} days',
     reviewDoneTitle:'Review complete',
@@ -216,16 +217,15 @@ const THEME_NAME_KEY = {system:'themeSystem', light:'themeLight', dark:'themeDar
 // title 描述「下一次点击会切到哪态」，因此按当前态映射到下一态的提示文案
 const THEME_NEXT_KEY = {system:'themeNextLight', light:'themeNextDark', dark:'themeNextSystem'};
 const THEME_ORDER = ['system', 'light', 'dark'];
-// 主题色元信息取四组合的底色（出稿契约 §3.1）：外壳写好初始值，合成组合后同步当前值。
-const THEME_COLORS = {
-  'anime-light':'#FDF4F7', 'paper-light':'#FAF7F0',
-  'anime-dark':'#14122B', 'paper-dark':'#1B1917'
-};
+// 主题色元信息取当前组合 computed --surface：单点权威在 CSS/令牌，外壳只写 JS 启动前的兜底值。
 function applyTheme(){
   const combo = ART + '-' + (wantsDark() ? 'dark' : 'light');
   document.body.setAttribute('data-ui-theme', combo);
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', THEME_COLORS[combo]);
+  if (meta) {
+    const surface = getComputedStyle(document.body).getPropertyValue('--surface').trim();
+    if (surface) meta.setAttribute('content', surface);
+  }
   const b = $('#theme-btn');
   if (!b) return;
   b.setAttribute('aria-label', msg(THEME_NAME_KEY[THEME]));

@@ -3,50 +3,13 @@ import { openApp, settings, STORAGE, type Art } from './helpers/app';
 import { currentHeadword, deckEntry, startRound } from './helpers/quiz';
 import { startChallenge } from './helpers/challenge';
 import { overflowAt } from './helpers/layout';
+import { CASES, COLORS, contrast, type Theme, type Scheme } from './helpers/four-theme';
 
 /**
  * 答题页四组合样板的浏览器验收（工单 04）。
  * 断言只落在用户可见行为：题面文字、字段标签与占位、题面色块/短横线、
  * 计算后的真实色值、字体呈现、触控尺寸与横向溢出；不读令牌名或内部实现。
  */
-type Combo = 'anime-light' | 'paper-light' | 'anime-dark' | 'paper-dark';
-type Theme = 'system' | 'light' | 'dark';
-type Scheme = 'light' | 'dark';
-
-type Case = { combo: Combo; art: Art; theme: Theme; scheme: Scheme };
-const CASES: Case[] = [
-  { combo: 'anime-light', art: 'anime', theme: 'light', scheme: 'dark' },
-  { combo: 'paper-light', art: 'paper', theme: 'light', scheme: 'light' },
-  { combo: 'anime-dark', art: 'anime', theme: 'dark', scheme: 'light' },
-  { combo: 'paper-dark', art: 'paper', theme: 'dark', scheme: 'dark' },
-];
-
-/** 契约 §3.2 修正后的角色色，断言时用实际rgb值，中文消息带实际值。 */
-const COLORS: Record<Combo, {
-  bg: string; ink: string; soft: string; primary: string; onPrimary: string; outline: string;
-  headBlock?: string;
-}> = {
-  'anime-light': {
-    bg: 'rgb(253, 244, 247)', ink: 'rgb(42, 26, 36)', soft: 'rgb(121, 108, 115)',
-    primary: 'rgb(204, 49, 103)', onPrimary: 'rgb(255, 243, 247)',
-    outline: 'rgb(232, 213, 222)', headBlock: 'rgb(204, 49, 103)',
-  },
-  'paper-light': {
-    bg: 'rgb(250, 247, 240)', ink: 'rgb(26, 26, 26)', soft: 'rgb(118, 111, 101)',
-    primary: 'rgb(184, 52, 31)', onPrimary: 'rgb(255, 255, 255)',
-    outline: 'rgb(224, 217, 200)',
-  },
-  'anime-dark': {
-    bg: 'rgb(20, 18, 43)', ink: 'rgb(242, 236, 250)', soft: 'rgb(147, 138, 168)',
-    primary: 'rgb(240, 98, 156)', onPrimary: 'rgb(26, 16, 48)',
-    outline: 'rgb(46, 42, 72)', headBlock: 'rgb(240, 98, 156)',
-  },
-  'paper-dark': {
-    bg: 'rgb(27, 25, 23)', ink: 'rgb(242, 237, 228)', soft: 'rgb(146, 139, 127)',
-    primary: 'rgb(218, 90, 68)', onPrimary: 'rgb(27, 25, 23)',
-    outline: 'rgb(58, 53, 46)',
-  },
-};
 
 async function openQuiz(page: Page, art: Art, theme: Theme, scheme: Scheme, width = 390): Promise<void> {
   await page.setViewportSize({ width, height: 900 });
@@ -59,21 +22,6 @@ async function openQuiz(page: Page, art: Art, theme: Theme, scheme: Scheme, widt
     },
   });
   await startRound(page);
-}
-
-/** 从 rgb(...) 取亮度，按 WCAG 2.1 算对比比；只依赖页面实际算出的颜色。 */
-function lum(rgb: string): number {
-  const m = rgb.match(/\d+/g);
-  if (!m || m.length < 3) throw new Error(`无法解析颜色：${rgb}`);
-  const lin = (v: number) => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin(+m[0]) + 0.7152 * lin(+m[1]) + 0.0722 * lin(+m[2]);
-}
-function contrast(a: string, b: string): number {
-  const x = lum(a), y = lum(b);
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
 test.describe('答题页题面不泄题与字段分工', () => {

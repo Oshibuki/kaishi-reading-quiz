@@ -27,45 +27,33 @@
    组件选择器继续只引用角色令牌。data-ui-theme 由视觉风格 × 主题偏好 × 系统深浅合成，
    挂在 body 作用域；documentElement 上的旧双皮肤色值规则已随 08 收口删除。
    色值取自出稿契约 §3.2 / §4.3 的修正后取值（次要文字与强调已过 AA）。 */
+/* 角色映射单点：四组合只换 --theme-* 源变量取值与形状阶；描边与错误色随组合同步（§3.1 / Story 3）。 */
+[data-ui-theme]{
+  --surface:var(--theme-bg);--surface-card:var(--theme-surface);
+  --on-surface:var(--theme-ink);--on-surface-variant:var(--theme-ink-soft);
+  --outline:var(--theme-outline);--outline-variant:var(--theme-outline);
+  --primary:var(--theme-accent);--on-primary:var(--theme-on-accent);
+  --error:var(--theme-accent);--head-block:var(--theme-head-block)
+}
 [data-ui-theme=anime-light]{
   --theme-bg:#FDF4F7;--theme-surface:#FFFFFF;--theme-ink:#2A1A24;--theme-ink-soft:#796C73;
   --theme-outline:#E8D5DE;--theme-accent:#CC3167;--theme-on-accent:#FFF3F7;--theme-head-block:#CC3167;
-  --theme-radius:8px;
-  --surface:var(--theme-bg);--surface-card:var(--theme-surface);
-  --on-surface:var(--theme-ink);--on-surface-variant:var(--theme-ink-soft);
-  --outline-variant:var(--theme-outline);--primary:var(--theme-accent);
-  --on-primary:var(--theme-on-accent);--head-block:var(--theme-head-block);
-  --shape-sm:var(--theme-radius);color-scheme:light
+  --theme-radius:8px;--shape-sm:var(--theme-radius);color-scheme:light
 }
 [data-ui-theme=paper-light]{
   --theme-bg:#FAF7F0;--theme-surface:#FFFFFF;--theme-ink:#1A1A1A;--theme-ink-soft:#766F65;
   --theme-outline:#E0D9C8;--theme-accent:#B8341F;--theme-on-accent:#FFFFFF;
-  --theme-radius:4px;
-  --surface:var(--theme-bg);--surface-card:var(--theme-surface);
-  --on-surface:var(--theme-ink);--on-surface-variant:var(--theme-ink-soft);
-  --outline-variant:var(--theme-outline);--primary:var(--theme-accent);
-  --on-primary:var(--theme-on-accent);
-  --shape-xs:var(--theme-radius);color-scheme:light
+  --theme-radius:4px;--shape-xs:var(--theme-radius);color-scheme:light
 }
 [data-ui-theme=anime-dark]{
   --theme-bg:#14122B;--theme-surface:#1E1B38;--theme-ink:#F2ECFA;--theme-ink-soft:#938AA8;
   --theme-outline:#2E2A48;--theme-accent:#F0629C;--theme-on-accent:#1A1030;--theme-head-block:#F0629C;
-  --theme-radius:8px;
-  --surface:var(--theme-bg);--surface-card:var(--theme-surface);
-  --on-surface:var(--theme-ink);--on-surface-variant:var(--theme-ink-soft);
-  --outline-variant:var(--theme-outline);--primary:var(--theme-accent);
-  --on-primary:var(--theme-on-accent);--head-block:var(--theme-head-block);
-  --shape-sm:var(--theme-radius);color-scheme:dark
+  --theme-radius:8px;--shape-sm:var(--theme-radius);color-scheme:dark
 }
 [data-ui-theme=paper-dark]{
   --theme-bg:#1B1917;--theme-surface:#26231F;--theme-ink:#F2EDE4;--theme-ink-soft:#928B7F;
   --theme-outline:#3A352E;--theme-accent:#DA5A44;--theme-on-accent:#1B1917;
-  --theme-radius:4px;
-  --surface:var(--theme-bg);--surface-card:var(--theme-surface);
-  --on-surface:var(--theme-ink);--on-surface-variant:var(--theme-ink-soft);
-  --outline-variant:var(--theme-outline);--primary:var(--theme-accent);
-  --on-primary:var(--theme-on-accent);
-  --shape-xs:var(--theme-radius);color-scheme:dark
+  --theme-radius:4px;--shape-xs:var(--theme-radius);color-scheme:dark
 }
 *{box-sizing:border-box}
 html,body{margin:0}
