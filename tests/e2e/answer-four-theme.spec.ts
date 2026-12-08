@@ -216,7 +216,7 @@ test.describe('四组合共用布局且不横向溢出', () => {
   const expectedControls = ['#app .bar', '#app .quiz-progress', '#app .prompt', 'h2.quiz-head',
     '#app label[for="in"]', '#qf .ans-field', '#in', '#qf .btn.primary', '.keys .link'];
   for (const width of [320, 390, 720, 1440]) {
-    for (const { combo, art, theme, scheme } of [CASES[0], CASES[3]]) {
+    for (const { combo, art, theme, scheme } of CASES) {
       test(`${combo} 在 ${width}px 下答题页无横向溢出且组件齐全`, async ({ page }) => {
         await openQuiz(page, art, theme, scheme, width);
         expect(await overflowAt(page), `${combo} 答题页在 ${width}px 下横向溢出`).toEqual([]);
