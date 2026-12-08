@@ -67,10 +67,12 @@ const I18N = {
     // reviewDueJoin 把判定文案与数量变化拼成一次播报（「答对了：…。待复习 0 个」）
     reviewDueChanged:'待复习 {n} 个', reviewStartAnnounce:'开始复习',
     reviewBackAnnounce:'复习结束，待复习 {n} 个', reviewDueJoin:'。',
-    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答
-    reviewProgress:'复习 {done}/{total}', reviewNext:'下次复习：{n} 天后',
-    reviewDoneTitle:'复习结束', reviewDoneSummary:'本次复习 {n} 题，答对 {k} 题，答错 {b} 题。',
-    reviewBack:'返回统计',
+    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答。
+    // 差异文案按出稿契约 §2.5：判定写「下次再见约 N 天」、末条按钮「查看本次结果」，
+    // 结算标题「复习完成」且摘要只报本次答对/答错条数。
+    reviewProgress:'复习 {done}/{total}', reviewNext:'下次再见约 {n} 天',
+    reviewDoneTitle:'复习完成', reviewDoneSummary:'答对 {k} 条，答错 {b} 条。',
+    reviewBack:'返回统计', reviewSeeResults:'查看本次结果',
     // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
     reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
     reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
@@ -150,12 +152,12 @@ const I18N = {
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
     reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
     reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
-    // 复习答题页：一天才算一天，1 天用单数，其余用复数
+    // 复习答题页：一天才算一天，1 天用单数，其余用复数；文案与中文 §2.5 对齐
     reviewProgress:'Review {done}/{total}',
-    reviewNextOne:'Next review: in {n} day', reviewNext:'Next review: in {n} days',
+    reviewNextOne:'See you again in about {n} day', reviewNext:'See you again in about {n} days',
     reviewDoneTitle:'Review complete',
-    reviewDoneSummary:'{n} reviewed: {k} correct, {b} wrong.',
-    reviewBack:'Back to stats',
+    reviewDoneSummary:'{k} correct, {b} wrong.',
+    reviewBack:'Back to stats', reviewSeeResults:'See these results',
     reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
     reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
     reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
@@ -991,7 +993,7 @@ function answerHTML(){
   const nav = inChallenge
     ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="ch-end">${msg('chEnd')}</button></div>`
     : inRev
-      ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${revLast ? msg('seeResults') : msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="review-back">${msg('reviewBack')}</button></div>`
+      ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${revLast ? msg('reviewSeeResults') : msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="review-back">${msg('reviewBack')}</button></div>`
       : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
   ${inChallenge ? chTopHTML() : ''}
@@ -1328,7 +1330,9 @@ function syncReviewCur(){
 function draw(play){
   syncReviewCur();
   const app = $('#app');
-  app.dataset.bgView = view;  // 供 CSS 按视图切换背景立绘（统计 / 自由挑战）
+  // 复习复用练习的答题/判定/结算稿面：背景立绘也按练习页口径，不继承统计视图的角色立绘，
+  // 否则纸墨复习页会多出一张统计页立绘，成为第三种视觉语言。
+  app.dataset.bgView = inReview() ? 'practice' : view;
   app.innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
