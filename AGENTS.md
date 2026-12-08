@@ -22,6 +22,10 @@ Five default triage labels are used: `needs-triage`, `needs-info`, `ready-for-ag
 
 Single-context layout: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
+### Nightly loop
+
+Matt engineering skills define the work, gnhf executes it overnight, morning review verifies with evidence. See `docs/agents/nightly-loop-sop.md`.
+
 ### Temp paths
 
 All agent/skill temp artifacts use session-unique paths with an `OWNER` file; clean only the exact path. See the user-level `_shared/temp-paths.md` rule.
