@@ -8,6 +8,7 @@ import {
 import { documentOverflow, overflowAt } from './helpers/layout';
 import { boxOf, navBar, navItem, sameRow } from './helpers/nav';
 import { reloadApp } from './helpers/quiz';
+import { CASES, COLORS } from './helpers/four-theme';
 
 /**
  * 导航条新形制的验收：三个图标开关、四组合配色、窄屏累计统计与响应式布局。
@@ -16,7 +17,6 @@ import { reloadApp } from './helpers/quiz';
 
 type Theme = 'system' | 'light' | 'dark';
 type Art = 'anime' | 'paper';
-type Combo = 'anime-light' | 'paper-light' | 'anime-dark' | 'paper-dark';
 
 const themeButton = (page: Page): Locator => page.locator('[data-theme-toggle]');
 const artToggle = (page: Page): Locator => page.locator('[data-art-toggle]');
@@ -33,30 +33,6 @@ const THEME_TITLE: Record<Theme, string> = {
   system: '点击切换到浅色',
   light: '点击切换到深色',
   dark: '点击切换到跟随系统',
-};
-
-/** 当前组合在导航条上的可见色值：顶栏底色、当前项文字、分隔线。取自出稿契约 §3.2。 */
-const NAV_COLORS: Record<Combo, { bg: string; fg: string; line: string }> = {
-  'anime-light': {
-    bg: 'rgb(253, 244, 247)',
-    fg: 'rgb(204, 49, 103)',
-    line: 'rgb(232, 213, 222)',
-  },
-  'paper-light': {
-    bg: 'rgb(250, 247, 240)',
-    fg: 'rgb(184, 52, 31)',
-    line: 'rgb(224, 217, 200)',
-  },
-  'anime-dark': {
-    bg: 'rgb(20, 18, 43)',
-    fg: 'rgb(240, 98, 156)',
-    line: 'rgb(46, 42, 72)',
-  },
-  'paper-dark': {
-    bg: 'rgb(27, 25, 23)',
-    fg: 'rgb(218, 90, 68)',
-    line: 'rgb(58, 53, 46)',
-  },
 };
 
 /** 预置风格与主题偏好，在宽屏（1440）打开首页。 */
@@ -78,16 +54,11 @@ async function openWide(
 }
 
 test.describe('四组合下的导航条配色', () => {
-  const cases: { combo: Combo; art: Art; theme: Theme; scheme: 'light' | 'dark' }[] = [
-    { combo: 'anime-light', art: 'anime', theme: 'light', scheme: 'dark' },
-    { combo: 'paper-light', art: 'paper', theme: 'light', scheme: 'light' },
-    { combo: 'anime-dark', art: 'anime', theme: 'dark', scheme: 'light' },
-    { combo: 'paper-dark', art: 'paper', theme: 'dark', scheme: 'dark' },
-  ];
-  for (const { combo, art, theme, scheme } of cases) {
+  for (const { combo, art, theme, scheme } of CASES) {
     test(`${combo}：顶栏底色、当前项文字与分隔线取该组合的可见色值`, async ({ page }) => {
       await openWide(page, art, theme, scheme);
-      const want = NAV_COLORS[combo];
+      // 顶栏底色、当前项文字、分隔线分别取契约 §3.2 的页面表面、强调色与弱描边。
+      const want = { bg: COLORS[combo].bg, fg: COLORS[combo].primary, line: COLORS[combo].outline };
       const bg = await navBar(page).evaluate((el) => getComputedStyle(el).backgroundColor);
       const fg = await navItem(page, 'practice').evaluate((el) => getComputedStyle(el).color);
       const line = await page.locator('.top').evaluate(
@@ -96,6 +67,23 @@ test.describe('四组合下的导航条配色', () => {
       expect(bg, `${combo} 顶栏底色期望 ${want.bg}，实际：${bg}`).toBe(want.bg);
       expect(fg, `${combo} 当前项文字期望 ${want.fg}，实际：${fg}`).toBe(want.fg);
       expect(line, `${combo} 分隔线期望 ${want.line}，实际：${line}`).toBe(want.line);
+    });
+  }
+});
+
+test.describe('控件圆角按 D3 随组合变化', () => {
+  for (const { combo, art, theme, scheme } of CASES) {
+    test(`${combo}：图标开关与语言分段控件圆角取该组合形状阶`, async ({ page }) => {
+      await openWide(page, art, theme, scheme);
+      const radius = combo.startsWith('anime') ? '8px' : '4px';
+      for (const [name, locator] of [
+        ['主题开关', themeButton(page)],
+        ['风格开关', artToggle(page)],
+        ['语言分段', page.locator('.lang')],
+      ] as const) {
+        const actual = await locator.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+        expect(actual, `${combo} 的${name}圆角期望 ${radius}，实际：${actual}`).toBe(radius);
+      }
     });
   }
 });

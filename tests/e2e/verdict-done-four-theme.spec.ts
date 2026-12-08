@@ -154,6 +154,38 @@ test.describe('读音与义项只在判定页出现，词头保持明朝体小�
   });
 });
 
+test.describe('判定页小号词头按 D1 呈现', () => {
+  for (const { combo, art, theme, scheme } of CASES) {
+    test(`${combo}：判定题面用与答题页同一套色块或短横线`, async ({ page }) => {
+      await openVerdict(page, art, theme, scheme);
+      const want = COLORS[combo];
+      const head = page.locator('#app .verdict + h2.quiz-head');
+      const style = await head.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, color: s.color, after: getComputedStyle(el, '::after').content };
+      });
+      if (combo.startsWith('anime')) {
+        expect(style.bg, `${combo} 判定题面应落在实色块 ${want.headBlock}，实际：${style.bg}`).toBe(want.headBlock);
+        expect(style.color, `${combo} 判定题面反色字期望 ${want.onPrimary}，实际：${style.color}`).toBe(want.onPrimary);
+        expect(style.after, `${combo} 二次元判定题面不应有短横线，实际：${style.after}`).toBe('none');
+      } else {
+        expect(style.bg, `${combo} 纸墨判定题面应落在底色上，实际：${style.bg}`).toBe('rgba(0, 0, 0, 0)');
+        expect(style.color, `${combo} 纸墨判定题面文字期望 ${want.ink}，实际：${style.color}`).toBe(want.ink);
+        const rule = await head.evaluate((el) => {
+          const s = getComputedStyle(el, '::after');
+          return { width: s.width, height: s.height, bg: s.backgroundColor };
+        });
+        expect(
+          rule,
+          `${combo} 判定题面下应有 220×2 的 ${want.primary} 短横线，实际：${JSON.stringify(rule)}`,
+        ).toEqual({ width: '220px', height: '2px', bg: want.primary });
+      }
+      const size = parseFloat(await head.evaluate((el) => getComputedStyle(el).fontSize));
+      expect(size, `${combo} 判定词头应仍为小号（<60px），实际 ${size}px`).toBeLessThan(60);
+    });
+  }
+});
+
 test.describe('判定页四组合取修正后色值且关键色对过 AA', () => {
   for (const { combo, art, theme, scheme } of CASES) {
     test(`${combo}：判定页底色、描边、义项与播放键都取组合稿色值`, async ({ page }) => {

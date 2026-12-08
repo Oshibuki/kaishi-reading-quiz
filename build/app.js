@@ -868,15 +868,20 @@ ${left}
 <p class="hint" data-chal="conditions">${fmt('chConditions', {list: chConditionsText()})}</p>`;
 }
 
+/** 练习与挑战答题共用的读音字段：标签、输入框与提交按钮，避免两处 markup 各自漂移。 */
+function answerFieldsHTML(){
+  return `<label class="ans-label" for="in">${msg('readingLabel')}</label>
+<form id="qf" class="ans" autocomplete="off">
+  <span class="ans-field"><input id="in" lang="ja" aria-label="${msg('readingLabel')}" placeholder="${msg('readingPlaceholder')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></span>
+  <button class="btn primary" type="submit">${msg('submit')}</button>
+</form>`;
+}
+
 function chQuizHTML(){
   return `${chTopHTML()}
 <p class="prompt">${msg('quizPrompt')}</p>
 <h2 class="head quiz-head" lang="ja">${headText(cur.d)}</h2>
-<label class="ans-label" for="in">${msg('readingLabel')}</label>
-<form id="qf" class="ans" autocomplete="off">
-  <span class="ans-field"><input id="in" lang="ja" aria-label="${msg('readingLabel')}" placeholder="${msg('readingPlaceholder')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></span>
-  <button class="btn primary" type="submit">${msg('submit')}</button>
-</form>
+${answerFieldsHTML()}
 <p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="ch-end">${msg('chEnd')}</button></p>`;
 }
 
@@ -915,11 +920,7 @@ function quizHTML(){
 ${meta}
 <p class="prompt">${msg('quizPrompt')}</p>
 <h2 class="head quiz-head" lang="ja">${headText(cur.d)}</h2>
-<label class="ans-label" for="in">${msg('readingLabel')}</label>
-<form id="qf" class="ans" autocomplete="off">
-  <span class="ans-field"><input id="in" lang="ja" aria-label="${msg('readingLabel')}" placeholder="${msg('readingPlaceholder')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done"></span>
-  <button class="btn primary" type="submit">${msg('submit')}</button>
-</form>
+${answerFieldsHTML()}
 ${keys}`;
 }
 
@@ -980,7 +981,7 @@ function answerHTML(){
   return `<section>
   ${inChallenge ? chTopHTML() : ''}
   <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}${nextLine}</div></div>
-  <h2 class="head sm" lang="ja">${headText(d)}</h2>
+  <h2 class="head sm quiz-head" lang="ja">${headText(d)}</h2>
   <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
   <ol class="rd-list">${rows}</ol>
   ${nav}

@@ -9,33 +9,7 @@ import { CASES, COLORS, contrast, type Combo, type Theme, type Art } from './hel
  * 不读自定义属性名、不断言内部实现。四组合的权威色值来自出稿契约 §3.2。
  */
 type VisibleColors = { primary: string; onPrimary: string; soft: string; card: string };
-
-const EXPECTED: Record<Combo, VisibleColors> = {
-  'anime-light': {
-    primary: 'rgb(204, 49, 103)',
-    onPrimary: 'rgb(255, 243, 247)',
-    soft: 'rgb(121, 108, 115)',
-    card: 'rgb(255, 255, 255)',
-  },
-  'paper-light': {
-    primary: 'rgb(184, 52, 31)',
-    onPrimary: 'rgb(255, 255, 255)',
-    soft: 'rgb(118, 111, 101)',
-    card: 'rgb(255, 255, 255)',
-  },
-  'anime-dark': {
-    primary: 'rgb(240, 98, 156)',
-    onPrimary: 'rgb(26, 16, 48)',
-    soft: 'rgb(147, 138, 168)',
-    card: 'rgb(30, 27, 56)',
-  },
-  'paper-dark': {
-    primary: 'rgb(218, 90, 68)',
-    onPrimary: 'rgb(27, 25, 23)',
-    soft: 'rgb(146, 139, 127)',
-    card: 'rgb(38, 35, 31)',
-  },
-};
+const VISIBLE_KEYS: (keyof VisibleColors)[] = ['primary', 'onPrimary', 'soft', 'card'];
 
 /** 统计视图上四种角色色各自落到的可见元素，读的是浏览器算出的颜色。 */
 async function visibleColors(page: Page): Promise<VisibleColors> {
@@ -54,8 +28,8 @@ async function visibleColors(page: Page): Promise<VisibleColors> {
 
 async function expectColors(page: Page, combo: Combo): Promise<void> {
   const actual = await visibleColors(page);
-  const want = EXPECTED[combo];
-  for (const key of Object.keys(want) as (keyof VisibleColors)[]) {
+  const want = COLORS[combo];
+  for (const key of VISIBLE_KEYS) {
     expect(
       actual[key],
       `${combo} 的 ${key} 期望 ${want[key]}，实际：${actual[key]}`,
@@ -162,7 +136,7 @@ test.describe('跟随系统深浅偏好', () => {
       .poll(async () => (await visibleColors(page)).primary, {
         message: '系统转深后强调色应变为深色二次元色',
       })
-      .toBe(EXPECTED['anime-dark'].primary);
+      .toBe(COLORS['anime-dark'].primary);
     await expectColors(page, 'anime-dark');
   });
 
@@ -176,7 +150,7 @@ test.describe('跟随系统深浅偏好', () => {
       .poll(async () => (await visibleColors(page)).soft, {
         message: '系统转浅后次要文字应变为浅色纸墨色',
       })
-      .toBe(EXPECTED['paper-light'].soft);
+      .toBe(COLORS['paper-light'].soft);
     await expectColors(page, 'paper-light');
   });
 
@@ -188,7 +162,7 @@ test.describe('跟随系统深浅偏好', () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(page.locator('.review-badge'), '手动固定后系统转深不应换色').toHaveCSS(
       'background-color',
-      EXPECTED['anime-dark'].primary,
+      COLORS['anime-dark'].primary,
     );
     await expectColors(page, 'anime-dark');
   });

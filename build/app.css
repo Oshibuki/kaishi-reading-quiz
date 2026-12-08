@@ -40,22 +40,22 @@
 [data-ui-theme=anime-light]{
   --theme-bg:#FDF4F7;--theme-surface:#FFFFFF;--theme-ink:#2A1A24;--theme-ink-soft:#796C73;
   --theme-outline:#E8D5DE;--theme-accent:#CC3167;--theme-on-accent:#FFF3F7;--theme-head-block:#CC3167;
-  --theme-radius:8px;--shape-sm:var(--theme-radius);color-scheme:light
+  --theme-radius:8px;--shape-xs:var(--theme-radius);--shape-sm:var(--theme-radius);color-scheme:light
 }
 [data-ui-theme=paper-light]{
   --theme-bg:#FAF7F0;--theme-surface:#FFFFFF;--theme-ink:#1A1A1A;--theme-ink-soft:#766F65;
   --theme-outline:#E0D9C8;--theme-accent:#B8341F;--theme-on-accent:#FFFFFF;
-  --theme-radius:4px;--shape-xs:var(--theme-radius);color-scheme:light
+  --theme-radius:4px;--shape-xs:var(--theme-radius);--shape-sm:var(--theme-radius);color-scheme:light
 }
 [data-ui-theme=anime-dark]{
   --theme-bg:#14122B;--theme-surface:#1E1B38;--theme-ink:#F2ECFA;--theme-ink-soft:#938AA8;
   --theme-outline:#2E2A48;--theme-accent:#F0629C;--theme-on-accent:#1A1030;--theme-head-block:#F0629C;
-  --theme-radius:8px;--shape-sm:var(--theme-radius);color-scheme:dark
+  --theme-radius:8px;--shape-xs:var(--theme-radius);--shape-sm:var(--theme-radius);color-scheme:dark
 }
 [data-ui-theme=paper-dark]{
   --theme-bg:#1B1917;--theme-surface:#26231F;--theme-ink:#F2EDE4;--theme-ink-soft:#928B7F;
   --theme-outline:#3A352E;--theme-accent:#DA5A44;--theme-on-accent:#1B1917;
-  --theme-radius:4px;--shape-xs:var(--theme-radius);color-scheme:dark
+  --theme-radius:4px;--shape-xs:var(--theme-radius);--shape-sm:var(--theme-radius);color-scheme:dark
 }
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -159,9 +159,12 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 四主题答题题面（工单 04）：四组合共用布局，只换配色与题面呈现（D1/D6）。
    明朝体词头沿用 [lang=ja].head，不在主题里另立字体。 */
 .quiz-head{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:clamp(180px,32vw,320px);margin:16px 0 24px;padding:24px 16px;text-align:center;border-radius:var(--shape-xs);word-break:keep-all;overflow-wrap:anywhere}
+/* D1（判定小号词头）：与答题页同一套色块/短横线，只收起大画板的高度与留白。 */
+.quiz-head.sm{min-height:auto;padding:12px 16px;margin:8px 0 16px}
 [data-ui-theme^=anime] .quiz-head{background:var(--head-block);color:var(--on-primary);border-radius:var(--shape-sm)}
 [data-ui-theme^=paper] .quiz-head{background:transparent;color:var(--on-surface)}
 [data-ui-theme^=paper] .quiz-head::after{content:"";display:block;width:220px;height:2px;margin:20px 0 0;background:var(--primary)}
+[data-ui-theme^=paper] .quiz-head.sm::after{margin:8px 0 0}
 .quiz-progress{font-variant-numeric:tabular-nums}
 [data-ui-theme^=anime] .ans-field{border:2px solid var(--primary);border-radius:var(--shape-sm)}
 /* D5：浅色二次元的提交按钮用墨底反色字，避免与题面色块争抢强调 */
