@@ -2,14 +2,12 @@ import { test, expect, type Page } from '@playwright/test';
 import { openApp, readStored, STORAGE } from './helpers/app';
 import { gotoView } from './helpers/nav';
 import { reloadApp } from './helpers/quiz';
+import { CASES, COLORS, contrast, type Combo, type Theme, type Art } from './helpers/four-theme';
 
 /**
  * 令牌底座的浏览器验收：只看角色令牌落到真实元素上的计算色值，
  * 不读自定义属性名、不断言内部实现。四组合的权威色值来自出稿契约 §3.2。
  */
-type Combo = 'anime-light' | 'paper-light' | 'anime-dark' | 'paper-dark';
-type Theme = 'system' | 'light' | 'dark';
-type Art = 'anime' | 'paper';
 type VisibleColors = { primary: string; onPrimary: string; soft: string; card: string };
 
 const EXPECTED: Record<Combo, VisibleColors> = {
@@ -74,14 +72,7 @@ async function openOnStats(page: Page, art: Art, theme: Theme | null): Promise<v
 }
 
 test.describe('四组合角色色落在页面元素上', () => {
-  // 显式 light/dark 与系统偏好相反，证明手动固定优先于系统。
-  const cases: { combo: Combo; art: Art; theme: Theme; scheme: 'light' | 'dark' }[] = [
-    { combo: 'anime-light', art: 'anime', theme: 'light', scheme: 'dark' },
-    { combo: 'paper-light', art: 'paper', theme: 'light', scheme: 'light' },
-    { combo: 'anime-dark', art: 'anime', theme: 'dark', scheme: 'light' },
-    { combo: 'paper-dark', art: 'paper', theme: 'dark', scheme: 'dark' },
-  ];
-  for (const { combo, art, theme, scheme } of cases) {
+  for (const { combo, art, theme, scheme } of CASES) {
     test(`${combo}：强调、前景、次要文字与卡片表面都取修正后色值`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await openOnStats(page, art, theme);
@@ -93,19 +84,14 @@ test.describe('四组合角色色落在页面元素上', () => {
     await page.emulateMedia({ colorScheme: 'light' });
     const seen = new Set<string>();
     await openOnStats(page, 'anime', 'light');
-    for (const [art, theme] of [
-      ['anime', 'light'],
-      ['paper', 'light'],
-      ['anime', 'dark'],
-      ['paper', 'dark'],
-    ] as const) {
+    for (const { art, theme } of CASES) {
       // openApp 的 initScript 每页只铺一次底；同页多次切换要直接改 localStorage 后刷新。
       await page.evaluate(
-        ({ art, theme }) => {
-          localStorage.setItem('kaishi-art', JSON.stringify(art));
-          localStorage.setItem('kaishi-theme', JSON.stringify(theme));
+        ({ art, theme, artKey, themeKey }) => {
+          localStorage.setItem(artKey, JSON.stringify(art));
+          localStorage.setItem(themeKey, JSON.stringify(theme));
         },
-        { art, theme },
+        { art, theme, artKey: STORAGE.art, themeKey: STORAGE.theme },
       );
       await reloadApp(page);
       await gotoView(page, 'stats');
@@ -121,10 +107,13 @@ test.describe('主题偏好持久化', () => {
     await openOnStats(page, 'paper', 'dark');
     await expectColors(page, 'paper-dark');
 
-    const before = await page.evaluate(() => ({
-      art: localStorage.getItem('kaishi-art'),
-      lang: localStorage.getItem('kaishi-lang'),
-    }));
+    const before = await page.evaluate(
+      (keys) => ({
+        art: localStorage.getItem(keys.art),
+        lang: localStorage.getItem(keys.lang),
+      }),
+      { art: STORAGE.art, lang: STORAGE.language },
+    );
     await reloadApp(page);
     await expectColors(page, 'paper-dark');
     expect(
@@ -132,10 +121,13 @@ test.describe('主题偏好持久化', () => {
       '刷新后主题偏好应保持 dark',
     ).toBe('dark');
     expect(
-      await page.evaluate(() => ({
-        art: localStorage.getItem('kaishi-art'),
-        lang: localStorage.getItem('kaishi-lang'),
-      })),
+      await page.evaluate(
+        (keys) => ({
+          art: localStorage.getItem(keys.art),
+          lang: localStorage.getItem(keys.lang),
+        }),
+        { art: STORAGE.art, lang: STORAGE.language },
+      ),
       '主题持久化不应改写视觉风格与语言键',
     ).toEqual(before);
   });
@@ -199,5 +191,73 @@ test.describe('跟随系统深浅偏好', () => {
       EXPECTED['anime-dark'].primary,
     );
     await expectColors(page, 'anime-dark');
+  });
+});
+
+/** 按钮与描边落在真实元素上：次按钮边框、主按钮底色/文字色。 */
+async function buttonColors(page: Page): Promise<{ outline: string; primary: string; onPrimary: string }> {
+  const outline = await page.locator('#stats [data-act="stats-clear"]').evaluate(
+    (el) => getComputedStyle(el).borderTopColor,
+  );
+  const main = page.locator('#stats .btn.primary').first();
+  const primary = await main.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const onPrimary = await main.evaluate((el) => getComputedStyle(el).color);
+  return { outline, primary, onPrimary };
+}
+
+test.describe('按钮与描边随主题组合变化', () => {
+  for (const { combo, art, theme, scheme } of CASES) {
+    test(`${combo}：次按钮描边取该组合描边色，主按钮文字过 AA`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openOnStats(page, art, theme);
+      const want = COLORS[combo];
+      const actual = await buttonColors(page);
+      expect(
+        actual.outline,
+        `${combo} 次按钮描边期望 ${want.outline}，实际：${actual.outline}`,
+      ).toBe(want.outline);
+      expect(
+        actual.primary,
+        `${combo} 主按钮底色期望 ${want.primary}，实际：${actual.primary}`,
+      ).toBe(want.primary);
+      expect(
+        actual.onPrimary,
+        `${combo} 主按钮文字期望 ${want.onPrimary}，实际：${actual.onPrimary}`,
+      ).toBe(want.onPrimary);
+      const ratio = contrast(actual.onPrimary, actual.primary);
+      expect(
+        ratio,
+        `${combo} 主按钮文字/底色应 ≥4.5:1，实际 ${ratio.toFixed(2)}:1（${actual.onPrimary} / ${actual.primary}）`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      await page.locator('#stats [data-act="stats-clear"]').click();
+      const errorBorder = await page
+        .locator('#stats .confirm')
+        .evaluate((el) => getComputedStyle(el).borderTopColor);
+      expect(
+        errorBorder,
+        `${combo} 确认框描边期望跟随强调色 ${want.primary}，实际：${errorBorder}`,
+      ).toBe(want.primary);
+    });
+  }
+
+  test('四组合的次按钮描边互不相同', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    const seen = new Set<string>();
+    await openOnStats(page, 'anime', 'light');
+    for (const { art, theme } of CASES) {
+      // openApp 的 initScript 每页只铺一次底；同页多次切换要直接改 localStorage 后刷新。
+      await page.evaluate(
+        ({ art, theme, artKey, themeKey }) => {
+          localStorage.setItem(artKey, JSON.stringify(art));
+          localStorage.setItem(themeKey, JSON.stringify(theme));
+        },
+        { art, theme, artKey: STORAGE.art, themeKey: STORAGE.theme },
+      );
+      await reloadApp(page);
+      await gotoView(page, 'stats');
+      seen.add((await buttonColors(page)).outline);
+    }
+    expect(seen.size, `四组合应给出四种不同描边色，实际：${[...seen].join(' / ')}`).toBe(4);
   });
 });
