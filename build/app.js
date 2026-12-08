@@ -197,6 +197,31 @@ const countText = (oneKey, manyKey, n) =>
 // 导航项的文案键与视图名的对应关系（与界面语言无关）
 const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
 
+// ---- 吉祥物：四姿态共用一个内联 SVG 骨架，表情/手臂靠外层 class 由 CSS 切换（ADR-0008）。
+// 纯装饰、aria-hidden、不进读屏；配色取自 currentColor 与角色令牌，不写死色值。
+function mascotHTML(pose){
+  return `<span class="mascot mascot--${pose}" aria-hidden="true"><svg viewBox="14 8 58 96" focusable="false">
+  <path class="m-hair" d="M20 44C16 24 24 10 36 10s20 14 16 34c-2 8-5 13-8 17H28c-3-4-6-9-8-17z"/>
+  <path class="m-pony" d="M50 16c10-6 18 0 16 12-1 9-7 15-13 16 3-9 3-19-3-28z"/>
+  <path class="m-face" d="M25 40c0-12 5-20 11-20s11 8 11 20v8c0 10-5 16-11 16s-11-6-11-16z"/>
+  <path class="m-bang" d="M23 38c1-14 6-22 13-22s12 8 13 22c-4-6-8-9-13-9s-9 3-13 9z"/>
+  <path class="m-ribbon" d="M47 17c5-5 11-3 11 2s-6 7-11 2z"/><circle class="m-ribbon" cx="47" cy="19" r="3"/>
+  <g class="m-eye m-eye--idle"><ellipse cx="31" cy="44" rx="2.2" ry="3"/><ellipse cx="41" cy="44" rx="2.2" ry="3"/></g>
+  <g class="m-eye m-eye--ok"><path d="M28 44q3-4 6 0M38 44q3-4 6 0"/></g>
+  <g class="m-eye m-eye--bad"><path d="M28 42l6 3M44 42l-6 3"/></g>
+  <g class="m-eye m-eye--skip"><path d="M28 44h6M38 44h6"/></g>
+  <g class="m-mouth"><path class="m-mouth--idle" d="M33 52q3 2 6 0"/><path class="m-mouth--ok" d="M32 51q4 6 8 0z"/><path class="m-mouth--bad" d="M33 53q3-3 6 0"/><path class="m-mouth--skip" d="M34 52h4"/></g>
+  <path class="m-shirt" d="M24 68q12-7 24 0l1 20H23z"/>
+  <path class="m-denim" d="M24 88h10l1 16h-9z"/>
+  <path class="m-leg" d="M36 88h9l1 16h-9z"/>
+  <path class="m-strap" d="M35 96h11v3H35z"/>
+  <path class="m-sword" d="M58 64L68 100"/>
+  <g class="m-arm m-arm--idle"><path d="M25 72l-5 14"/><path d="M47 72l5 14"/></g>
+  <g class="m-arm m-arm--ok"><path d="M23 70l-9-9"/><path d="M49 70l9-9"/></g>
+  <path class="m-spark m-spark--ok" d="M60 30l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z"/>
+</svg></span>`;
+}
+
 // 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
 // 所以点当前项既不会重绘、也不会把滚动位置带回顶部
 function renderNav(){
@@ -705,6 +730,7 @@ function homeHTML(){
   const n = pool().length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
   return `<section class="card how" aria-labelledby="how-title">
+  ${mascotHTML('idle')}
   <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
   <ol class="how-steps">
     <li>${msg('howStep1')}</li>
@@ -806,7 +832,7 @@ function quizHTML(){
     : `<p class="keys"><button class="link" type="button" data-act="skip">${msg('skip')}</button><button class="link" type="button" data-act="drop">${msg('drop')}</button><button class="link" type="button" data-act="home">${msg('backHome')}</button></p>`;
   return `<div class="bar"><i style="width:${pct}%"></i></div>
 ${meta}
-<p class="prompt">${msg('quizPrompt')}</p>
+<p class="prompt">${msg('quizPrompt')}${mascotHTML('idle')}</p>
 <h2 class="head" lang="ja">${headText(cur.d)}</h2>
 <form id="qf" class="ans" autocomplete="off">
   <input id="in" lang="ja" aria-label="${msg('readingLabel')}" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done">
@@ -871,7 +897,7 @@ function answerHTML(){
       : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
   ${inChallenge ? chTopHTML() : ''}
-  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}${nextLine}</div></div>
+  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span>${mascotHTML(L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad')}<div><h3>${title}</h3>${you}${nextLine}</div></div>
   <h2 class="head sm" lang="ja">${headText(d)}</h2>
   <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
   <ol class="rd-list">${rows}</ol>

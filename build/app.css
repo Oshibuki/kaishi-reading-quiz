@@ -104,7 +104,7 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 .art-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
-.how{margin:24px 0 0}
+.how{margin:24px 0 0;position:relative}
 .how-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px;color:var(--primary)}
 .how-steps{margin:0;padding-left:1.4em;max-width:68ch}
 .how-steps li{margin:4px 0;line-height:1.7}
@@ -132,7 +132,45 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .btn.primary kbd{color:inherit;border-color:color-mix(in srgb,currentColor 40%,transparent)}
 .bar{height:4px;border-radius:var(--shape-full);background:var(--surface-variant);overflow:hidden;margin:24px 0 12px}
 .bar i{display:block;height:100%;border-radius:inherit;background:var(--primary);transition:width .3s}
-.prompt{margin:24px 0 0;color:var(--mute)}
+.prompt{margin:24px 0 0;color:var(--mute);position:relative;min-height:64px;display:flex;align-items:center}
+/* 吉祥物：四姿态共用一个 SVG，姿态靠外层 class 切换显隐；颜色取角色令牌，不写死色值（ADR-0008/0006） */
+.mascot{display:inline-flex;flex:none;width:72px;height:100px;color:var(--ink);vertical-align:middle}
+.mascot svg{width:100%;height:100%;display:block;overflow:visible}
+/* 黑发高马尾 + 莓红发带 + 紫瞳（由主色与墨色派生，不写死色值） */
+.mascot .m-hair,.mascot .m-pony,.mascot .m-bang{fill:currentColor}
+.mascot .m-face{fill:color-mix(in srgb,var(--surface-card) 88%,currentColor 12%)}
+.mascot .m-ribbon{fill:var(--primary)}
+.mascot .m-shirt{fill:var(--surface-card);stroke:var(--outline-variant);stroke-width:1}
+.mascot .m-denim{fill:color-mix(in srgb,var(--ink) 55%,var(--surface-variant) 45%)}
+.mascot .m-leg{fill:color-mix(in srgb,var(--surface-card) 82%,var(--primary) 18%)}
+.mascot .m-strap{fill:var(--primary)}
+.mascot .m-sword{fill:none;stroke:var(--outline);stroke-width:2;stroke-linecap:round}
+.mascot .m-eye circle{fill:color-mix(in srgb,var(--primary) 55%,var(--ink) 45%)}
+.mascot .m-eye path,.mascot .m-mouth path,.mascot .m-arm path{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mascot .m-mouth--ok{fill:var(--ink)}
+.mascot .m-spark{fill:var(--shu)}
+/* 答题页/设置页：右上定位；判定页在 flex 流内 */
+.prompt>.mascot{position:absolute;right:0;top:50%;transform:translateY(-50%)}
+.how>.mascot{position:absolute;right:16px;top:12px}
+.verdict>.mascot{margin-left:-4px}
+/* 姿态显隐：默认全隐藏，按 class 打开对应组 */
+.mascot .m-eye,.mascot .m-mouth path,.mascot .m-arm,.mascot .m-spark{display:none}
+.mascot--idle .m-eye--idle,.mascot--ok .m-eye--ok,.mascot--bad .m-eye--bad,.mascot--skip .m-eye--skip{display:block}
+.mascot--idle .m-mouth--idle,.mascot--ok .m-mouth--ok,.mascot--bad .m-mouth--bad,.mascot--skip .m-mouth--skip{display:block}
+.mascot--idle .m-arm--idle,.mascot--ok .m-arm--ok{display:block}
+.mascot--ok .m-spark--ok{display:block}
+/* 用户触发的反馈动效：答对弹跳、答错轻晃；无循环动画 */
+@media (prefers-reduced-motion:no-preference){
+  .mascot--ok{animation:mascot-hop .42s cubic-bezier(.2,.8,.3,1)}
+  .mascot--bad{animation:mascot-shake .36s ease-in-out}
+}
+@keyframes mascot-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes mascot-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+/* 切回纸墨皮肤时吉祥物完全隐藏，无残留（ADR-0008 后果） */
+:root[data-art=paper] .mascot{display:none!important}
+/* 窄容器：缩小并让出文字空间 */
+@container (max-width:719px){.mascot{width:56px;height:78px}.prompt{min-height:60px}}
+@media (prefers-reduced-motion:reduce){.mascot--ok,.mascot--bad{animation:none}}
 .head{font-size:var(--type-display);line-height:1.1;font-weight:700;margin:8px 0 16px;word-break:keep-all}
 [lang="ja"].head{font-family:var(--font-ja);letter-spacing:.02em}
 .head.sm{font-size:var(--type-headline);line-height:1.2;margin:0 0 8px}

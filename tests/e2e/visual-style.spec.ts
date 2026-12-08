@@ -392,3 +392,52 @@ test.describe('视觉风格开关的窄屏布局', () => {
     });
   }
 });
+
+test.describe('答题页吉祥物', () => {
+  test('设置页与答题页常驻待机姿态，判定页按结果切换姿态', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+
+    const mascot = page.locator('.mascot');
+    await expect(mascot.first(), '设置页应有吉祥物').toBeVisible();
+    expect(await mascot.first().getAttribute('class'), '设置页应为待机姿态').toContain('mascot--idle');
+
+    await startRound(page);
+    const quizMascot = page.locator('.prompt > .mascot');
+    await expect(quizMascot, '答题页词头上方应有吉祥物').toBeVisible();
+    expect(await quizMascot.getAttribute('class'), '答题页应为待机姿态').toContain('mascot--idle');
+
+    const word = await currentHeadword(page);
+    await submitAnswer(page, (await deckEntry(page, word)).a[0]);
+    const verdictMascot = page.locator('.verdict > .mascot');
+    await expect(verdictMascot, '判定页应有吉祥物').toBeVisible();
+    expect(await verdictMascot.getAttribute('class'), '答对应为 ok 姿态').toContain('mascot--ok');
+  });
+
+  test('答错与跳过分别显示 bad / skip 姿态', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+
+    await submitAnswer(page, '間違い答案');
+    const verdictMascot = page.locator('.verdict > .mascot');
+    expect(await verdictMascot.getAttribute('class'), '答错应为 bad 姿态').toContain('mascot--bad');
+
+    await nextCard(page);
+    await page.locator('[data-act="skip"]').click();
+    expect(await verdictMascot.getAttribute('class'), '跳过应为 skip 姿态').toContain('mascot--skip');
+  });
+
+  test('切回纸墨皮肤后吉祥物完全隐藏，切回二次元恢复', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+    const mascot = page.locator('.mascot');
+    await expect(mascot.first(), '二次元皮肤下吉祥物应可见').toBeVisible();
+
+    await toggleArt(page);
+    await expectArt(page, 'paper');
+    await expect(mascot.first(), '纸墨皮肤下吉祥物应隐藏').toBeHidden();
+
+    await toggleArt(page);
+    await expectArt(page, 'anime');
+    await expect(mascot.first(), '切回二次元后吉祥物应恢复').toBeVisible();
+  });
+});
