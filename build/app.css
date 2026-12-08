@@ -169,7 +169,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 切回纸墨皮肤时吉祥物完全隐藏，无残留（ADR-0008 后果） */
 :root[data-art=paper] .mascot{display:none!important}
 /* 窄容器：缩小并让出文字空间 */
-@container (max-width:719px){.mascot{width:56px;height:78px}.prompt{min-height:60px}}
+@container (max-width:719px){.mascot{width:56px;height:78px}.prompt{min-height:60px;padding-right:60px}}
 @media (prefers-reduced-motion:reduce){.mascot--ok,.mascot--bad{animation:none}}
 .head{font-size:var(--type-display);line-height:1.1;font-weight:700;margin:8px 0 16px;word-break:keep-all}
 [lang="ja"].head{font-family:var(--font-ja);letter-spacing:.02em}
