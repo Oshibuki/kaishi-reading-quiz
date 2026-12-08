@@ -995,7 +995,7 @@ function answerHTML(){
       : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
   return `<section>
   ${inChallenge ? chTopHTML() : ''}
-  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span>${mascotHTML(L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad')}<div><h3>${title}</h3>${you}${nextLine}</div></div>
+  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}${nextLine}</div></div>
   <h2 class="head sm" lang="ja">${headText(d)}</h2>
   <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
   <ol class="rd-list">${rows}</ol>

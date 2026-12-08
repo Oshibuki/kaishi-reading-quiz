@@ -395,8 +395,8 @@ test.describe('视觉风格开关的窄屏布局', () => {
   }
 });
 
-test.describe('吉祥物在四主题答题页的呈现', () => {
-  test('设置页保留待机姿态，答题页不出吉祥物，判定页仍按结果切换姿态', async ({ page }) => {
+test.describe('吉祥物与朱印在判定页的呈现', () => {
+  test('设置页保留待机姿态，答题与判定页不出吉祥物，判定页由朱印反馈结果', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
     const mascot = page.locator('.mascot');
@@ -404,27 +404,29 @@ test.describe('吉祥物在四主题答题页的呈现', () => {
     expect(await mascot.first().getAttribute('class'), '设置页应为待机姿态').toContain('mascot--idle');
 
     await startRound(page);
-    // 四主题答题页按确认稿不出现吉祥物；判定页的朱印/姿态由后续工单收口。
+    // 四主题答题页与判定页按确认稿都不出现吉祥物；判定反馈由纸墨朱印承担。
     await expect(page.locator('.prompt > .mascot'), '答题页词头上方不应再有吉祥物').toHaveCount(0);
 
     const word = await currentHeadword(page);
     await submitAnswer(page, (await deckEntry(page, word)).a[0]);
-    const verdictMascot = page.locator('.verdict > .mascot');
-    await expect(verdictMascot, '判定页应有吉祥物').toBeVisible();
-    expect(await verdictMascot.getAttribute('class'), '答对应为 ok 姿态').toContain('mascot--ok');
+    await expect(page.locator('.verdict > .mascot'), '判定页不应出现吉祥物').toHaveCount(0);
+    await toggleArt(page);
+    await expectArt(page, 'paper');
+    expect(await page.locator('.verdict .seal').innerText(), '纸墨判定页答对应盖「正」印').toBe('正');
   });
 
-  test('答错与跳过分别显示 bad / skip 姿态', async ({ page }) => {
-    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+  test('纸墨判定页答错与跳过分别盖「误」「跳」印', async ({ page }) => {
+    await openApp(page, {
+      storage: { [STORAGE.settings]: settings({ count: 3 }), [STORAGE.art]: 'paper' },
+    });
     await startRound(page);
 
     await submitAnswer(page, '間違い答案');
-    const verdictMascot = page.locator('.verdict > .mascot');
-    expect(await verdictMascot.getAttribute('class'), '答错应为 bad 姿态').toContain('mascot--bad');
+    expect(await page.locator('.verdict .seal').innerText(), '答错应盖「误」印').toBe('误');
 
     await nextCard(page);
     await page.locator('[data-act="skip"]').click();
-    expect(await verdictMascot.getAttribute('class'), '跳过应为 skip 姿态').toContain('mascot--skip');
+    expect(await page.locator('.verdict .seal').innerText(), '跳过应盖「跳」印').toBe('跳');
   });
 
   test('切回纸墨皮肤后吉祥物完全隐藏，切回二次元恢复', async ({ page }) => {
