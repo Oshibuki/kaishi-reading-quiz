@@ -51,7 +51,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
                             round / language / language-default / layout / stats / challenge /
                             review / visual-style / theme-tokens / nav-controls /
                             answer-four-theme / verdict-done-four-theme /
-                            stats-challenge-four-theme / review-four-theme
+                            stats-challenge-four-theme / review-four-theme /
+                            speech
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、
@@ -102,6 +103,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 `answer-four-theme.spec.ts`、`verdict-done-four-theme.spec.ts`、`stats-challenge-four-theme.spec.ts`、
 `review-four-theme.spec.ts` 分别覆盖答题、判定/结算、统计/自由挑战、复习流程在四组合与
 320 / 390 / 720 / 1440 宽度下的色值、对比度、布局与触控目标。
+`speech.spec.ts` 用替身语音接口验证例句朗读按内容语言选语音、语音表晚到时等待就绪。
 
 ## 可复用的辅助函数
 
