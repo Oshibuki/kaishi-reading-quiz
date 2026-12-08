@@ -2,6 +2,25 @@
 
 一个练习日语单词读音的单页网页，提供中文和英文界面。中文内容来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 牌组，英文内容来自 [Kaishi 1.5k](https://github.com/donkuri/Kaishi) 英文牌组；出题方式模仿 Discord 上 TheMoyWay 频道 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
 
+**在线使用**：<https://oshibuki.github.io/kaishi-reading-quiz/>
+
+## 快速开始
+
+### 在线使用
+
+打开上面的发布页面即可使用，无需安装。站点由 GitHub Actions 发布：推送到 `main` 后，`CI` 工作流先跑 `npm run check`，再用 `python3 build/build.py site` 现场组装 `dist/` 并发布。
+
+### 本地使用
+
+站点是 ES 模块，样式、脚本和录音都是外置文件，必须通过 HTTP 访问；用浏览器打开本地文件不会工作。先构建再起本地服务器：
+
+```bash
+npm run site    # data/ + build/ → dist/（只需要 python3）
+npm run serve   # http://127.0.0.1:4173/（只需要 node）
+```
+
+`npm run serve` 是 `tests/e2e/static-server.js`，根目录固定为 `dist/`。不想用 npm 时，用 `python3 -m http.server -d dist`（默认 8000 端口）等价。这两条都不需要 `npm ci`——浏览器测试才要装依赖。页面使用系统字体，无需联网加载。
+
 ## 功能
 
 - **多读音词**：同一个汉字的多个读音都算正确。答完后会列出该词的全部读音、各自的释义、词性、注释和例句，例如「下」同时接受「した」和「もと」。
@@ -15,38 +34,11 @@
 - **统计**：累计统计展示累计题数与正确率；本轮统计展示题数、首次答对、跳过和错词重做次数；词条掌握度按规范词头记录累计答对、累计答错、最近结果和连续答对。统计是顶部导航的一项，从任何视图都能直达，长列表默认 Top 50，可搜索、翻页；清空统计需要二次确认。
 - **自由挑战**：顶部导航的独立一项，复用练习设置页的筛选与出题顺序；可设置题数、时间或正确率结束条件，至少设一项，也可随时手动结束。结果计入累计统计与词条掌握度，但不写入续玩会话，刷新即结束。
 - **顶部导航**：练习 / 统计 / 自由挑战三项常驻顶部，随时切换；切走再切回，练习进度、当前题与界面语言都不丢，自由挑战的计时继续走。刷新页面后仍停在同一视图。
+- **视觉风格**：顶部「二次元风格」开关切换双皮肤，默认废萌二次元，可切回纸墨；选择记入 `localStorage`。答题页吉祥物与统计 / 挑战页背景立绘随皮肤切换。
 
-## 使用
+## 开发
 
-### 在线使用（GitHub Pages）
-
-站点由 GitHub Actions 发布：推送到 `main` 后，`CI` 工作流先跑 `npm run check`，再用 `python3 build/build.py site` 现场组装 `dist/` 并发布。
-
-仓库需要一次性把 Settings → Pages → Source 设为 **GitHub Actions**。旧的分支目录发布方式会去取分支里的目录，而 `dist/` 不入库，取到的页面是空的。
-
-### 重跑 Pages 部署
-
-重跑包含 `upload-pages-artifact` 的作业会再上传一个同名 `github-pages` artifact；`deploy-pages` 只接受恰好一个，遇到多个会报 `Multiple artifacts named "github-pages" were unexpectedly found`。用脚本清理：
-
-```bash
-scripts/clean-pages-artifacts.sh --run <run-id>                # 保留最新，删除旧的重复项
-scripts/clean-pages-artifacts.sh --run <run-id> --all --apply  # 清空后重跑 Pages 部署
-```
-
-不传 `--run` 时取 `main` 上最新一次 CI 运行；默认是 dry-run，加 `--apply` 才删除。`--all` 之后重跑部署作业，它会重新上传一个 artifact。
-
-### 本地使用
-
-站点是 ES 模块，样式、脚本和录音都是外置文件，必须通过 HTTP 访问；用浏览器打开本地文件不会工作。先构建再起本地服务器：
-
-```bash
-npm run site    # data/ + build/ → dist/（只需要 python3）
-npm run serve   # http://127.0.0.1:4173/（只需要 node）
-```
-
-`npm run serve` 是 `tests/e2e/static-server.js`，根目录固定为 `dist/`。不想用 npm 时，用 `python3 -m http.server -d dist`（默认 8000 端口）等价。这两条都不需要 `npm ci`——浏览器测试才要装依赖。页面使用系统字体，无需联网加载。
-
-## 更新数据与构建站点
+### 更新数据与构建站点
 
 构建分两段，按改动的东西选跑哪一段：
 
@@ -72,7 +64,7 @@ python3 build/build.py site
 
 脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据一起写进 `dist/assets/deck.js`。产出的 `data/` 是 1476 个词条加 1490 段录音，约 5.1 MB。
 
-## 测试
+### 测试
 
 一条命令跑完全部检查（CI 跑的就是这条）：
 
@@ -103,6 +95,19 @@ npx playwright install chromium
 
 `npm test` 的 `pretest` 先执行 `npm run site`，所以测的永远是当前源文件生成的 `dist/`，不会跑在过期产物上。默认使用 `http://127.0.0.1:4173`；端口被占用时直接失败而不是复用那个服务器（复用会让测试静默跑在旧页面上），用 `KAISHI_TEST_PORT=4212 npm test` 换端口。测试用例覆盖中英文切换、轮次练习、统计、词条掌握度、自由挑战、会话隔离和 320 / 768 / 1440 布局；细节见 `tests/e2e/README.md`。
 
+### 重跑 Pages 部署
+
+仓库需要一次性把 Settings → Pages → Source 设为 **GitHub Actions**。旧的分支目录发布方式会去取分支里的目录，而 `dist/` 不入库，取到的页面是空的。
+
+重跑包含 `upload-pages-artifact` 的作业会再上传一个同名 `github-pages` artifact；`deploy-pages` 只接受恰好一个，遇到多个会报 `Multiple artifacts named "github-pages" were unexpectedly found`。用脚本清理：
+
+```bash
+scripts/clean-pages-artifacts.sh --run <run-id>                # 保留最新，删除旧的重复项
+scripts/clean-pages-artifacts.sh --run <run-id> --all --apply  # 清空后重跑 Pages 部署
+```
+
+不传 `--run` 时取 `main` 上最新一次 CI 运行；默认是 dry-run，加 `--apply` 才删除。`--all` 之后重跑部署作业，它会重新上传一个 artifact。
+
 ## 实现说明
 
 - 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件分三份：`build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（逻辑，ES 模块）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、脚本、数据模块和录音。
@@ -113,6 +118,7 @@ npx playwright install chromium
 - 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。
 - 自由挑战状态只保存在内存，不写入 `kaishi-session`；刷新页面即结束，不提供续玩。
 - 英文模式优先使用英文牌组的词形、释义、注释和例句译文；缺少英文内容时显示 `—`，不回退到中文。
+- 视觉风格开关写入 `kaishi-art`（默认二次元），与 `data-theme` 深浅色正交；切回纸墨时吉祥物隐藏、背景立绘撤除，深色回到 `#14171E`。新增样式只引用角色层令牌（`--primary` / `--surface` / `--outline`），不碰 `--ai` / `--rule` 等旧变量（见 ADR-0006 / ADR-0008）。
 - 多读音判定规则：
   - 牌组中同一汉字的多条笔记合并为一题；
   - 读音字段中用「・」「／」「、」分隔的多个读音（如「なに・なん」）分别都算正确；
@@ -131,25 +137,45 @@ build/
   apkg.py               读取新旧格式 .apkg，按字段名映射
   merge.py              中英文义项合并与异形词归一
   text.py               占位符替换与字段清理
+  art/                  吉祥物与装饰用的透明 WebP（构建复制到 assets/art/）
+  vendor/               FSRS 调度器单文件 ESM 产物
   tests/                构建脚本的行为测试
 data/                   提交：源数据
   deck.json             1476 个词条（一条一行）
   audio/<key>.mp3       1490 段录音
 dist/                   生成：站点产物（gitignore）
   index.html            页面外壳
-  assets/               app.css / app.js / deck.js / audio/*.mp3
+  assets/               app.css / app.js / deck.js / audio/*.mp3 / art/*.webp / vendor/
 tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
 scripts/
   clean-pages-artifacts.sh  清理重复的 GitHub Pages artifact
 .github/workflows/ci.yml  统一检查与 GitHub Pages 发布
 package.json            npm 脚本（site / serve / test / check / check:ci）与测试依赖
 playwright.config.ts    浏览器测试配置
-docs/adr/               架构决策记录（0004 记录了拆分构建产物）
+docs/adr/               架构决策记录（0004 拆分构建产物、0008 双皮肤视觉风格）
 docs/agents/            agent 工作约定
+docs/specs/             功能规格
+GLOSSARY.md             领域术语表（词条、错词、视图、视觉风格等）
 AGENTS.md               agent 入口、仓库地图与文档指针
-GLOSSARY.md             领域术语表
+CODING_STANDARDS.md     编码规范
 README.md
 ```
+
+## 文档导航
+
+开发者和 agent 按需要读：
+
+| 文档 | 用途 |
+|------|------|
+| `AGENTS.md` | agent 入口：仓库地图、页面源文件与构建入口、样式令牌规则、各项 skill 指针 |
+| `GLOSSARY.md` | 领域术语表，定义词条 / 错词 / 复习 / 视图 / 视觉风格等用词，`_Avoid_` 列出避用词 |
+| `docs/adr/` | 架构决策：0004 拆分构建产物、0005 顶级导航、0006 Material 基线、0007 FSRS 调度、0008 双皮肤视觉风格 |
+| `docs/specs/` | 功能规格（Problem Statement / Solution / Acceptance Criteria），实现前先读 |
+| `docs/agents/` | issue tracker、triage 标签、领域文档、夜间循环 SOP 等 agent 工作约定 |
+| `CODING_STANDARDS.md` | 编码规范与 PR checklist |
+| `tests/e2e/README.md` | 浏览器测试基线：helper 清单、数据来源约定、失败排查 |
+
+改页面只读 `build/` 下三份源文件，**不要读生成产物 `dist/`**。术语按 `GLOSSARY.md` 用词；新增 CSS 只引用角色层令牌（`--primary` / `--surface` / `--outline`），不碰旧变量。
 
 ## 致谢
 
