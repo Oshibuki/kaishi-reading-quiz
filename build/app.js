@@ -34,6 +34,7 @@ const I18N = {
     orderFreq:'优先未答对过的词，再按频率', orderRand:'随机',
     countUnit:'{n} 题', countAll:'全部',
     autoLabel:'答完自动朗读读音和例句',
+    ttsVoiceHint:'自动朗读需要设备装有日语语音；缺少时会按默认语音朗读，发音可能不准。',
     resume:'继续上一轮 · 已完成 {done} / {total}',
     restartNew:'放弃进度，开始新一轮 · {n} 题',
     start:'开始 · {n} 题',
@@ -114,6 +115,7 @@ const I18N = {
     orderFreq:'Least-answered words first, then by frequency', orderRand:'Random',
     countUnit:'{n} questions', countAll:'All',
     autoLabel:'Read the readings and example sentences aloud after answering',
+    ttsVoiceHint:'Automatic reading needs a Japanese voice installed; without one, sentences are read by the default voice and may sound off.',
     resume:'Resume last round · {done} of {total} done',
     restartNew:'Discard progress and start a new round · {n} questions',
     start:'Start · {n} questions',
@@ -586,17 +588,48 @@ function prefetchWord(d){
   // 只是预热缓存：失败不影响揭晓时的播放（那时会再取一次）
   fetch(src, {cache: 'force-cache'}).catch(() => prefetched.delete(src));
 }
-function say(text){
+// ---- 语音合成：例句与读音兜底走系统 TTS
+// Android 等平台的 getVoices() 常要等 voiceschanged 事件才填充：朗读发起时
+// 语音表还没好就直接说，会落到系统默认语音——中文设备没装日语语音包时，
+// 日语例句就被按中文发音读。语音表未就绪时先短暂等待，就绪后按内容语言选语音。
+let voices = [], voicesLoaded = false, voiceWaiters = [];
+const refreshVoices = () => {
+  if (!('speechSynthesis' in window)) return;
+  voices = speechSynthesis.getVoices() || [];
+  if (voices.length && !voicesLoaded) {
+    voicesLoaded = true;
+    voiceWaiters.forEach(fn => fn());
+    voiceWaiters = [];
+  }
+};
+refreshVoices();
+if ('speechSynthesis' in window && typeof speechSynthesis.addEventListener === 'function') {
+  speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+}
+// 语音表按基础语言匹配：'ja-JP'、'ja_JP'、'ja' 都算日语
+const baseLang = l => String(l || '').split(/[-_]/)[0].toLowerCase();
+const pickVoice = lang => voices.find(v => baseLang(v.lang) === baseLang(lang)) || null;
+// 设备装了语音但没有日语语音时：自动朗读退回默认语音（发音不准），首页给出提示
+const noJaVoice = () => !!voices.length && !pickVoice('ja');
+// 语音表一直不填充时最多等 1.2s，超时按 utterance 的 lang 硬说
+const whenVoices = () => new Promise(res => {
+  if (voicesLoaded || !('speechSynthesis' in window)) return res();
+  const t = setTimeout(res, 1200);
+  voiceWaiters.push(() => { clearTimeout(t); res(); });
+});
+function say(text, lang = 'ja-JP'){
   return new Promise(res => {
     if (!text || !('speechSynthesis' in window)) return res();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ja-JP'; u.rate = 0.9;
-    const v = speechSynthesis.getVoices().find(x => /^ja/i.test(x.lang));
-    if (v) u.voice = v;
-    const f = () => res();
-    u.onend = f; u.onerror = f;
-    setTimeout(f, 1500 + text.length * 300);
-    speechSynthesis.speak(u);
+    whenVoices().then(() => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang; u.rate = 0.9;
+      const v = pickVoice(lang);
+      if (v) u.voice = v;
+      const f = () => res();
+      u.onend = f; u.onerror = f;
+      setTimeout(f, 1500 + text.length * 300);
+      speechSynthesis.speak(u);
+    });
   });
 }
 async function playSeq(card){
@@ -608,7 +641,7 @@ async function playSeq(card){
   }
   for (let k = 0; k < card.r.length && alive(); k++) {
     const sentence = senseSentence(card, k);
-    if (sentence) { await say(plain(sentence)); await wait(300); }
+    if (sentence) { await say(plain(sentence), LANG === 'en' ? 'en-US' : 'ja-JP'); await wait(300); }
   }
 }
 
@@ -752,6 +785,7 @@ function homeHTML(){
     <div class="seg">${radio('order','freq',msg('orderFreq'))}${radio('order','rand',msg('orderRand'))}</div>
     <div class="seg">${radio('count','10',fmt('countUnit',{n:10}))}${radio('count','20',fmt('countUnit',{n:20}))}${radio('count','50',fmt('countUnit',{n:50}))}${radio('count','0',msg('countAll'))}</div>
     <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
+    ${noJaVoice() ? `<p class="hint" data-tts-hint>${msg('ttsVoiceHint')}</p>` : ''}
   </fieldset>
   ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
 </form>`;
