@@ -156,6 +156,8 @@ DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
 # 调度器是提交进 build/vendor/ 的 ESM 产物：原样复制进 assets/vendor/，页面按相对路径取
 FSRS_SOURCE = HERE / 'vendor' / 'fsrs.esm.js'
 FSRS_PLACEHOLDER = '/*__FSRS__*/'
+# 立绘背景图：透明 WebP，随站点复制到 assets/art/，由 CSS 作为视图背景引用
+ART_SOURCE = HERE / 'art'
 # app.js 里调度器占位符的位置改放导入语句：评分只用到建参数、建卡、两档评分与状态枚举
 FSRS_IMPORT = ("import {fsrs, generatorParameters, createEmptyCard, Rating, State} "
                "from './vendor/fsrs.esm.js';")
@@ -194,6 +196,8 @@ def write_site(data_dir, out_dir):
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
     # 调度器产物是构建输入之一：复制前就读进内存，缺文件时不会留下半成品目录
     fsrs = FSRS_SOURCE.read_bytes()
+    # 立绘先读进内存，缺文件时同样不会留下半成品目录
+    art = {p.name: p.read_bytes() for p in sorted(ART_SOURCE.glob('*.webp'))}
 
     # 产物不提交，每次整目录重建：旧的资源不会残留
     if out.exists():
@@ -201,6 +205,7 @@ def write_site(data_dir, out_dir):
     assets = out / 'assets'
     (assets / 'audio').mkdir(parents=True)
     (assets / 'vendor').mkdir(parents=True)
+    (assets / 'art').mkdir(parents=True)
 
     (out / 'index.html').write_text(page, encoding='utf-8')
     (assets / 'app.css').write_text(css, encoding='utf-8')
@@ -209,6 +214,8 @@ def write_site(data_dir, out_dir):
         encoding='utf-8')
     (assets / 'deck.js').write_text(deck_js(deck), encoding='utf-8')
     (assets / 'vendor' / FSRS_SOURCE.name).write_bytes(fsrs)
+    for name, blob in art.items():
+        (assets / 'art' / name).write_bytes(blob)
     for name in audio:
         shutil.copyfile(data / 'audio' / name, assets / 'audio' / name)
     return len(deck), len(audio)

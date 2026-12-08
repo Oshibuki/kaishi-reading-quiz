@@ -1203,7 +1203,9 @@ function syncReviewCur(){
 
 function draw(play){
   syncReviewCur();
-  $('#app').innerHTML = pageHTML();
+  const app = $('#app');
+  app.dataset.bgView = view;  // 供 CSS 按视图切换背景立绘（统计 / 自由挑战）
+  app.innerHTML = pageHTML();
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
   // 播报优先级：这次绘制指定的文案（复习开始/结束）> 判定/结算结果与待复习数量变化的合并 > 当前子页文案。

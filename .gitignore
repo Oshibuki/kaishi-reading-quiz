@@ -10,6 +10,8 @@ __pycache__/
 !.env.example
 # 站点产物：由 build.py site 现场生成，不入库
 dist/
+# 立绘生成的中间产物：定稿的透明 WebP 入 build/art/，原始带底图不入库
+generated-images/
 node_modules/
 test-results/
 playwright-report/
