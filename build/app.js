@@ -15,6 +15,11 @@ const LS = {
 const I18N = {
   zh: {
     title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言', artLabel:'视觉风格开关', artName:'二次元风格',
+    // 导航条三个图标开关的可读名称与提示；主题名随三态变化
+    themeSystem:'主题：跟随系统', themeLight:'主题：浅色', themeDark:'主题：深色',
+    themeNextSystem:'点击切换到跟随系统', themeNextLight:'点击切换到浅色', themeNextDark:'点击切换到深色',
+    artTitle:'切换视觉风格', langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
+    langZhTitle:'切换到中文', langEnTitle:'切换到英文',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
@@ -97,6 +102,10 @@ const I18N = {
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language', artLabel:'Visual style', artName:'Anime style',
+    themeSystem:'Theme: System', themeLight:'Theme: Light', themeDark:'Theme: Dark',
+    themeNextSystem:'Click to switch to System', themeNextLight:'Click to switch to Light', themeNextDark:'Click to switch to Dark',
+    artTitle:'Switch visual style', langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
+    langZhTitle:'Switch to Chinese', langEnTitle:'Switch to English',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     howTitle:'How it works',
@@ -193,14 +202,32 @@ let THEME = (() => {
 })();
 const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 const wantsDark = () => THEME === 'dark' || (THEME === 'system' && !!(DARK_QUERY && DARK_QUERY.matches));
+// 主题开关的图标与可读名称：跟随系统用显示器、浅色用太阳、深色用月亮
+const THEME_ICON = {
+  system:'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  light:'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
+  dark:'<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
+};
+const THEME_NAME_KEY = {system:'themeSystem', light:'themeLight', dark:'themeDark'};
+// title 描述「下一次点击会切到哪态」，因此按当前态映射到下一态的提示文案
+const THEME_NEXT_KEY = {system:'themeNextLight', light:'themeNextDark', dark:'themeNextSystem'};
+const THEME_ORDER = ['system', 'light', 'dark'];
 function applyTheme(){
   document.body.setAttribute('data-ui-theme', ART + '-' + (wantsDark() ? 'dark' : 'light'));
+  const b = $('#theme-btn');
+  if (!b) return;
+  b.setAttribute('aria-label', msg(THEME_NAME_KEY[THEME]));
+  b.setAttribute('title', msg(THEME_NEXT_KEY[THEME]));
+  b.innerHTML = THEME_ICON[THEME];
 }
 function setTheme(theme){
   if (theme !== 'system' && theme !== 'light' && theme !== 'dark') return;
   THEME = theme;
   LS.s('kaishi-theme', theme);
   applyTheme();
+}
+function cycleTheme(){
+  setTheme(THEME_ORDER[(THEME_ORDER.indexOf(THEME) + 1) % THEME_ORDER.length]);
 }
 // 跟随系统态要在系统深浅变化时实时换色；手动固定态不受影响。
 if (DARK_QUERY) {
@@ -260,7 +287,7 @@ function renderNav(){
   }
 }
 
-// 只切换 data-art 属性：令牌随属性层叠，语言切换时在这里同步按钮文案
+// 切换视觉风格：令牌随属性层叠，图标按钮的可读名称与提示在这里同步
 function applyArt(){
   document.documentElement.setAttribute('data-art', ART);
   // 视觉风格是主题组合的一维：切风格时同步重算 body 上的四值组合。
@@ -269,7 +296,10 @@ function applyArt(){
   if (!b) return;
   b.setAttribute('aria-pressed', String(ART === 'anime'));
   b.setAttribute('aria-label', msg('artLabel'));
-  b.textContent = msg('artName');
+  b.setAttribute('title', msg('artTitle'));
+  // 调色板图标之外的文字只放在 sr-only 里，供读屏与无样式回退，不占导航宽度
+  const name = b.querySelector('.sr-only');
+  if (name) name.textContent = msg('artName');
 }
 function setArt(art){
   if (art !== 'anime' && art !== 'paper') return;
@@ -283,7 +313,12 @@ function applyLang(){
   $('#title').textContent = msg('h1');
   $('#sub').textContent = msg('sub');
   $('.lang').setAttribute('aria-label', msg('langGroup'));
-  for (const b of document.querySelectorAll('.lang-btn')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+  for (const b of document.querySelectorAll('.lang-btn')) {
+    const zh = b.dataset.lang === 'zh';
+    b.setAttribute('aria-pressed', String(zh === (LANG === 'zh')));
+    b.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
+    b.setAttribute('title', msg(zh ? 'langZhTitle' : 'langEnTitle'));
+  }
   // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
   const gh = $('#gh-link'), ghText = $('#gh-text');
   gh.setAttribute('aria-label', msg('githubLabel'));
@@ -1324,6 +1359,8 @@ document.addEventListener('click', e => {
   // 时间已到：自由挑战视图里的下一次事件先结算，不让挑战继续；
   // 人在别的视图时不该被吞掉点击
   if (view === 'challenge' && chEndIfExpired()) return;
+  const tb = e.target.closest('[data-theme-toggle]');
+  if (tb) return cycleTheme();
   const lb = e.target.closest('[data-lang]');
   if (lb) return setLang(lb.dataset.lang);
   const ab = e.target.closest('[data-art-toggle]');

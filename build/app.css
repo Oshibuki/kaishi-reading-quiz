@@ -116,37 +116,56 @@ body:has(#app[data-bg-view=challenge]):has(#in)::before{opacity:.26}
    若头部生成盒子，固定条只会粘在头部自身高度内，滚过就没了。 */
 .top{display:contents}
 .brand{min-width:0}
-/* 导航行：贴到内容列两侧，滚到顶部时不像一张浮起的卡片 */
-.nav-bar{display:flex;flex-wrap:wrap;position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule);margin:0 -24px 18px;padding:0 24px}
+/* 导航行：贴到内容列两侧，滚到顶部时不像一张浮起的卡片。
+   配色只引用角色层令牌，四组合下随 data-ui-theme 一起换色。 */
+.nav-bar{display:flex;flex-wrap:wrap;align-items:center;position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--outline-variant);margin:0 -24px 18px;padding:0 24px}
+/* 导航三项整项不拆字、不换行；开关区作为整块折到下一行也不挤掉导航项 */
+.nav-items{display:inline-flex;flex:0 1 auto;flex-wrap:nowrap;align-items:center;min-width:0}
+.nav-tools{display:inline-flex;flex:none;flex-wrap:nowrap;align-items:center;gap:2px;margin-left:auto}
 /* 每项至少 44px 高、左右 12px 内边距；容器太窄时整项折行，不截断、不横向滚动 */
-.nav-item{font:inherit;font-size:var(--type-body);line-height:1.3;min-height:44px;max-width:100%;padding:0 12px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--mute);cursor:pointer;overflow-wrap:anywhere}
-.nav-item[aria-current=page]{color:var(--ink);border-bottom-color:var(--primary);font-weight:700}
-/* 语言与累计：窄屏竖排在品牌下方，右对齐 */
-.top-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex:none}
+.nav-item{font:inherit;font-size:var(--type-body);line-height:1.3;min-height:44px;max-width:100%;padding:0 12px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--on-surface-variant);cursor:pointer;overflow-wrap:anywhere}
+.nav-item[aria-current=page]{color:var(--primary);border-bottom-color:var(--primary);font-weight:700}
+/* 窄屏把头部空间让给导航与开关：累计统计只在宽屏出现 */
+@container (max-width:719px){.tally{display:none}}
+/* 极窄容器（小于任何真实手机宽度）：整项折行、开关区也允许换行，收紧内边距避免横向滚动 */
+@container (max-width:279px){
+  .nav-bar{padding-left:8px;padding-right:8px}
+  .nav-items{flex-wrap:wrap}
+  .nav-tools{flex-wrap:wrap;margin-left:0}
+}
 /* 可用宽度够时：品牌 / 导航 / 语言 / 累计在同一行，整条头部一起固定。
    头部用满可用宽度（封顶 960，与练习设置页双列同宽），而不是跟着 760 的阅读列：
    否则答案页的「累计 1 题 · 正确率 P%」一长，导航条就被挤成两行。
    阅读列仍居中，只有头部靠负外边距向两侧各撑出 (可用宽度 − 阅读列) / 2。 */
 @container (min-width:720px){
-  .top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule);margin:-24px calc((min(960px,100cqw - 48px) - 100%) / -2) 22px;padding:12px 24px}
+  .top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--outline-variant);margin:-24px calc((min(960px,100cqw - 48px) - 100%) / -2) 22px;padding:12px 24px}
   .top h1{font-size:var(--type-subtitle)}
   .brand{order:1}
-  /* 导航条吃掉剩余宽度，但三项整项不拆字、不换行：宽度不够时折行的是右侧控件行，
+  /* 导航条吃掉剩余宽度，但三项整项不拆字、不换行：宽度不够时折行的是累计统计，
      而不是把「自由挑战」单独甩到第二行 */
-  .nav-bar{order:2;flex:1 1 auto;flex-wrap:nowrap;position:static;margin:0;padding:0;border:0;background:transparent}
+  .nav-bar{order:2;flex:1 1 auto;flex-wrap:nowrap;position:static;margin:0;padding:0;border:0;background:var(--surface)}
   .nav-item{white-space:nowrap}
-  .top-side{order:3;flex-direction:row;align-items:center;gap:12px;margin-left:auto}
+  .tally{order:3;margin-left:auto}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--mute);font-size:var(--type-label);line-height:20px;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
-.lang{display:inline-flex;flex:none;border:1px solid var(--outline);border-radius:var(--shape-xs);overflow:hidden}
-.lang-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;background:transparent;border:0;color:var(--mute);cursor:pointer}
-.lang-btn+.lang-btn{border-left:1px solid var(--rule)}
-.lang-btn[aria-pressed=true]{background:var(--ai);color:var(--paper)}
-/* 视觉风格开关：与语言开关并排的独立 toggle，状态用 aria-pressed 表达 */
-.art-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;background:transparent;border:1px solid var(--outline);border-radius:var(--shape-xs);color:var(--mute);cursor:pointer;white-space:nowrap}
-.art-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+/* 图标开关：主题与风格各一枚圆角图标按钮，语言收进「中 / A」两态分段控件。
+   全部 44×44 触控目标，配色只引用角色层令牌。 */
+.icon-btn{font:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:1px solid transparent;border-radius:var(--shape-sm);color:var(--on-surface);cursor:pointer}
+.icon-btn svg{width:24px;height:24px;flex:none}
+.icon-btn:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
+/* 视觉风格：调色板图标，aria-pressed=true 表示二次元 */
+.icon-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+/* 用内描边而不是 border：分段控件整体仍是 44px 高，不会把导航条撑成 46px */
+.lang{display:inline-flex;flex:none;border-radius:var(--shape-sm);box-shadow:inset 0 0 0 1px var(--outline-variant);overflow:hidden}
+.lang-btn{font:inherit;font-size:var(--type-label);line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:0;color:var(--on-surface-variant);cursor:pointer}
+/* 可见字形写在伪元素上；DOM 里保留语言全名，供读屏与无样式回退使用 */
+.lang-btn::before{font-weight:700}
+.lang-btn[data-lang=zh]::before{content:"中"}
+.lang-btn[data-lang=en]::before{content:"A"}
+.lang-btn+.lang-btn{border-left:1px solid var(--outline-variant)}
+.lang-btn[aria-pressed=true]{background:var(--primary);color:var(--on-primary)}
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0;position:relative}

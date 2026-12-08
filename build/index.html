@@ -17,18 +17,26 @@
       <h1 id="title">读音练习</h1>
       <p class="sub" id="sub">Kaishi 1.5k · 读音测试卡包</p>
     </div>
-    <div class="top-side">
-      <div class="lang" role="group" aria-label="界面语言 / Interface language">
-        <button type="button" class="lang-btn" data-lang="zh" aria-pressed="true">中文</button>
-        <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
-      </div>
-      <button type="button" class="art-btn" id="art-btn" data-art-toggle aria-pressed="true">二次元风格</button>
-      <p class="tally" id="tally"></p>
-    </div>
+    <p class="tally" id="tally"></p>
     <nav class="nav-bar" id="nav" aria-label="视图 / Views">
-      <button type="button" class="nav-item" data-view="practice" aria-current="page">练习</button>
-      <button type="button" class="nav-item" data-view="stats">统计</button>
-      <button type="button" class="nav-item" data-view="challenge">自由挑战</button>
+      <div class="nav-items">
+        <button type="button" class="nav-item" data-view="practice" aria-current="page">练习</button>
+        <button type="button" class="nav-item" data-view="stats">统计</button>
+        <button type="button" class="nav-item" data-view="challenge">自由挑战</button>
+      </div>
+      <div class="nav-tools" role="group" aria-label="界面开关 / Controls">
+        <button type="button" class="icon-btn theme-btn" id="theme-btn" data-theme-toggle aria-label="主题：跟随系统" title="点击切换到浅色">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4h20v13H2zm2 2v9h16V6zM9 19h6v2H9z"/></svg>
+        </button>
+        <button type="button" class="icon-btn art-btn" id="art-btn" data-art-toggle aria-pressed="true" aria-label="视觉风格开关" title="风格：二次元">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.7-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8zm-5 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
+          <span class="sr-only">二次元风格</span>
+        </button>
+        <div class="lang" role="group" aria-label="界面语言 / Interface language">
+          <button type="button" class="lang-btn" data-lang="zh" aria-pressed="true" aria-label="界面语言：中文" title="切换到中文"><span class="sr-only">中文</span></button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false" aria-label="界面语言：英文" title="切换到英文"><span class="sr-only">EN</span></button>
+        </div>
+      </div>
     </nav>
   </header>
   <main id="app"></main>
