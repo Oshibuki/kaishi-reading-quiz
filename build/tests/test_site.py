@@ -76,6 +76,8 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck-index.js',
+                'assets/deck-slices/loader.js',
+                'assets/deck-slices/slice-00.js',
                 'assets/deck.js',
                 'assets/modules/audio.js',
                 'assets/modules/challenge.js',
@@ -198,6 +200,104 @@ class SiteCommandTest(unittest.TestCase):
             blob = (out / 'assets' / 'deck-index.js').read_bytes()
             size = len(gzip.compress(blob))
             self.assertLess(size, 25 * 1024, f'索引 gzip {size} 字节超出 25 KB 预算')
+
+    def test_slices_carry_senses_aligned_with_the_index(self):
+        """词条分片（ticket 08）：每片 250 词、只存 {中文义项, 英文义项}，
+        按位置与索引一一对齐；片数由词表长度决定（1476 词 → 6 片，末片 226 词）。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            source = json.loads((DATA / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual(len(source), 1476)
+
+            slice_files = sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))
+            self.assertEqual(len(slice_files), 6, '1476 词应切成 6 片')
+            for n, path in enumerate(slice_files):
+                text = path.read_text(encoding='utf-8')
+                self.assertIn('export const SLICE_VERSION=', text, f'{path.name} 应带数据版本号')
+                rows = json.loads(text.split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                start = n * 250
+                expect = source[start:start + 250]
+                self.assertEqual(len(rows), len(expect), f'{path.name} 条数应与索引对齐')
+                for row, entry in zip(rows, expect):
+                    self.assertEqual(row[0], entry['r'], f'{path.name} 中文义项应与源数据一致')
+                    self.assertEqual(row[1], entry['e'], f'{path.name} 英文义项应与源数据一致')
+
+    def test_slice_first_word_aligns_with_the_index(self):
+        """构建期校验：每片首词与索引对齐（分片与索引同源生成，漂移会立刻失败）。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            index_rows = json.loads(index_js.split('export const DECK_INDEX=', 1)[1].split(';\n', 1)[0])
+
+            for n, path in enumerate(sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))):
+                rows = json.loads(path.read_text(encoding='utf-8')
+                                  .split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                first = index_rows[n * 250]
+                self.assertEqual(rows[0][0][0][0], first[1][0],
+                                 f'{path.name} 首读音应与索引对齐')
+
+    def test_slice_loader_is_an_explicit_table_of_dynamic_imports(self):
+        """显式加载表：每片一个动态 import 函数，模块路径写死在表里，运行时不拼接。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            loader = (out / 'assets' / 'deck-slices' / 'loader.js').read_text(encoding='utf-8')
+
+            self.assertIn('export const SLICE_VERSION=', loader, '加载表应带数据版本号')
+            for n in range(6):
+                self.assertIn(f"import('./slice-{n:02d}.js')", loader,
+                              f'加载表应为第 {n} 片准备动态 import')
+            self.assertNotIn('SLICE_DIR', loader, '运行时不拼接模块路径')
+            self.assertNotIn('`slice-', loader, '加载表不使用模板字符串拼路径')
+
+    def test_slice_gzip_budgets(self):
+        """体积预算（ticket 08）：索引 < 25 KB、单片 < 35 KB、分片总量 < 200 KB。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+
+            index = len(gzip.compress((out / 'assets' / 'deck-index.js').read_bytes()))
+            self.assertLess(index, 25 * 1024, f'索引 gzip {index} 字节超出 25 KB 预算')
+
+            total = 0
+            for path in sorted((out / 'assets' / 'deck-slices').glob('slice-*.js')):
+                size = len(gzip.compress(path.read_bytes()))
+                total += size
+                self.assertLess(size, 35 * 1024, f'{path.name} gzip {size} 字节超出 35 KB 预算')
+            self.assertLess(total, 200 * 1024, f'分片总量 gzip {total} 字节超出 200 KB 预算')
+
+    def test_slices_and_full_deck_agree_field_by_field(self):
+        """三份数据一致：分片的中文/英文义项与全量词表逐字段一致，版本号相同。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+
+            deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+            full = json.loads(deck_js.split('export const DECK=', 1)[1]
+                              .split(';\nexport const ALIASES=', 1)[0])
+            index_version = json.loads(
+                (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+                .split('export const DECK_VERSION=', 1)[1].split(';\n', 1)[0])
+
+            total = 0
+            for n, path in enumerate(sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))):
+                text = path.read_text(encoding='utf-8')
+                slice_version = json.loads(text.split('export const SLICE_VERSION=', 1)[1]
+                                           .split(';\n', 1)[0])
+                self.assertEqual(slice_version, index_version, '分片应与索引同版本号')
+                rows = json.loads(text.split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                for row, entry in zip(rows, full[n * 250:n * 250 + 250]):
+                    self.assertEqual(row[0], entry['r'], '分片中文义项应与全量词表一致')
+                    self.assertEqual(row[1], entry['e'], '分片英文义项应与全量词表一致')
+                total += len(rows)
+            self.assertEqual(total, len(full), '分片合计应与全量词表条数一致')
 
     def test_recordings_are_copied_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as td:
@@ -477,8 +577,12 @@ class ModuleGraphTest(unittest.TestCase):
         import re
         graph = {}
         # 入口 + 模块 + 被导入的数据模块（索引与全量词表）与 vendor 产物（后两者无出边，是图里的叶子）
-        roots = ['assets/app.js', 'assets/deck-index.js', 'assets/deck.js'] + sorted(
-            p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js'))
+        # 入口 + 模块 + 被导入的数据模块（索引、全量词表、分片加载表与各分片）与 vendor 产物
+        # （后几类无出边，是图里的叶子）
+        roots = ['assets/app.js', 'assets/deck-index.js', 'assets/deck.js',
+                 'assets/deck-slices/loader.js'] + sorted(
+            p.relative_to(out).as_posix() for p in (out / 'assets' / 'deck-slices').glob('slice-*.js'))
+        roots += sorted(p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js'))
         roots += sorted(p.relative_to(out).as_posix()
                         for p in (out / 'assets' / 'vendor').glob('*.js'))
         for rel in roots:

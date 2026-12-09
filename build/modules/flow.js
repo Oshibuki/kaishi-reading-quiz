@@ -1,7 +1,7 @@
 // 流程控制：练习、复习、自由挑战三个状态机与视图切换，以及渲染调用关系。
 // 依赖方向：只调用渲染层（draw）与状态层写入口；不碰视图 HTML。
 import {$, hira, mmss, plain} from './util.js';
-import {BY_WORD, pool, ordered, ensureWord, ensureWords} from './deck.js';
+import {BY_WORD, pool, ordered, ensureWord, ensureWords, prefetchWords} from './deck.js';
 import {view, phase, chPhase, Q, cur, rev, revPhase, chal, chTimer, total, firstOk, roundSkip,
   roundRedo, missed, inReview, write, S, CH, asCur, addMissed, recordAnswer, cardShown,
   practiceSubView, isView, atAnswer, wordRec, chDue, chExpired, resetStats,
@@ -24,6 +24,8 @@ export function startReview(){
   write.ui({liveOverride: msg('reviewStartAnnounce')});
   window.scrollTo(0, 0);
   draw();
+  // 后台预取复习队列里接下来两三题的词条分片
+  prefetchWords(keys.slice(1, 4));
 }
 
 export function revNext(){
@@ -33,6 +35,7 @@ export function revNext(){
   write.round({cur: asCur(BY_WORD.get(rev.keys[nextI]))});
   write.review({rev: {...rev, i: nextI, lr: null}, revPhase: 'quiz'});
   draw();
+  prefetchWords(rev.keys.slice(nextI + 1, nextI + 4));
 }
 
 export function revBack(){
@@ -51,9 +54,11 @@ export async function start(){
   write.round({Q: queue, total: queue.length, missed: [], firstOk: 0,
     roundSkip: 0, roundRedo: 0, cur: queue[0]});
   write.nav({phase: 'quiz'}); draw();
+  // 后台预取当前题之后两三题的词条分片：判定页出现时不必现等
+  prefetchWords(queue.slice(1, 4).map(x => x.d.w));
 }
 
-// ---- 事件与数据就绪的互斥：词条补全期间（判定页要等全量词表）不再受理新的作答
+// ---- 事件与数据就绪的互斥：词条补全期间（判定页要等词条分片）不再受理新的作答
 let loading = false;
 const busy = () => loading;
 const release = () => { loading = false; };
@@ -67,7 +72,7 @@ async function readyForAnswer(){
     write.ui({dataError: null});
     return true;
   } catch (e) {
-    // 全量词表取不到：保留当前答题页，标记失败供渲染层给出可重试提示
+    // 词条分片与全量词表都取不到：保留当前答题页，标记失败供渲染层给出可重试提示
     write.ui({dataError: String(e && e.message || e)});
     return false;
   } finally {
@@ -154,6 +159,8 @@ function chFill(){
   if (!chal) return;
   if (!chal.cq.length) chal.cq = ordered(pool(S), S, wordRec).map(d => ({d, miss:0}));
   write.round({cur: chal.cq[0]});
+  // 后台预取挑战队列里接下来两三题的词条分片
+  prefetchWords(chal.cq.slice(1, 4).map(x => x.d.w));
 }
 export function chStart(){
   if (!pool(S).length) return;
@@ -263,7 +270,7 @@ export async function gotoView(target){
 }
 
 // ---- 启动：恢复会话 → 语言与风格 → 数据就绪 → 首帧渲染。
-// 恢复到判定页/结算页（练习与复习）时这些页要显示义项：先等全量词表再渲染，
+// 恢复到判定页/结算页（练习与复习）时这些页要显示义项：先等词条分片再渲染，
 // 否则首帧会画在没数据的词条上。异步边界只在这一层，其余渲染仍同步。
 export async function boot(){
   restoreSession();

@@ -189,6 +189,44 @@ export async function deckEntry(page: Page, word: string): Promise<DeckEntryFull
   return entry!;
 }
 
+/**
+ * 变异某个词条的数据（测试夹具手术，不是被测行为）。
+ *
+ * 词条数据现在按分片提供：页面可能读分片模块、全量词表模块或页面自己持有的
+ * 词条对象（prefetch 已补全的那份）。三处都改，无论走哪条加载路径变异都生效。
+ * `body` 是一段以 `entry` 为参数的 JS 语句（浏览器里 new Function 执行）。
+ */
+export async function mutateWordData(page: Page, word: string, body: string): Promise<void> {
+  await page.evaluate(
+    async ([w, body]) => {
+      const indexUrl = new URL('assets/deck-index.js', document.baseURI).href;
+      const { DECK_INDEX } = (await import(indexUrl)) as { DECK_INDEX: [string][] };
+      const i = DECK_INDEX.findIndex(([head]) => head === w);
+      if (i < 0) throw new Error(`mutateWordData: 索引里找不到词条「${w}」`);
+      // 分片按位置与索引一一对齐：第 i 个词在第 floor(i/250) 片的第 i%250 行
+      const sliceUrl = new URL(
+        `assets/deck-slices/slice-${String(Math.floor(i / 250)).padStart(2, '0')}.js`,
+        document.baseURI,
+      ).href;
+      const { SLICE } = (await import(sliceUrl)) as { SLICE: unknown[] };
+      const fullUrl = new URL('assets/deck.js', document.baseURI).href;
+      const { DECK: FULL } = (await import(fullUrl)) as { DECK: unknown[] };
+      const liveUrl = new URL('assets/modules/deck.js', document.baseURI).href;
+      const { DECK: LIVE } = (await import(liveUrl)) as { DECK: unknown[] };
+      const mutate = new Function('entry', body) as (entry: unknown) => void;
+      // 分片行是 [义项, 英文义项] 数组：用访问器对象包一层，让同一段变异语句三处通用
+      const row = SLICE[i % 250] as [unknown, unknown];
+      const sliceView = { get r() { return row[0]; }, set r(v) { row[0] = v; },
+        get e() { return row[1]; }, set e(v) { row[1] = v; } };
+      mutate(sliceView);
+      mutate(FULL[i]);
+      // 页面词条对象未补全时 r 是 null：对它跑变异会抛错，跳过（分片已带上变异）
+      if ((LIVE[i] as { r: unknown }).r != null) mutate(LIVE[i]);
+    },
+    [word, body],
+  );
+}
+
 /** 该词条的全部可用读音。 */
 export async function acceptedReadings(page: Page, word: string): Promise<string[]> {
   const entry = (await readDeck(page)).find((d) => d.w === word);
