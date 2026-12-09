@@ -112,9 +112,10 @@ scripts/clean-pages-artifacts.sh --run <run-id> --all --apply  # 清空后重跑
 
 ## 实现说明
 
-- 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件是 `build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（入口 ES 模块，负责启动与事件）与 `build/modules/*.js`（通用工具、假名/罗马字纯函数等独立模块）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、应用模块、数据模块和录音。
-- FSRS 调度器以编译产物 `build/vendor/fsrs.esm.js` 提交入库（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`；页面入口 `build/app.js` 以相对路径直接 `import` 它。运行时因此没有任何 npm 依赖与外部请求，调度卡由页面自己算。
-- 数据是 ES 模块：`deck.js` 只 `export const DECK` / `ALIASES`（约 640 KB），页面 `import` 它。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。
+- 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件是 `build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（入口 ES 模块：启动、事件与编排）与 `build/modules/*.js`（12 个单向依赖模块：util/kana 纯函数、deck 数据访问、state 状态、i18n/theme/fsrs/audio 服务、practice/stats/challenge 视图、render 渲染编排、flow 流程控制）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、应用模块、数据模块和录音。
+- 数据按需分层加载：首屏只静态加载轻量词表索引 `assets/deck-index.js`（约 20 KB gzip，每条只含词头、受容读音、词频、英文词形与首义项录音键）；判定页按需加载词条所在分片 `assets/deck-slices/slice-00..05.js`（每片 250 词、只存中文义项与英文义项，按位置与索引一一对齐）；全量词表 `assets/deck.js` 保留作回退与测试夹具。分片失败先重试一次再回退全量词表，全量词表失败走分片，两者都失败则保留当前页并给出可重试提示；词条对象的义项到达后原地补全，引用不变。详见 `docs/adr/0012-first-screen-deck-sharding.md`。
+- FSRS 调度器以编译产物 `build/vendor/fsrs.esm.js` 提交入库（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`；`build/modules/fsrs.js` 在首帧后的空闲时刻动态 import 它，首屏不加载调度器。运行时因此没有任何 npm 依赖与外部请求，调度卡由页面自己算。
+- 数据是 ES 模块：首屏只加载轻量索引 `assets/deck-index.js`（约 20 KB gzip），判定页按需加载词条分片（每片 250 词），全量词表 `assets/deck.js`（约 640 KB）留作回退与测试夹具，分片与全量都失败时保留页面并给出可重试提示。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。
 - `data/` 是提交的源数据（`deck.json` 与 `audio/*.mp3`），`dist/` 是生成产物（已 gitignore）。两者都由 `build/build.py` 处理，源文件与数据都靠 HTTP 加载，没有单文件产物，也不支持离线打开。
 - 进度、当前视图和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
 - 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。
@@ -136,7 +137,11 @@ build/
   index.html            页面外壳（构建时换成外置样式与脚本引用）
   app.css               页面样式
   app.js                入口逻辑（ES 模块：启动、事件与编排，数据由 import 引入）
-  modules/              独立 ES 模块：util.js（通用工具）、kana.js（假名/罗马字纯函数）
+  modules/              独立 ES 模块（单向依赖）：util.js（通用工具）、kana.js（假名/罗马字纯函数）、
+                        deck.js（数据访问：索引/分片/全量唯一读取处）、state.js（共享状态）、
+                        i18n.js（文案）、theme.js（视觉风格）、fsrs.js（调度卡）、audio.js（音频与语音）、
+                        practice.js / stats.js / challenge.js（三个视图）、render.js（渲染编排）、
+                        flow.js（流程控制）
   apkg.py               读取新旧格式 .apkg，按字段名映射
   merge.py              中英文义项合并与异形词归一
   text.py               占位符替换与字段清理
@@ -147,14 +152,15 @@ data/                   提交：源数据
   audio/<key>.mp3       1490 段录音
 dist/                   生成：站点产物（gitignore）
   index.html            页面外壳
-  assets/               app.css / app.js / modules/*.js / deck.js / audio/*.mp3 / vendor/
+  assets/               app.css / app.js / modules/*.js / deck-index.js / deck-slices/ /
+                        deck.js / audio/*.mp3 / vendor/
 tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
 scripts/
   clean-pages-artifacts.sh  清理重复的 GitHub Pages artifact
 .github/workflows/ci.yml  统一检查与 GitHub Pages 发布
 package.json            npm 脚本（site / serve / test / check / check:ci）与测试依赖
 playwright.config.ts    浏览器测试配置
-docs/adr/               架构决策记录（0004 拆分构建产物、0008 双皮肤视觉风格）
+docs/adr/               架构决策记录（0004 拆分构建产物、0008 双皮肤视觉风格、0012 首屏词表分片）
 docs/agents/            agent 工作约定
 docs/specs/             功能规格
 GLOSSARY.md             领域术语表（词条、错词、视图、视觉风格等）
@@ -171,7 +177,7 @@ README.md
 |------|------|
 | `AGENTS.md` | agent 入口：仓库地图、页面源文件与构建入口、样式令牌规则、各项 skill 指针 |
 | `GLOSSARY.md` | 领域术语表，定义词条 / 错词 / 复习 / 视图 / 视觉风格等用词，`_Avoid_` 列出避用词 |
-| `docs/adr/` | 架构决策：0004 拆分构建产物、0005 顶级导航、0006 Material 基线、0007 FSRS 调度、0008 双皮肤视觉风格 |
+| `docs/adr/` | 架构决策：0004 拆分构建产物、0005 顶级导航、0006 Material 基线、0007 FSRS 调度、0008 双皮肤视觉风格、0012 首屏词表分片 |
 | `docs/specs/` | 功能规格（Problem Statement / Solution / Acceptance Criteria），实现前先读 |
 | `docs/agents/` | issue tracker、triage 标签、领域文档、夜间循环 SOP 等 agent 工作约定 |
 | `CODING_STANDARDS.md` | 编码规范与 PR checklist |
