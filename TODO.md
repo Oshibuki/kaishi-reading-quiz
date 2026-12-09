@@ -66,6 +66,12 @@
 
 - [ ] **增加 CODING_STANDARDS.md 与 PR checklist** → #18
 
+- [ ] **智能体文本审计 · 第二批：规格 / ADR / `tests/e2e/README.md`** — deferred
+  - 范围：`docs/specs/*`（约 37.9KB）、`docs/adr/*`（约 22.5KB）、`tests/e2e/README.md`（16.7KB），合计约 77KB。
+  - 推迟理由：2026-12-09 审计方法评估 Q4 定案——第一批只做常驻指令层（AGENTS.md + CODING_STANDARDS.md + `docs/agents/*`，约 30KB）。规格 / ADR 是按需查阅的决策记录，`tests/e2e/README.md` 由测试强制，误删代价比常驻层高；待第一批简化验证跑通、确认删改收益后再评估。
+  - 验证：以第一批 A/C 对比的结论为准重新决策；本轮不动这些文件。
+  - 用户级 `~/.codebuddy/skills/` 不在仓库内，按 Q4 排除。
+
 ## P2：可复现性
 
 - [ ] **记录英文卡包 fixture 路径** → #19
