@@ -65,7 +65,9 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck.js',
+                'assets/modules/deck.js',
                 'assets/modules/kana.js',
+                'assets/modules/state.js',
                 'assets/modules/util.js',
                 'assets/vendor/fsrs.esm.js',
                 'index.html',
@@ -83,16 +85,18 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(art, [], f'产物里不应有立绘资源，实际：{art}')
 
     def test_shipped_script_is_a_module_that_imports_deck_and_fetches_audio_by_key(self):
-        """脚本变成 ES Module：DECK 从 deck.js 导入，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。"""
+        """脚本变成 ES Module：词表访问经 modules/deck.js 读取 deck.js，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
+            deck_mod = (out / 'assets' / 'modules' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertIn("import {DECK, ALIASES} from './deck.js';", app)
+            self.assertIn("import {DECK, ALIASES} from '../deck.js';", deck_mod)
+            self.assertIn("from './modules/deck.js'", app)
             self.assertNotIn('/*__DATA__*/', app, '数据占位符应被导入语句替换')
-            self.assertNotIn('const DECK=', app, 'DECK 应由 deck.js 导入，不再内联')
+            self.assertNotIn('const DECK=', app, 'DECK 应由词表访问模块导入，不再内联')
             self.assertNotIn('AUDIO', app, '脚本里不应残留 AUDIO 映射（单文件构建已删除）')
             self.assertNotIn('data:audio', app, '脚本里不应出现 base64 录音')
             self.assertIn("'assets/audio/'", app, '录音应按需从 assets/audio/ 取')
@@ -196,7 +200,8 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((audio / '4.mp3').read_bytes(), MP3 + b'4')
             self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
             for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
-                        'assets/modules/kana.js', 'assets/modules/util.js',
+                        'assets/modules/deck.js', 'assets/modules/kana.js',
+                        'assets/modules/state.js', 'assets/modules/util.js',
                         'assets/vendor/fsrs.esm.js'):
                 self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
 
@@ -287,10 +292,10 @@ class SiteCommandTest(unittest.TestCase):
                     self.assertTrue(target.is_file(),
                                     f'导入路径 {spec} 应解析到产物里的文件：{target}')
 
-            # 拆分出的纯函数模块同样只能相对引用产物内的文件
+            # 拆分出的模块同样只能相对引用产物内的文件
             modules = sorted((out / 'assets' / 'modules').glob('*.js'))
-            self.assertEqual([p.name for p in modules], ['kana.js', 'util.js'],
-                             '产物应含拆分后的两个纯函数模块')
+            self.assertEqual([p.name for p in modules], ['deck.js', 'kana.js', 'state.js', 'util.js'],
+                             '产物应含拆分出的词表访问、共享状态与两个纯函数模块')
             for module in modules:
                 for spec in re.findall(r"""from\s*['"]([^'"]+)['"]""",
                                        module.read_text(encoding='utf-8')):
