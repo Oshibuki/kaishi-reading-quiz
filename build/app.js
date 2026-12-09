@@ -14,12 +14,14 @@ const LS = {
 // ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
 const I18N = {
   zh: {
-    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', langGroup:'界面语言', artLabel:'视觉风格开关', artName:'二次元风格',
+    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', artLabel:'视觉风格开关', artName:'二次元风格',
     // 导航条三个图标开关的可读名称与提示；主题名随三态变化
     themeSystem:'主题：跟随系统', themeLight:'主题：浅色', themeDark:'主题：深色',
     themeNextSystem:'点击切换到跟随系统', themeNextLight:'点击切换到浅色', themeNextDark:'点击切换到深色',
-    artTitle:'切换视觉风格', langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
-    langZhTitle:'切换到中文', langEnTitle:'切换到英文',
+    artTitle:'切换视觉风格',
+    // 语言单按钮：可读名称说当前界面语言，提示说下一次点击切到哪种语言
+    langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
+    langZhTitle:'点击切换到中文', langEnTitle:'点击切换到英文',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
@@ -104,11 +106,12 @@ const I18N = {
     chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
   },
   en: {
-    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', langGroup:'Interface language', artLabel:'Visual style', artName:'Anime style',
+    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', artLabel:'Visual style', artName:'Anime style',
     themeSystem:'Theme: System', themeLight:'Theme: Light', themeDark:'Theme: Dark',
     themeNextSystem:'Click to switch to System', themeNextLight:'Click to switch to Light', themeNextDark:'Click to switch to Dark',
-    artTitle:'Switch visual style', langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
-    langZhTitle:'Switch to Chinese', langEnTitle:'Switch to English',
+    artTitle:'Switch visual style',
+    langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
+    langZhTitle:'Click to switch to Chinese', langEnTitle:'Click to switch to English',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     howTitle:'How it works',
@@ -298,12 +301,13 @@ function applyLang(){
   document.title = msg('title');
   $('#title').textContent = msg('h1');
   $('#sub').textContent = msg('sub');
-  $('.lang').setAttribute('aria-label', msg('langGroup'));
-  for (const b of document.querySelectorAll('.lang-btn')) {
-    const zh = b.dataset.lang === 'zh';
-    b.setAttribute('aria-pressed', String(zh === (LANG === 'zh')));
-    b.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
-    b.setAttribute('title', msg(zh ? 'langZhTitle' : 'langEnTitle'));
+  // 单枚语言按钮：可见字形、可读名称与提示都描述当前界面语言，提示兼说下一次点击的动作。
+  const langBtn = $('#lang-btn');
+  if (langBtn) {
+    const zh = LANG === 'zh';
+    langBtn.textContent = zh ? '中' : 'A';
+    langBtn.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
+    langBtn.setAttribute('title', msg(zh ? 'langEnTitle' : 'langZhTitle'));
   }
   // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
   const gh = $('#gh-link'), ghText = $('#gh-text');
@@ -324,6 +328,10 @@ function setLang(lang){
   const live = $('#live');
   if (live && live.textContent) live.textContent = liveText();
   if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
+}
+// 语言开关是循环按钮：点一次按当前界面语言取反，与主题/风格开关的循环钩子同名同形
+function cycleLang(){
+  setLang(LANG === 'zh' ? 'en' : 'zh');
 }
 
 let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
@@ -1348,8 +1356,8 @@ document.addEventListener('click', e => {
   if (view === 'challenge' && chEndIfExpired()) return;
   const tb = e.target.closest('[data-theme-toggle]');
   if (tb) return cycleTheme();
-  const lb = e.target.closest('[data-lang]');
-  if (lb) return setLang(lb.dataset.lang);
+  const lb = e.target.closest('[data-lang-toggle]');
+  if (lb) return cycleLang();
   const ab = e.target.closest('[data-art-toggle]');
   if (ab) return setArt(ART === 'anime' ? 'paper' : 'anime');
   // 导航项：点当前项是 no-op（不重绘、不动滚动位置），gotoView 自己判重
