@@ -152,7 +152,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .head.sm{font-size:var(--type-headline);line-height:1.2;margin:0 0 8px}
 /* 四主题答题题面（工单 04）：四组合共用布局，只换配色与题面呈现（D1/D6）。
    明朝体词头沿用 [lang=ja].head，不在主题里另立字体。 */
-.quiz-head{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:clamp(180px,32vw,320px);margin:16px 0 24px;padding:24px 16px;text-align:center;border-radius:var(--shape-xs);word-break:keep-all;overflow-wrap:anywhere}
+.quiz-head{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:clamp(180px,24vw,300px);margin:16px 0 24px;padding:24px 16px;text-align:center;border-radius:var(--shape-xs);word-break:keep-all;overflow-wrap:anywhere}
 /* D1（判定小号词头）：与答题页同一套色块/短横线，只收起大画板的高度与留白。 */
 .quiz-head.sm{min-height:auto;padding:12px 16px;margin:8px 0 16px}
 [data-ui-theme^=anime] .quiz-head{background:var(--head-block);color:var(--on-primary);border-radius:var(--shape-sm)}
