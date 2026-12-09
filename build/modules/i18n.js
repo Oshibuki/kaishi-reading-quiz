@@ -88,6 +88,8 @@ export const I18N = {
     // 清单每行的到期标记：过去的天数向下取整，不足一天只说「已到期」
     reviewOverdueDays:'已到期 {n} 天', reviewDueNow:'已到期',
     reviewPlay:'播放读音',
+    // 全量词表按需加载失败（判定页/结算页要等它）：保留当前页并提示重试
+    dataErrorRetry:'词表加载失败，请重试',
     practiceAgain:'再练一轮', backToSettings:'返回设置',
     statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
@@ -184,6 +186,8 @@ export const I18N = {
     reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
     reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
     reviewPlay:'Play reading',
+    // Full-deck load failure on the verdict/settlement page: keep the page and prompt a retry
+    dataErrorRetry:'Failed to load the word list, please retry',
     practiceAgain:'Practice again', backToSettings:'Back to settings',
     statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
