@@ -112,8 +112,8 @@ scripts/clean-pages-artifacts.sh --run <run-id> --all --apply  # 清空后重跑
 
 ## 实现说明
 
-- 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件分三份：`build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（逻辑，ES 模块）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、脚本、数据模块和录音。
-- FSRS 调度器以编译产物 `build/vendor/fsrs.esm.js` 提交入库（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`；`build/app.js` 第一行的 `/*__FSRS__*/` 占位符在构建时换成相对路径的 `import`。运行时因此没有任何 npm 依赖与外部请求，调度卡由页面自己算。
+- 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件是 `build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（入口 ES 模块，负责启动与事件）与 `build/modules/*.js`（通用工具、假名/罗马字纯函数等独立模块）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、应用模块、数据模块和录音。
+- FSRS 调度器以编译产物 `build/vendor/fsrs.esm.js` 提交入库（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`；页面入口 `build/app.js` 以相对路径直接 `import` 它。运行时因此没有任何 npm 依赖与外部请求，调度卡由页面自己算。
 - 数据是 ES 模块：`deck.js` 只 `export const DECK` / `ALIASES`（约 640 KB），页面 `import` 它。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。
 - `data/` 是提交的源数据（`deck.json` 与 `audio/*.mp3`），`dist/` 是生成产物（已 gitignore）。两者都由 `build/build.py` 处理，源文件与数据都靠 HTTP 加载，没有单文件产物，也不支持离线打开。
 - 进度、当前视图和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
@@ -135,7 +135,8 @@ build/
   build.py              构建入口：data / site 两个子命令
   index.html            页面外壳（构建时换成外置样式与脚本引用）
   app.css               页面样式
-  app.js                页面逻辑（ES 模块，数据由 import 引入）
+  app.js                入口逻辑（ES 模块：启动、事件与编排，数据由 import 引入）
+  modules/              独立 ES 模块：util.js（通用工具）、kana.js（假名/罗马字纯函数）
   apkg.py               读取新旧格式 .apkg，按字段名映射
   merge.py              中英文义项合并与异形词归一
   text.py               占位符替换与字段清理
@@ -146,7 +147,7 @@ data/                   提交：源数据
   audio/<key>.mp3       1490 段录音
 dist/                   生成：站点产物（gitignore）
   index.html            页面外壳
-  assets/               app.css / app.js / deck.js / audio/*.mp3 / vendor/
+  assets/               app.css / app.js / modules/*.js / deck.js / audio/*.mp3 / vendor/
 tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
 scripts/
   clean-pages-artifacts.sh  清理重复的 GitHub Pages artifact
@@ -176,7 +177,7 @@ README.md
 | `CODING_STANDARDS.md` | 编码规范与 PR checklist |
 | `tests/e2e/README.md` | 浏览器测试基线：helper 清单、数据来源约定、失败排查 |
 
-改页面只读 `build/` 下三份源文件，**不要读生成产物 `dist/`**。术语按 `GLOSSARY.md` 用词；新增 CSS 只引用角色层令牌（`--primary` / `--surface` / `--outline`），不碰旧变量。
+改页面只读 `build/` 下的外壳、样式、入口与 `build/modules/` 里的模块源文件，**不要读生成产物 `dist/`**。术语按 `GLOSSARY.md` 用词；新增 CSS 只引用角色层令牌（`--primary` / `--surface` / `--outline`），不碰旧变量。
 
 ## 致谢
 

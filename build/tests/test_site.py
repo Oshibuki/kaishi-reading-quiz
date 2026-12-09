@@ -65,6 +65,8 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck.js',
+                'assets/modules/kana.js',
+                'assets/modules/util.js',
                 'assets/vendor/fsrs.esm.js',
                 'index.html',
             ])
@@ -194,6 +196,7 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((audio / '4.mp3').read_bytes(), MP3 + b'4')
             self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
             for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
+                        'assets/modules/kana.js', 'assets/modules/util.js',
                         'assets/vendor/fsrs.esm.js'):
                 self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
 
@@ -283,6 +286,20 @@ class SiteCommandTest(unittest.TestCase):
                     target = (app_path.parent / spec).resolve()
                     self.assertTrue(target.is_file(),
                                     f'导入路径 {spec} 应解析到产物里的文件：{target}')
+
+            # 拆分出的纯函数模块同样只能相对引用产物内的文件
+            modules = sorted((out / 'assets' / 'modules').glob('*.js'))
+            self.assertEqual([p.name for p in modules], ['kana.js', 'util.js'],
+                             '产物应含拆分后的两个纯函数模块')
+            for module in modules:
+                for spec in re.findall(r"""from\s*['"]([^'"]+)['"]""",
+                                       module.read_text(encoding='utf-8')):
+                    with self.subTest(module=module.name, specifier=spec):
+                        self.assertTrue(spec.startswith('./') or spec.startswith('../'),
+                                        f'模块导入必须用相对路径：{spec}')
+                        target = (module.parent / spec).resolve()
+                        self.assertTrue(target.is_file(),
+                                        f'模块 {module.name} 的导入 {spec} 应解析到产物里的文件：{target}')
 
     def test_vendored_scheduler_exports_what_the_shipped_script_imports(self):
         """导入的名字在 vendor 产物里真实存在：文件过期或换包会在这里先红。"""
