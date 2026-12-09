@@ -1,6 +1,8 @@
 # Kaishi 读音练习
 
-一个练习日语单词读音的单页网页，提供中文和英文界面。中文内容来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 牌组，英文内容来自 [Kaishi 1.5k](https://github.com/donkuri/Kaishi) 英文牌组；出题方式模仿 Discord 上 TheMoyWay 频道 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
+一个练习日语单词读音的单页网页，提供中文和英文界面。当前数据来自 [Kaishi 1.5k 中文版](https://github.com/maimemo/kaishi-zh-cn) 与 [Kaishi 1.5k](https://github.com/donkuri/Kaishi) 两个牌组的合并；出题方式模仿 Discord 上 TheMoyWay 频道 JPDB「大辞林 1000」测试：给出汉字，打出读音，任一读音答对即通过。
+
+> **设计决策（规划中，尚未实现）**：支持从其他 Anki 卡包（如 egg rolls 的 JLPT 一万词包）按子卡组导入可切换、进度独立的练习集。已确定口径见 `docs/adr/0013-multi-deck-data-layer.md`，下面标有「规划」的段落描述的是目标设计，不是当前行为。
 
 **在线使用**：<https://oshibuki.github.io/kaishi-reading-quiz/>
 
@@ -36,6 +38,7 @@ npm run serve   # http://127.0.0.1:4173/（只需要 node）
 - **统计**：累计统计展示累计题数与正确率；本轮统计展示题数、首次答对、跳过和错词重做次数；词条掌握度按规范词头记录累计答对、累计答错、最近结果和连续答对。统计是顶部导航的一项，从任何视图都能直达，长列表默认 Top 50，可搜索、翻页；清空统计需要二次确认。
 - **自由挑战**：顶部导航的独立一项，复用练习设置页的筛选与出题顺序；可设置题数、时间或正确率结束条件，至少设一项，也可随时手动结束。结果计入累计统计与词条掌握度，但不写入续玩会话，刷新即结束。
 - **顶部导航**：练习 / 统计 / 自由挑战三项常驻顶部，随时切换；切走再切回，练习进度、当前题与界面语言都不丢，自由挑战的计时继续走。刷新页面后仍停在同一视图。
+- **练习集切换（规划，尚未实现）**：顶部提供练习集选择器，一个 Anki 子卡组对应一个练习集。统计、调度、待复习清单与会话按练习集隔离；切换时重置当前轮，默认 `kaishi-1.5k`。新增卡包见下方「添加卡包（规划）」。
 - **视觉风格与主题组合**：顶部调色板开关切换二次元 / 纸墨视觉风格，主题开关在「跟随系统 / 浅色 / 深色」间循环；两者合成四种主题组合，选择都记入 `localStorage`。四组合共用同一套布局与组件，二次元不出吉祥物与背景立绘，纸墨判定页保留朱印。
 
 ## 开发
@@ -57,6 +60,17 @@ python3 build/build.py site
 - `data` 把词条写成 `data/deck.json`（一条一行，更新卡包时 diff 可读），录音写成 `data/audio/<key>.mp3`，并删掉数据里已不存在的旧录音。默认输出到 `data`，可用 `--out` 改。
 - `site` 读 `data/` 与 `build/`，增量组装 `dist/`：逐个比对产物内容，只有变化的文件才写入，未变的录音保持原文件不被重写；数据里已删除的录音与上次残留的多余文件仍会清掉（`--data` / `--out` 可改）。`dist/` 是生成产物，不入库。
 - `data --from-html <旧页面>` 是一次性迁移路径：从旧版单文件页面里抽出 `DECK` / `AUDIO` 重建 `data/`。仓库里的数据早已迁完，只有再导入一份旧页面时才用得到。
+
+### 添加卡包（规划，尚未实现）
+
+以下是 ADR-0013 确定的目标方案，当前代码尚未实现。新增卡包将是一份仓库内清单加一次构建，不需要改页面脚本：
+
+- 在 `data/decks/<练习集ID>/manifest.json` 声明卡包来源、字段影射、子卡组筛选规则与能力声明；构建期遍历清单，为每个练习集生成索引 / 分片 / 音频，浏览器只消费产物，不在运行时解析 `.apkg`。
+- 字段影射按卡包配置（例如 egg rolls 包 `w←VocabKanji`、`a←VocabPitch`/`VocabFurigana`、`r←VocabDefSC`），未影射的原生字段保留到 `extra`，不再静默丢弃。必需字段是规范词头、受容读音与中文义项；英文义项、词频、录音键、别名可选。
+- 子卡组由声明式筛选规则确定，不假设一个 note 只属于一个 deck。egg rolls 包用「第一个 tag 以 `::` 分三段，最后一段为子卡组中文名」。
+- 义项用结构化对象，兼容旧 8 元组；关联词 / 反义词作为「关系词」只在判定页展示。内容语言按能力声明支持简 / 繁 / 英，缺失时降级。
+- 录音按练习集加命名空间、分目录存放；数据版本按练习集哈希，索引 / 分片 / 全量同版本且 ID / 音频命名空间匹配。gzip 预算按当前练习集计算，不放宽。
+- 旧数据一次性迁移到 `kaishi-v2` 的 `byDeck['kaishi-1.5k']`，旧键保留只读。细节与取舍见 `docs/adr/0013-multi-deck-data-layer.md`。
 
 依赖：
 
@@ -115,12 +129,13 @@ scripts/clean-pages-artifacts.sh --run <run-id> --all --apply  # 清空后重跑
 - 站点由一个小 HTML 外壳加外置资源组成，使用原生 JavaScript，没有框架和构建依赖。页面源文件是 `build/index.html`（外壳）、`build/app.css`（样式）、`build/app.js`（入口 ES 模块：启动、事件与编排）与 `build/modules/*.js`（12 个单向依赖模块：util/kana 纯函数、deck 数据访问、state 状态、i18n/theme/fsrs/audio 服务、practice/stats/challenge 视图、render 渲染编排、flow 流程控制）。`build.py site` 把它们和数据拼成 `dist/index.html`（约 1 KB）加 `dist/assets/` 下的样式、应用模块、数据模块和录音。
 - 数据按需分层加载：首屏只静态加载轻量词表索引 `assets/deck-index.js`（约 20 KB gzip，每条只含词头、受容读音、词频、英文词形与首义项录音键）；判定页按需加载词条所在分片 `assets/deck-slices/slice-00..05.js`（每片 250 词、只存中文义项与英文义项，按位置与索引一一对齐）；全量词表 `assets/deck.js` 保留作回退与测试夹具。分片失败先重试一次再回退全量词表，全量词表失败走分片，两者都失败则保留当前页并给出可重试提示；词条对象的义项到达后原地补全，引用不变。详见 `docs/adr/0012-first-screen-deck-sharding.md`。
 - FSRS 调度器以编译产物 `build/vendor/fsrs.esm.js` 提交入库（ts-fsrs 6.0.1，文件头写明重打包命令与 MIT 许可），`build.py site` 原样复制到 `dist/assets/vendor/`；`build/modules/fsrs.js` 在首帧后的空闲时刻动态 import 它，首屏不加载调度器。运行时因此没有任何 npm 依赖与外部请求，调度卡由页面自己算。
-- 数据是 ES 模块：首屏只加载轻量索引 `assets/deck-index.js`（约 20 KB gzip），判定页按需加载词条分片（每片 250 词），全量词表 `assets/deck.js`（约 640 KB）留作回退与测试夹具，分片与全量都失败时保留页面并给出可重试提示。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。
+- 数据是 ES 模块：首屏只加载轻量索引 `assets/deck-index.js`（约 20 KB gzip），判定页按需加载词条分片（每片 250 词），全量词表 `assets/deck.js` 留作回退与测试夹具，分片与全量都失败时保留页面并给出可重试提示。没有 `AUDIO` 映射，录音地址由义项的 `r[6]` 拼成 `assets/audio/<key>.mp3`，答题揭晓时才请求，新题出现时先预取首段。（ADR-0013 规划按练习集命名空间分目录，尚未实现。）
 - `data/` 是提交的源数据（`deck.json` 与 `audio/*.mp3`），`dist/` 是生成产物（已 gitignore）。两者都由 `build/build.py` 处理，源文件与数据都靠 HTTP 加载，没有单文件产物，也不支持离线打开。
 - 进度、当前视图和统计保存在浏览器的 `localStorage` 中，只对当前浏览器和当前网址有效。清除网站数据、换设备或使用无痕模式时，进度会丢失。
-- 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。
+- 统计与续玩会话语言无关：统计键使用规范词头，切换中英文不会重置数字或当前题目；词条掌握度按规范词头累计，跳过不影响掌握度。（ADR-0013 规划改为 `(练习集ID, 规范词头)` 复合身份并跨集隔离，尚未实现。）
+- （规划）旧版裸词头的 `kaishi-stats` / `kaishi-fsrs` / `kaishi-session` 将一次性迁移到 `kaishi-v2` 的 `byDeck['kaishi-1.5k']`，旧键保留只读；当前尚未实现。
 - 自由挑战状态只保存在内存，不写入 `kaishi-session`；刷新页面即结束，不提供续玩。
-- 英文模式优先使用英文牌组的词形、释义、注释和例句译文；缺少英文内容时显示 `—`，不回退到中文。
+- 当前英文模式优先使用英文牌组的词形、释义、注释和例句译文；缺少英文内容时显示 `—`，不回退到中文。（ADR-0013 规划把释义语言改为练习集能力声明驱动，支持简 / 繁 / 英并缺失降级，尚未实现。）
 - 视觉风格写入 `kaishi-art`（默认二次元），主题偏好写入 `kaishi-theme`（默认跟随系统），两者与界面语言正交；主题色元信息随四组合切换。新增样式只引用角色层令牌（`--primary` / `--surface` / `--outline`），不碰已删除的旧皮肤变量（见 ADR-0006 / ADR-0009）。
 - 多读音判定规则：
   - 牌组中同一汉字的多条笔记合并为一题；
@@ -150,17 +165,18 @@ build/
 data/                   提交：源数据
   deck.json             1476 个词条（一条一行）
   audio/<key>.mp3       1490 段录音
+  decks/<id>/manifest.json  （规划）卡包清单：来源、字段影射、子卡组筛选、能力声明
 dist/                   生成：站点产物（gitignore）
   index.html            页面外壳
   assets/               app.css / app.js / modules/*.js / deck-index.js / deck-slices/ /
-                        deck.js / audio/*.mp3 / vendor/
+                        deck.js / audio/*.mp3 / vendor/   （规划：audio/<练习集ID>/*.mp3）
 tests/e2e/              Playwright 浏览器测试、静态服务器与辅助函数
 scripts/
   clean-pages-artifacts.sh  清理重复的 GitHub Pages artifact
 .github/workflows/ci.yml  统一检查与 GitHub Pages 发布
 package.json            npm 脚本（site / serve / test / check / check:ci）与测试依赖
 playwright.config.ts    浏览器测试配置
-docs/adr/               架构决策记录（0004 拆分构建产物、0008 双皮肤视觉风格、0012 首屏词表分片）
+docs/adr/               架构决策记录（0004 拆分构建产物、0008 双皮肤视觉风格、0012 首屏词表分片、0013 多卡包数据层）
 docs/agents/            agent 工作约定
 docs/specs/             功能规格
 GLOSSARY.md             领域术语表（词条、错词、视图、视觉风格等）
@@ -177,7 +193,7 @@ README.md
 |------|------|
 | `AGENTS.md` | agent 入口：仓库地图、页面源文件与构建入口、样式令牌规则、各项 skill 指针 |
 | `GLOSSARY.md` | 领域术语表，定义词条 / 错词 / 复习 / 视图 / 视觉风格等用词，`_Avoid_` 列出避用词 |
-| `docs/adr/` | 架构决策：0004 拆分构建产物、0005 顶级导航、0006 Material 基线、0007 FSRS 调度、0008 双皮肤视觉风格、0012 首屏词表分片 |
+| `docs/adr/` | 架构决策：0004 拆分构建产物、0005 顶级导航、0006 Material 基线、0007 FSRS 调度、0008 双皮肤视觉风格、0012 首屏词表分片、0013 多卡包数据层 |
 | `docs/specs/` | 功能规格（Problem Statement / Solution / Acceptance Criteria），实现前先读 |
 | `docs/agents/` | issue tracker、triage 标签、领域文档、夜间循环 SOP 等 agent 工作约定 |
 | `CODING_STANDARDS.md` | 编码规范与 PR checklist |
