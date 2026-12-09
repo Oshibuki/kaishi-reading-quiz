@@ -33,7 +33,11 @@ test.describe('首屏只加载轻量词表索引', () => {
 
     expect(urls, '首屏应请求轻量索引').toContain('/assets/deck-index.js');
     expect(urls, '首屏不应请求全量词表（判定页才按需加载）').not.toContain('/assets/deck.js');
-    const deckUrls = urls.filter((u) => u === '/assets/deck.js' || u === '/assets/deck-index.js');
+    expect(urls, '首屏不应请求任何词条分片').not.toContain('/assets/deck-slices/slice-');
+    const deckUrls = urls.filter(
+      (u) => u === '/assets/deck.js' || u === '/assets/deck-index.js'
+        || u.startsWith('/assets/deck-slices/slice-'),
+    );
     expect(deckUrls, '不应有别的词表请求').toEqual(['/assets/deck-index.js']);
   });
 
@@ -106,12 +110,14 @@ test.describe('首屏只加载轻量词表索引', () => {
     await startRound(page);
 
     await submitAnswer(page, WRONG_READING);
-    // 判定页要显示义项：此时才请求全量词表
+    // 判定页要显示义项：此时才按需加载词条分片（或回退时的全量词表）
     await expect
-      .poll(() => urls.includes('/assets/deck.js') ? true : false, {
-        message: '判定页应按需加载全量词表',
-        timeout: 5000,
-      })
+      .poll(
+        () => urls.some((u) => u.startsWith('/assets/deck-slices/') || u === '/assets/deck.js')
+          ? true
+          : false,
+        { message: '判定页应按需加载词条数据', timeout: 5000 },
+      )
       .toBe(true);
     await settled(page);
 

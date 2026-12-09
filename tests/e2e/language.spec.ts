@@ -17,6 +17,7 @@ import {
   expectDone,
   expectQuiz,
   missedWords,
+  mutateWordData,
   nextCard,
   progress,
   reloadApp,
@@ -141,12 +142,8 @@ test.describe('语言开关', () => {
     const word = await currentHeadword(page);
     const entry = await deckEntry(page, word);
     // 模拟「该词条没有英文数据」：清掉它的英文义项后再作答
-    await page.evaluate(async (w) => {
-      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
-        DECK: { w: string; e: unknown[] }[];
-      };
-      DECK.find((d) => d.w === w)!.e = [];
-    }, word);
+    //（词条数据现在按分片提供：分片、全量词表与页面词条对象三处都改）
+    await mutateWordData(page, word, 'entry.e = [];');
 
     await submitAnswer(page, entry.a[0]);
 
@@ -188,18 +185,11 @@ test.describe('语言开关', () => {
     const entry = await deckEntry(page, word);
     expect(entry.e?.length, '真实牌组应带有英文义项').toBeTruthy();
 
-    await page.evaluate(async (w) => {
-      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
-        DECK: {
-          w: string;
-          r: unknown[][];
-          e?: { sentence: string }[];
-        }[];
-      };
-      const found = DECK.find((d) => d.w === w)!;
-      found.r[0][4] = '中文原句マーカー';
-      found.e![0].sentence = '英文例句マーカー';
-    }, word);
+    await mutateWordData(
+      page,
+      word,
+      'entry.r[0][4] = "中文原句マーカー";\nentry.e[0].sentence = "英文例句マーカー";',
+    );
 
     await submitAnswer(page, entry.a[0]);
     await expect(page.locator('#app .sent').first(), '中文模式应显示中文原句').toHaveText(

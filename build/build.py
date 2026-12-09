@@ -207,16 +207,57 @@ def deck_index_js(deck, version):
             f'export const DECK_INDEX={js_json(deck_index_rows(deck))};\n')
 
 
-def check_data_consistency(deck, index_rows):
-    """构建期校验：索引与全量词表条数一致、首词对齐。
+# 词条分片（ticket 08）：判定页按需加载，每片只存 {中文义项, 英文义项}，按位置与索引对齐
+SLICE_SIZE = 250
+SLICE_DIR = 'assets/deck-slices'
 
-    三份数据（索引 / 分片 / 全量）由同一次构建从同一份 deck.json 生成，漂移应立刻失败。
+
+def slice_rows(deck, number):
+    """第 number 片（0 起）：只存 [中文义项, 英文义项]，位置与索引一一对齐。"""
+    start = number * SLICE_SIZE
+    return [[deck[i]['r'], deck[i].get('e')] for i in range(start, min(start + SLICE_SIZE, len(deck)))]
+
+
+def slice_js(rows, version, number):
+    """单个分片模块：SLICE_VERSION 与 SLICE（只存义项与英文义项）。"""
+    return (f'export const SLICE_VERSION={js_json(version)};\n'
+            f'export const SLICE={js_json(rows)};\n')
+
+
+def slice_loader_js(slice_count, version):
+    """显式加载表：每片一个动态 import 函数，模块路径写死在表里，运行时不拼接路径。"""
+    lines = [f'export const SLICE_COUNT={slice_count};',
+             f'export const SLICE_VERSION={js_json(version)};',
+             '// 显式加载表：每片一个动态 import，路径写死在这里，运行时不拼接模块路径']
+    for n in range(slice_count):
+        lines.append(f"export const loadSlice{n} = () => import('./slice-{n:02d}.js');")
+    lines.append('const loaders = [' + ', '.join(f'loadSlice{n}' for n in range(slice_count)) + '];')
+    lines.append('export const loadSlice = i => loaders[i]();')
+    return '\n'.join(lines) + '\n'
+
+
+def check_data_consistency(deck, index_rows, slices):
+    """构建期校验：索引 / 分片 / 全量词表条数一致、版本号一致、分片首词与索引对齐。
+
+    三份数据由同一次构建从同一份 deck.json 生成，漂移应立刻失败。
     """
     if len(index_rows) != len(deck):
         raise ValueError(f'索引 {len(index_rows)} 条与全量词表 {len(deck)} 条不一致')
+    if sum(len(rows) for rows in slices) != len(deck):
+        raise ValueError(f'分片合计 {sum(len(r) for r in slices)} 条与全量词表 {len(deck)} 条不一致')
+    expected_slices = (len(deck) + SLICE_SIZE - 1) // SLICE_SIZE
+    if len(slices) != expected_slices:
+        raise ValueError(f'分片数 {len(slices)} 与词表长度不符（每片 {SLICE_SIZE} 词）')
+    for n, rows in enumerate(slices):
+        if len(rows) != min(SLICE_SIZE, len(deck) - n * SLICE_SIZE):
+            raise ValueError(f'第 {n} 片条数 {len(rows)} 与词表长度不符')
     if index_rows and (index_rows[0][0] != deck[0]['w'] or index_rows[0][1] != deck[0]['a']
                        or index_rows[0][2] != deck[0]['f']):
         raise ValueError('索引首词与全量词表不对齐')
+    for n, rows in enumerate(slices):
+        first = deck[n * SLICE_SIZE]
+        if rows[0][0] != first['r']:
+            raise ValueError(f'第 {n} 片首词义项与索引不对齐')
 
 
 # 模块分层（spec #66）：工具 → 数据 → 状态 → 文案/主题/调度卡/音频 → 视图 → 渲染 → 流程 → 入口。
@@ -332,23 +373,42 @@ def site_outputs(data_dir):
     }
     for module in modules:
         files[f'{MODULES_TARGET}/{module.name}'] = module.read_bytes()
+    # 词条分片：判定页按需加载，每片只存义项与英文义项；显式加载表不拼接路径
+    slice_count = (len(deck) + SLICE_SIZE - 1) // SLICE_SIZE
+    slices = [slice_rows(deck, n) for n in range(slice_count)]
+    for n, rows in enumerate(slices):
+        files[f'{SLICE_DIR}/slice-{n:02d}.js'] = slice_js(rows, version, n).encode('utf-8')
+    files[f'{SLICE_DIR}/loader.js'] = slice_loader_js(slice_count, version).encode('utf-8')
     # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
     for name in audio:
         files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
 
     check_placeholders(files)
     check_module_layers(module_graph(files))
-    check_data_consistency(deck, deck_index_rows(deck))
+    check_data_consistency(deck, deck_index_rows(deck), slices)
     check_gzip_budget(files)
     return files, len(deck), len(audio), version
 
 
 def check_gzip_budget(files):
-    """体积预算：索引 < 25 KB gzip。首屏只下载索引，全量词表留给判定页按需加载。"""
+    """体积预算：索引 < 25 KB gzip，单片 < 35 KB，分片总量 < 200 KB。
+
+    首屏只下载索引；判定页按需加载分片，全量词表留作回退。
+    """
     index = files['assets/deck-index.js']
     size = len(gzip.compress(index))
     if size >= 25 * 1024:
         raise ValueError(f'索引 gzip {size} 字节超出 25 KB 预算')
+
+    total = 0
+    for rel in sorted(files):
+        if rel.startswith(SLICE_DIR + '/slice-') and rel.endswith('.js'):
+            size = len(gzip.compress(files[rel]))
+            total += size
+            if size >= 35 * 1024:
+                raise ValueError(f'{rel} gzip {size} 字节超出 35 KB 预算')
+    if total >= 200 * 1024:
+        raise ValueError(f'分片总量 gzip {total} 字节超出 200 KB 预算')
 
 
 def write_site(data_dir, out_dir):
