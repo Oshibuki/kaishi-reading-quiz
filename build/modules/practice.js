@@ -23,7 +23,9 @@ export function answerFieldsHTML(){
 const nadeUrl = w => `https://nadeshiko.co/${LANG === 'en' ? 'en' : 'zh'}/search/${encodeURIComponent(w)}`;
 function nadeHTML(d, short){
   const label = fmt('nadeLabel', { word: d.w });
-  return `<a class="link nade" href="${esc(nadeUrl(d.w))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(label)}" title="${esc(msg('nadeNote'))}">${msg(short ? 'nadeLinkShort' : 'nadeLink')}</a>`;
+  // 「在新标签页打开」不靠 title 悬停提示：判定页已有整页可见的 .nade-note 说明，
+  // 回顾页错词一多 title 会重复弹窗；aria-label 保留，读屏用户仍能听到完整说明
+  return `<a class="link nade" href="${esc(nadeUrl(d.w))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(label)}">${msg(short ? 'nadeLinkShort' : 'nadeLink')}</a>`;
 }
 function nadeBlockHTML(d){
   if (!(view === 'practice' || inReview())) return '';

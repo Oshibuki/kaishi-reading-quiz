@@ -93,7 +93,7 @@ async function readyForDone(words){
 export async function judge(ok, typed){
   if (inReview()) {
     if (!(await readyForAnswer())) return draw();
-    revJudge(ok, typed);
+    await revJudge(ok, typed);
     return draw(true);
   }
   if (view === 'challenge') return chJudge(ok, typed);
@@ -101,7 +101,7 @@ export async function judge(ok, typed){
   write.round({lastCard: cur.d, lastResult: {kind:'ans', ok, typed}});
   recordAnswer(cur.d, ok);
   if (ok && !cur.miss) write.round({firstOk: firstOk + 1});
-  if (!ok && cur.miss === 0) rememberWrong(cur.d);
+  if (!ok && cur.miss === 0) await rememberWrong(cur.d);
   Q.shift();
   if (!ok) {
     addMissed(cur.d);
@@ -190,7 +190,7 @@ async function chJudge(ok, typed){
   chal.card = d; chal.res = {kind:'ans', ok, typed};
   chal.total++;
   if (ok) chal.ok++;
-  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); rememberWrong(d); }
+  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); await rememberWrong(d); }
   recordAnswer(d, ok);
   const due = chDue();
   if (due) return chEnd(due);

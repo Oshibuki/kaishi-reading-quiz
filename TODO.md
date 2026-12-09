@@ -103,3 +103,7 @@
   - 链接三处：`https://l-m-sherlock.github.io/yokubi-zh-cn/`、`https://l-m-sherlock.github.io/katsuyo-dojo/`、`https://nadeshiko.co/`
   - 口径：以站点名为文字内容，链接地址为 `<a>` 标签的 `href`。
   - 待审议：位置（页脚现有 GitHub 链接旁还是独立一行）、双语文案（现有页脚走 I18N 双语 `aria-label`）、是否 `target="_blank" rel="noopener noreferrer"`（与现有 GitHub 链接一致）、窄屏布局与横向溢出检查。
+
+- [x] **回顾页「更多例句」悬停提示重复**（2026-12-09 用户提出并拍板）
+  - 完成：`build/modules/practice.js` 的 `nadeHTML` 去掉 `title` 属性——判定页与回顾页的例句链接都不再弹悬停提示；「在新标签页打开」由判定页整页可见的 `.nade-note` 说明承担，回顾页不再添加提示。`aria-label` 保留，读屏用户仍能听到完整说明。
+  - 验证：`KAISHI_TEST_PORT=4495 npm run check` → 62 构建用例 OK + 385 浏览器用例 passed（含 nadeshiko.spec.ts 6 条），提交 `0df9946`。

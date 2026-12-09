@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { expectHome, openApp } from './helpers/app';
+import { currentHeadword, startRound, submitAnswer, WRONG_READING } from './helpers/quiz';
+import { dueMs, storedCards } from './helpers/review';
 
 /**
  * 测试跑在 `build/build.py site` 生成的 `dist/` 上，而不是仓库根目录。
@@ -61,7 +63,7 @@ test.describe('被测页面是 dist/ 产物', () => {
 });
 
 test.describe('调度器随站点本地提供，断网可用', () => {
-  test('页面 import 到 vendor 的 FSRS 模块，并能建出第一张调度卡', async ({ page }) => {
+  test('断网下也能建出第一张调度卡，全程不发出外部请求', async ({ page }) => {
     // 只放行本机静态服务器：任何外部请求都被拦下并记账，模拟断网
     const blocked: string[] = [];
     await page.route('**/*', async (route) => {
@@ -74,64 +76,42 @@ test.describe('调度器随站点本地提供，断网可用', () => {
       await route.abort();
     });
 
+    // 调度器请求先扣住不放：首屏与「开始一轮」都不该触发它，
+    // 放行后首次评分才真正取到——用来确定性地区分「按需加载」与「打开即请求」
+    const vendorStatuses: number[] = [];
+    let releaseVendor!: () => void;
+    const vendorGate = new Promise<void>((resolve) => { releaseVendor = resolve; });
+    await page.route('**/assets/vendor/fsrs.esm.js', async (route) => {
+      await vendorGate;
+      const response = await route.fetch();
+      vendorStatuses.push(response.status());
+      await route.fulfill({ response });
+    });
+
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(String(error)));
-    const vendorStatuses: number[] = [];
-    page.on('response', (response) => {
-      if (response.url().endsWith('/assets/vendor/fsrs.esm.js')) {
-        vendorStatuses.push(response.status());
-      }
-    });
 
     await openApp(page);
     await expectHome(page);
+    expect(vendorStatuses, '首屏不应请求调度器').toEqual([]);
 
-    expect(vendorStatuses.length, '页面脚本应以相对路径请求 assets/vendor/fsrs.esm.js').toBeGreaterThan(0);
+    await startRound(page);
+    expect(vendorStatuses, '开始一轮之后、答错之前也不应请求调度器').toEqual([]);
+
+    // 首次评分触发动态导入：放行后提交错误答案，判定页与调度卡同时落定
+    releaseVendor();
+    const word = await currentHeadword(page);
+    await submitAnswer(page, WRONG_READING);
+    await expect
+      .poll(async () => vendorStatuses.length, { timeout: 5000 })
+      .toBeGreaterThan(0);
     expect(vendorStatuses.filter((s) => s !== 200), '调度器应从本地产物取到，状态码 200').toEqual([]);
     expect(blocked, '断网加载不应发出任何外部请求').toEqual([]);
     expect(errors, '页面不应出现模块解析或运行错误').toEqual([]);
 
-    const scheduler = await page.evaluate(async () => {
-      const url = new URL('assets/vendor/fsrs.esm.js', document.baseURI).href;
-      const mod = (await import(url)) as {
-        fsrs?: (params: unknown) => {
-          next: (card: unknown, now: Date, rating: number) => { card: { due: Date } };
-        };
-        generatorParameters?: (params: unknown) => unknown;
-        createEmptyCard?: (now: Date) => { due: Date; state: number };
-        Rating?: { Again: number };
-        State?: { New: number };
-      };
-      const now = new Date('2026-12-08T00:00:00.000Z');
-      const card = mod.createEmptyCard!(now);
-      const engine = mod.fsrs!(mod.generatorParameters!({ enable_fuzz: false }));
-      const next = engine.next(card, now, mod.Rating!.Again).card;
-
-      return {
-        exported: ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating', 'State'].filter(
-          (name) => name in mod,
-        ),
-        newState: mod.State!.New,
-        againRating: mod.Rating!.Again,
-        cardState: card.state,
-        cardDue: card.due.toISOString(),
-        nextDue: next.due.toISOString(),
-      };
-    });
-
-    expect(scheduler.exported, 'vendor 模块应导出页面要用的五个入口').toEqual([
-      'fsrs',
-      'generatorParameters',
-      'createEmptyCard',
-      'Rating',
-      'State',
-    ]);
-    expect(scheduler.newState, 'FSRS 的 New 状态应为 0').toBe(0);
-    expect(scheduler.cardState, '新建的卡应处于 New 状态').toBe(scheduler.newState);
-    expect(scheduler.againRating, '评分的 Again 档应为 1').toBe(1);
-    expect(scheduler.cardDue, '空卡的到期时间应是建卡时刻').toBe('2026-12-08T00:00:00.000Z');
-    expect(scheduler.nextDue, '按 Again 评分后应算出一个有效的下次到期时间').not.toBe(
-      scheduler.cardDue,
-    );
+    // 答错即入队：断网下也建出了第一张调度卡
+    const cards = await storedCards(page);
+    expect(cards?.[word], `断网下答错「${word}」应建出第一张调度卡`).toBeDefined();
+    expect(dueMs(cards![word]), '新建卡的 due 应拉回当前').toBeLessThanOrEqual(Date.now());
   });
 });
