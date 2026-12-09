@@ -91,3 +91,15 @@
 - [x] **P1 语义**：`<main aria-live="polite">` 改为独立的 `#live` sr-only 区域，只在判定、结算与视图切换时播报；统计页 `p.sum-h` 改 `h3`。
   - 验证：答错后 `#live` 内容为「不对：こと」；统计页 `#app h3` 为「累计 / 本轮 / 词条」。
 - [x] **P2 排版与布局**：字号收敛为 7 档令牌；间距归 4dp；正文 68ch 行长；≥1024 设置页双列；窄屏统计改堆叠列表。
+
+## 2026-12-09 新增（用户提出）
+
+- [ ] **CSS 文件与 deck.js 过大，首屏加载很慢**
+  - 现状：`assets/app.css` 与 `assets/deck.js`（全量词表约 188 KB gzip，占首屏约 70%）在首屏全部加载。
+  - 已覆盖：`deck.js` 的瘦身正由 spec #66 的索引 / 分片工单（#72、#74）解决——首屏只加载约 20 KB 词表索引，词条按需加载。
+  - 未覆盖：`app.css` 拆分在 #66 的 Out of Scope（「拆分样式文件」），需另立工单评估（如按视图拆样式、首屏只加载设置页所需声明）。
+
+- [ ] **页面下方添加友链**（新增用户可见功能，需先出设计方案审议再动 `build/` 代码）
+  - 链接三处：`https://l-m-sherlock.github.io/yokubi-zh-cn/`、`https://l-m-sherlock.github.io/katsuyo-dojo/`、`https://nadeshiko.co/`
+  - 口径：以站点名为文字内容，链接地址为 `<a>` 标签的 `href`。
+  - 待审议：位置（页脚现有 GitHub 链接旁还是独立一行）、双语文案（现有页脚走 I18N 双语 `aria-label`）、是否 `target="_blank" rel="noopener noreferrer"`（与现有 GitHub 链接一致）、窄屏布局与横向溢出检查。
