@@ -6,6 +6,7 @@ import {
   currentHeadword,
   deckEntry,
   expectQuiz,
+  mutateWordData,
   nextCard,
   progress,
   startRound,
@@ -62,16 +63,10 @@ test.describe('开始一轮与答对', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 2 }) } });
     await startRound(page);
 
-    // 单条义项
+    // 单条义项（词条数据现在按分片提供：分片、全量词表与页面正在用的词条对象三处都改）
     const firstWord = await currentHeadword(page);
     const firstEntry = await deckEntry(page, firstWord);
-    await page.evaluate(async (w) => {
-      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
-        DECK: { w: string; r: unknown[][] }[];
-      };
-      const found = DECK.find((d) => d.w === w)!;
-      found.r = found.r.slice(0, 1);
-    }, firstWord);
+    await mutateWordData(page, firstWord, 'entry.r = entry.r.slice(0, 1);');
     await submitAnswer(page, firstEntry.a[0]);
     await expect(page.locator('#app .readline .meta').first()).toHaveText('共 1 个义项');
     await nextCard(page);
@@ -79,13 +74,7 @@ test.describe('开始一轮与答对', () => {
     // 多条义项
     const secondWord = await currentHeadword(page);
     const secondEntry = await deckEntry(page, secondWord);
-    await page.evaluate(async (w) => {
-      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
-        DECK: { w: string; r: unknown[][] }[];
-      };
-      const found = DECK.find((d) => d.w === w)!;
-      found.r = [found.r[0], found.r[0]];
-    }, secondWord);
+    await mutateWordData(page, secondWord, 'entry.r = [entry.r[0], entry.r[0]];');
     await submitAnswer(page, secondEntry.a[0]);
     await expect(page.locator('#app .readline .meta').first()).toHaveText('共 2 个义项');
     await expect(page.locator('#app'), '不应再用「释义」指代义项').not.toContainText('条释义');

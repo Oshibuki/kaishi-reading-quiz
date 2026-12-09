@@ -17,7 +17,10 @@
 import argparse
 import base64
 import collections
+import gzip
+import hashlib
 import json
+import posixpath
 import re
 import shutil
 import subprocess
@@ -151,14 +154,12 @@ CSS_PLACEHOLDER = re.compile(r'<style>\s*/\*__CSS__\*/\s*</style>')
 APP_PLACEHOLDER = re.compile(r'<script>\s*/\*__APP__\*/\s*</script>')
 CSS_LINK = '<link rel="stylesheet" href="assets/app.css">'
 APP_SCRIPT = '<script type="module" src="assets/app.js"></script>'
-# app.js 里数据占位符的位置改放导入语句：DECK/ALIASES 来自 deck.js，录音按需从 assets/audio/ 取
-DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
 # 调度器是提交进 build/vendor/ 的 ESM 产物：原样复制进 assets/vendor/，页面按相对路径取
 FSRS_SOURCE = HERE / 'vendor' / 'fsrs.esm.js'
-FSRS_PLACEHOLDER = '/*__FSRS__*/'
-# app.js 里调度器占位符的位置改放导入语句：评分只用到建参数、建卡、两档评分与状态枚举
-FSRS_IMPORT = ("import {fsrs, generatorParameters, createEmptyCard, Rating, State} "
-               "from './vendor/fsrs.esm.js';")
+# 应用拆成原生 ES 模块：入口 app.js 之外，通用工具与假名/罗马字纯函数放在 modules/ 里。
+# 构建整目录复制到 assets/modules/；入口直接 import，不再有数据/调度器占位符。
+MODULES_SOURCE = HERE / 'modules'
+MODULES_TARGET = 'assets/modules'
 
 
 def site_page(shell):
@@ -170,42 +171,277 @@ def site_page(shell):
     return CSS_PLACEHOLDER.sub(CSS_LINK, APP_PLACEHOLDER.sub(APP_SCRIPT, shell))
 
 
-def deck_js(deck):
-    """数据模块：DECK 与 ALIASES 用 export 暴露，不再有 AUDIO 映射。"""
-    return (f'export const DECK={js_json(deck)};\n'
+def data_version(data_dir):
+    """数据版本号：deck.json 内容哈希前 8 位。索引、全量词表与分片都带它，版本不一致即视为不可用。"""
+    raw = (Path(data_dir) / 'deck.json').read_bytes()
+    return hashlib.sha256(raw).hexdigest()[:8]
+
+
+def deck_js(deck, version):
+    """全量词表模块：DECK / ALIASES 与数据版本号。判定页与回退路径按需加载它。"""
+    return (f'export const DECK_VERSION={js_json(version)};\n'
+            f'export const DECK={js_json(deck)};\n'
             f'export const ALIASES={js_json(ALIASES)};\n')
+
+
+def deck_index_rows(deck):
+    """索引行：[词头, 受容读音, 词频, 英文词形或空, 首义项录音键]，不含义项与英文义项。
+
+    英文词形与词头相同时留空（实测 1476 条里只有 1 条不同），进一步压缩体积。
+    """
+    rows = []
+    for d in deck:
+        ew = d.get('ew')
+        key = d['r'][0][6] if d.get('r') else None
+        rows.append([d['w'], d['a'], d['f'], ew if ew and ew != d['w'] else '', key])
+    return rows
+
+
+def deck_index_js(deck, version):
+    """轻量词表索引模块：首页、统计、待复习清单与开始一轮只依赖它，首屏不再下载全量词表。
+
+    ALIASES 一并放在索引里：规范词头归并只此一份，且只有一条别名，体积可忽略。
+    """
+    return (f'export const DECK_VERSION={js_json(version)};\n'
+            f'export const ALIASES={js_json(ALIASES)};\n'
+            f'export const DECK_INDEX={js_json(deck_index_rows(deck))};\n')
+
+
+# 词条分片（ticket 08）：判定页按需加载，每片只存 {中文义项, 英文义项}，按位置与索引对齐
+SLICE_SIZE = 250
+SLICE_DIR = 'assets/deck-slices'
+
+
+def slice_rows(deck, number):
+    """第 number 片（0 起）：只存 [中文义项, 英文义项]，位置与索引一一对齐。"""
+    start = number * SLICE_SIZE
+    return [[deck[i]['r'], deck[i].get('e')] for i in range(start, min(start + SLICE_SIZE, len(deck)))]
+
+
+def slice_js(rows, version, number):
+    """单个分片模块：SLICE_VERSION 与 SLICE（只存义项与英文义项）。"""
+    return (f'export const SLICE_VERSION={js_json(version)};\n'
+            f'export const SLICE={js_json(rows)};\n')
+
+
+def slice_loader_js(slice_count, version):
+    """显式加载表：每片一个动态 import 函数，模块路径写死在表里，运行时不拼接路径。"""
+    lines = [f'export const SLICE_COUNT={slice_count};',
+             f'export const SLICE_SIZE={SLICE_SIZE};',
+             f'export const SLICE_VERSION={js_json(version)};',
+             '// 显式加载表：每片一个动态 import，路径写死在这里，运行时不拼接模块路径']
+    for n in range(slice_count):
+        lines.append(f"export const loadSlice{n} = () => import('./slice-{n:02d}.js');")
+    lines.append('const loaders = [' + ', '.join(f'loadSlice{n}' for n in range(slice_count)) + '];')
+    lines.append('export const loadSlice = i => loaders[i]();')
+    return '\n'.join(lines) + '\n'
+
+
+def check_data_consistency(deck, index_rows, slices):
+    """构建期校验：索引 / 分片 / 全量词表条数一致、版本号一致、分片首词与索引对齐。
+
+    三份数据由同一次构建从同一份 deck.json 生成，漂移应立刻失败。
+    """
+    if len(index_rows) != len(deck):
+        raise ValueError(f'索引 {len(index_rows)} 条与全量词表 {len(deck)} 条不一致')
+    if sum(len(rows) for rows in slices) != len(deck):
+        raise ValueError(f'分片合计 {sum(len(r) for r in slices)} 条与全量词表 {len(deck)} 条不一致')
+    expected_slices = (len(deck) + SLICE_SIZE - 1) // SLICE_SIZE
+    if len(slices) != expected_slices:
+        raise ValueError(f'分片数 {len(slices)} 与词表长度不符（每片 {SLICE_SIZE} 词）')
+    for n, rows in enumerate(slices):
+        if len(rows) != min(SLICE_SIZE, len(deck) - n * SLICE_SIZE):
+            raise ValueError(f'第 {n} 片条数 {len(rows)} 与词表长度不符')
+    if index_rows and (index_rows[0][0] != deck[0]['w'] or index_rows[0][1] != deck[0]['a']
+                       or index_rows[0][2] != deck[0]['f']):
+        raise ValueError('索引首词与全量词表不对齐')
+    for n, rows in enumerate(slices):
+        first = deck[n * SLICE_SIZE]
+        if rows[0][0] != first['r']:
+            raise ValueError(f'第 {n} 片首词义项与索引不对齐')
+        # 逐字比对首义项读音与索引受容读音；多读音用同样的分隔符拆开，
+        # 只比首字符无法发现「なに」被写成「なん」这类漂移
+        first_readings = re.split(r'[・／/、，,]', rows[0][0][0][0])
+        if first_readings != index_rows[n * SLICE_SIZE][1]:
+            raise ValueError(f'第 {n} 片首词读音与索引不对齐')
+
+
+# 模块分层（spec #66）：工具 → 数据 → 状态 → 文案/主题/调度卡/音频 → 视图 → 渲染 → 流程 → 入口。
+# 层号即依赖方向的约束：只能从高层 import 低层（或同层），反向即违规。
+MODULE_LAYERS = {
+    'util.js': 0, 'kana.js': 0,
+    'deck.js': 1,
+    'state.js': 2,
+    'i18n.js': 3, 'theme.js': 3, 'fsrs.js': 3, 'audio.js': 3,
+    'practice.js': 4, 'stats.js': 4, 'challenge.js': 4,
+    'render.js': 5,
+    'flow.js': 6,
+}
+ENTRY = 'assets/app.js'
+PLACEHOLDERS = ('/*__DATA__*/', '/*__FSRS__*/')
+IMPORT_RE = re.compile(r"""(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]""")
+
+
+def module_graph(files):
+    """产物模块依赖图：节点是 assets/app.js 与 assets/modules/*.js，边是相对导入。
+
+    只收 JS 模块；vendor 产物是自带依赖的单文件 bundle，不参与分层校验。
+    返回 {模块相对路径: [导入的相对路径]}，导入已归一化成产物内的相对路径。
+    """
+    graph = {}
+    for rel in list(files):
+        if rel == ENTRY or (rel.startswith(MODULES_TARGET + '/') and rel.endswith('.js')):
+            text = files[rel].decode('utf-8')
+            deps = []
+            for spec in IMPORT_RE.findall(text):
+                if not (spec.startswith('./') or spec.startswith('../')):
+                    raise ValueError(f'{rel} 导入了非相对模块 {spec}：禁止外部包')
+                base = Path(rel).parent
+                target = posixpath.normpath((base / spec).as_posix())
+                if target not in files:
+                    raise ValueError(f'{rel} 的导入 {spec} 解析不到产物里的文件：{target}')
+                deps.append(target)
+            graph[rel] = deps
+    return graph
+
+
+def check_module_layers(graph):
+    """按 MODULE_LAYERS 校验依赖方向：视图不得依赖渲染/流程，渲染不得依赖流程，且图不得有环。"""
+    def layer(rel):
+        if rel == ENTRY:
+            return len(MODULE_LAYERS)
+        return MODULE_LAYERS.get(Path(rel).name)
+
+    for rel, deps in graph.items():
+        mine = layer(rel)
+        for dep in deps:
+            theirs = layer(dep)
+            if theirs is None:
+                continue   # assets/deck.js 等数据模块不在分层表里，只校验可解析性
+            if theirs > mine:
+                raise ValueError(
+                    f'{rel} 依赖 {dep}：模块分层要求依赖方向单向'
+                    f'（工具→数据→状态→文案/主题/调度卡/音频→视图→渲染→流程→入口）')
+    # 环检测：DFS 三色标记（0 未访问 / 1 在栈上 / 2 已完成）
+    color = {}
+    def visit(node, stack):
+        color[node] = 1
+        for dep in graph.get(node, []):
+            if color.get(dep) == 1:
+                raise ValueError(f'模块图存在环：{" -> ".join(stack + [dep])}')
+            if color.get(dep, 0) == 0:
+                visit(dep, stack + [dep])
+        color[node] = 2
+    for node in graph:
+        if node not in color:
+            visit(node, [node])
+
+
+def check_placeholders(files):
+    """模块不得残留数据/调度器占位符：占位符是旧单文件构建的接缝，拆分后不应存在。"""
+    for rel in list(files):
+        if rel == ENTRY or (rel.startswith(MODULES_TARGET + '/') and rel.endswith('.js')):
+            text = files[rel].decode('utf-8')
+            for placeholder in PLACEHOLDERS:
+                if placeholder in text:
+                    raise ValueError(f'{rel} 残留占位符 {placeholder}')
+
+
+# UI 元素语义重复 lint：title 悬停提示不得与元素可见文本或 aria-label 说同一件事
+TAG_RE = re.compile(r'<[a-zA-Z][^>]*>')
+ATTR_RE = re.compile(r'([a-zA-Z-]+)="([^"]*)"')
+
+
+def check_ui_no_redundant_titles(files):
+    """UI 元素不得语义重复：title 悬停文本不得与元素可见文本或 aria-label 重复。
+
+    title 是悬停提示，与 aria-label（读屏说明）或元素自身可见文本说同一件事时
+    就是语义重复——判定页已有整页可见的说明，回顾页每个错词再弹一次只会刷屏。
+    属性值在模板里是 ${...} 表达式，按原始字符串比较：同一表达式即同一语义。
+    """
+    for rel in ['index.html'] + sorted(k for k in files if k.startswith(MODULES_TARGET + '/')):
+        text = files[rel].decode('utf-8')
+        for tag in TAG_RE.finditer(text):
+            attrs = dict(ATTR_RE.findall(tag.group(0)))
+            title = attrs.get('title')
+            if title is None:
+                continue
+            label = attrs.get('aria-label')
+            if label is not None and label == title:
+                raise ValueError(f'{rel} 的元素 title 与 aria-label 语义重复：{title}')
+            if text[tag.end():tag.end() + len(title)] == title:
+                raise ValueError(f'{rel} 的元素 title 与可见文本语义重复：{title}')
 
 
 def site_outputs(data_dir):
     """把全部输入读齐，算出「产物相对路径 -> 字节」清单。
 
-    读输入放在动输出目录之前：缺文件、占位符不对等错误不会留下半成品。
+    读输入与模块图校验都放在动输出目录之前：缺文件、入口残留占位符、
+    模块目录为空、依赖方向违规或存在环等错误都不会留下半成品。
     """
     data = Path(data_dir)
     shell = (HERE / 'index.html').read_text(encoding='utf-8')
     css = (HERE / 'app.css').read_text(encoding='utf-8')
     app = (HERE / 'app.js').read_text(encoding='utf-8')
-    if app.count('/*__DATA__*/') != 1:
-        raise ValueError('脚本中缺少 /*__DATA__*/ 占位符')
-    if app.count(FSRS_PLACEHOLDER) != 1:
-        raise ValueError(f'脚本中缺少 {FSRS_PLACEHOLDER} 占位符')
+    for placeholder in PLACEHOLDERS:
+        if placeholder in app:
+            raise ValueError(f'入口脚本中残留 {placeholder}：应直接 import 对应模块')
+    modules = sorted(MODULES_SOURCE.glob('*.js'))
+    if not modules:
+        raise ValueError(f'缺少模块目录：{MODULES_SOURCE}')
     page = site_page(shell)
     deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
     fsrs = FSRS_SOURCE.read_bytes()
+    version = data_version(data)
 
     files = {
         'index.html': page.encode('utf-8'),
         'assets/app.css': css.encode('utf-8'),
-        'assets/app.js': app.replace(FSRS_PLACEHOLDER, FSRS_IMPORT)
-                            .replace('/*__DATA__*/', DATA_IMPORT).encode('utf-8'),
-        'assets/deck.js': deck_js(deck).encode('utf-8'),
+        'assets/app.js': app.encode('utf-8'),
+        'assets/deck-index.js': deck_index_js(deck, version).encode('utf-8'),
+        'assets/deck.js': deck_js(deck, version).encode('utf-8'),
         f'assets/vendor/{FSRS_SOURCE.name}': fsrs,
     }
+    for module in modules:
+        files[f'{MODULES_TARGET}/{module.name}'] = module.read_bytes()
+    # 词条分片：判定页按需加载，每片只存义项与英文义项；显式加载表不拼接路径
+    slice_count = (len(deck) + SLICE_SIZE - 1) // SLICE_SIZE
+    slices = [slice_rows(deck, n) for n in range(slice_count)]
+    for n, rows in enumerate(slices):
+        files[f'{SLICE_DIR}/slice-{n:02d}.js'] = slice_js(rows, version, n).encode('utf-8')
+    files[f'{SLICE_DIR}/loader.js'] = slice_loader_js(slice_count, version).encode('utf-8')
     # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
     for name in audio:
         files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
-    return files, len(deck), len(audio)
+
+    check_placeholders(files)
+    check_ui_no_redundant_titles(files)
+    check_module_layers(module_graph(files))
+    check_data_consistency(deck, deck_index_rows(deck), slices)
+    check_gzip_budget(files)
+    return files, len(deck), len(audio), version
+
+
+def check_gzip_budget(files):
+    """体积预算：索引 < 25 KB gzip，单片 < 35 KB，分片总量 < 200 KB。
+
+    首屏只下载索引；判定页按需加载分片，全量词表留作回退。
+    """
+    index = files['assets/deck-index.js']
+    size = len(gzip.compress(index))
+    if size >= 25 * 1024:
+        raise ValueError(f'索引 gzip {size} 字节超出 25 KB 预算')
+
+    total = 0
+    for rel in sorted(files):
+        if rel.startswith(SLICE_DIR + '/slice-') and rel.endswith('.js'):
+            size = len(gzip.compress(files[rel]))
+            total += size
+            if size >= 35 * 1024:
+                raise ValueError(f'{rel} gzip {size} 字节超出 35 KB 预算')
+    if total >= 200 * 1024:
+        raise ValueError(f'分片总量 gzip {total} 字节超出 200 KB 预算')
 
 
 def write_site(data_dir, out_dir):
@@ -215,7 +451,7 @@ def write_site(data_dir, out_dir):
     多余文件（包括数据里已删除的录音）才删除。1490 段录音不会因为重跑构建被
     批量删除再复制一遍，输出目录本身也保持不变。
     """
-    files, n_deck, n_audio = site_outputs(data_dir)
+    files, n_deck, n_audio, version = site_outputs(data_dir)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -236,7 +472,7 @@ def write_site(data_dir, out_dir):
                 path.unlink()
         elif path.is_dir() and rel not in expected_dirs and not any(path.iterdir()):
             path.rmdir()
-    return n_deck, n_audio
+    return n_deck, n_audio, version
 
 
 def run_site(argv):
@@ -247,10 +483,10 @@ def run_site(argv):
     args = ap.parse_args(argv)
 
     try:
-        n_deck, n_audio = write_site(args.data, args.out)
+        n_deck, n_audio, version = write_site(args.data, args.out)
     except (ValueError, OSError) as e:
         sys.exit(str(e))
-    print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音')
+    print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音，数据版本 {version}')
 
 
 def run_data(argv):

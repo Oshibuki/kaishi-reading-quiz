@@ -3,9 +3,13 @@
 只通过命令行调用 build/build.py site，断言磁盘上的产物（dist/ 里的页面与静态资源），
 不导入构建模块，也不断言 build.py 的内部实现细节。
 """
+import collections
+import gzip
 import json
 import os
+import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +26,13 @@ MP3 = b'\xff\xfb\x90\x00fake-mp3-bytes'
 
 def run_site(*args):
     cmd = [sys.executable, str(BUILD), 'site'] + [str(a) for a in args]
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+
+
+def run_build_in(td):
+    """在变异副本目录里跑构建：build.py 按自身位置找模块，副本里的变异即生效。"""
+    cmd = [sys.executable, str(Path(td) / 'build' / 'build.py'), 'site',
+           '--data', str(ROOT / 'data'), '--out', str(Path(td) / 'dist')]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
 
 
@@ -64,7 +75,23 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/app.js',
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
+                'assets/deck-index.js',
+                'assets/deck-slices/loader.js',
+                'assets/deck-slices/slice-00.js',
                 'assets/deck.js',
+                'assets/modules/audio.js',
+                'assets/modules/challenge.js',
+                'assets/modules/deck.js',
+                'assets/modules/flow.js',
+                'assets/modules/fsrs.js',
+                'assets/modules/i18n.js',
+                'assets/modules/kana.js',
+                'assets/modules/practice.js',
+                'assets/modules/render.js',
+                'assets/modules/state.js',
+                'assets/modules/stats.js',
+                'assets/modules/theme.js',
+                'assets/modules/util.js',
                 'assets/vendor/fsrs.esm.js',
                 'index.html',
             ])
@@ -81,29 +108,67 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(art, [], f'产物里不应有立绘资源，实际：{art}')
 
     def test_shipped_script_is_a_module_that_imports_deck_and_fetches_audio_by_key(self):
-        """脚本变成 ES Module：DECK 从 deck.js 导入，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。"""
+        """脚本变成 ES Module：首屏经 modules/deck.js 读取轻量索引（deck-index.js），
+        判定页按需再加载全量词表（deck.js），录音地址按义项的 key 拼成 assets/audio/<key>.mp3。
+
+        入口瘦身（ticket 05）后入口不再直接导入词表模块——数据访问由流程/渲染层的
+        模块经 modules/deck.js 完成，入口只做路由。
+        """
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
+            deck_mod = (out / 'assets' / 'modules' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertIn("import {DECK, ALIASES} from './deck.js';", app)
+            self.assertIn("from '../deck-index.js'", deck_mod,
+                          '词表访问模块应静态依赖轻量索引，全量词表按需加载')
+            self.assertIn("from './deck.js'", (out / 'assets' / 'modules' / 'flow.js').read_text(encoding='utf-8'),
+                          '词表访问应由流程层模块完成，入口不再直接导入词表')
+            self.assertNotIn("from './modules/deck.js'", app,
+                             '入口应只做路由：不再直接导入词表模块')
             self.assertNotIn('/*__DATA__*/', app, '数据占位符应被导入语句替换')
-            self.assertNotIn('const DECK=', app, 'DECK 应由 deck.js 导入，不再内联')
             self.assertNotIn('AUDIO', app, '脚本里不应残留 AUDIO 映射（单文件构建已删除）')
             self.assertNotIn('data:audio', app, '脚本里不应出现 base64 录音')
-            self.assertIn("'assets/audio/'", app, '录音应按需从 assets/audio/ 取')
+            audio_mod = (out / 'assets' / 'modules' / 'audio.js').read_text(encoding='utf-8')
+            self.assertIn("'assets/audio/'", audio_mod, '录音应按需从 assets/audio/ 取')
+
+    def test_deck_index_module_carries_the_light_index(self):
+        """轻量索引（ticket 06）：DECK_INDEX 每条只带 [词头, 受容读音, 词频, 英文词形或空, 首义项录音键]，
+        与全量词表同版本号；首屏只下载它，判定页才按需加载全量词表。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+
+            self.assertTrue(index_js.startswith('export const DECK_VERSION='),
+                            '索引应以 ES Module 导出并带数据版本号')
+            self.assertIn('export const DECK_INDEX=', index_js)
+            self.assertIn('export const ALIASES=', index_js)
+
+            body = index_js.split('export const DECK_INDEX=', 1)[1].split(';\n', 1)[0]
+            rows = json.loads(body)
+            source = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual(len(rows), len(source), '索引条数应与源数据一致')
+            for row, entry in zip(rows, source):
+                self.assertEqual(row[0], entry['w'], '索引词头应与源数据一致')
+                self.assertEqual(row[1], entry['a'], '索引受容读音应与源数据一致')
+                self.assertEqual(row[2], entry['f'], '索引词频应与源数据一致')
+                self.assertEqual(row[4], (entry['r'][0][6] if entry.get('r') else None),
+                                 '索引首义项录音键应与源数据一致')
 
     def test_deck_module_exports_the_deck_and_the_alias_table(self):
-        """deck.js 是数据的唯一出口：DECK 与源数据一致，ALIASES 来自构建里的别名表，且没有 AUDIO。"""
+        """全量词表模块：DECK 与源数据一致，ALIASES 来自构建里的别名表，且没有 AUDIO。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
             deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertTrue(deck_js.startswith('export const DECK='), 'DECK 应以 ES Module 导出')
+            self.assertTrue(deck_js.startswith('export const DECK_VERSION='),
+                            '全量词表应带数据版本号，供索引比对')
+            self.assertIn('export const DECK=', deck_js)
             self.assertIn('export const ALIASES=', deck_js)
             self.assertNotIn('AUDIO', deck_js, '录音不再内联成映射表')
 
@@ -111,6 +176,181 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(json.loads(exported),
                              json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8')),
                              'DECK 应与源数据逐字段一致')
+
+    def test_index_and_full_deck_share_one_data_version(self):
+        """索引与全量词表带同一版本号：版本不一致即视为不可用，构建期先对齐。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+
+            index_version = json.loads(index_js.split('export const DECK_VERSION=', 1)[1].split(';\n', 1)[0])
+            full_version = json.loads(deck_js.split('export const DECK_VERSION=', 1)[1].split(';\n', 1)[0])
+            self.assertEqual(index_version, full_version, '索引与全量词表应带同一数据版本号')
+            self.assertEqual(len(index_version), 8, '数据版本号应为 deck.json 内容哈希前 8 位')
+
+    def test_index_gzip_stays_under_the_budget(self):
+        """体积预算：索引 gzip < 25 KB。首屏只下载索引，全量词表留给判定页按需加载。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            blob = (out / 'assets' / 'deck-index.js').read_bytes()
+            size = len(gzip.compress(blob))
+            self.assertLess(size, 25 * 1024, f'索引 gzip {size} 字节超出 25 KB 预算')
+
+    def test_slices_carry_senses_aligned_with_the_index(self):
+        """词条分片（ticket 08）：每片 250 词、只存 {中文义项, 英文义项}，
+        按位置与索引一一对齐；片数由词表长度决定（1476 词 → 6 片，末片 226 词）。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            source = json.loads((DATA / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual(len(source), 1476)
+
+            slice_files = sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))
+            self.assertEqual(len(slice_files), 6, '1476 词应切成 6 片')
+            for n, path in enumerate(slice_files):
+                text = path.read_text(encoding='utf-8')
+                self.assertIn('export const SLICE_VERSION=', text, f'{path.name} 应带数据版本号')
+                rows = json.loads(text.split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                start = n * 250
+                expect = source[start:start + 250]
+                self.assertEqual(len(rows), len(expect), f'{path.name} 条数应与索引对齐')
+                for row, entry in zip(rows, expect):
+                    self.assertEqual(row[0], entry['r'], f'{path.name} 中文义项应与源数据一致')
+                    self.assertEqual(row[1], entry['e'], f'{path.name} 英文义项应与源数据一致')
+
+    def test_slice_first_word_aligns_with_the_index(self):
+        """构建期校验：每片首词与索引对齐（分片与索引同源生成，漂移会立刻失败）。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            index_rows = json.loads(index_js.split('export const DECK_INDEX=', 1)[1].split(';\n', 1)[0])
+
+            for n, path in enumerate(sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))):
+                rows = json.loads(path.read_text(encoding='utf-8')
+                                  .split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                first = index_rows[n * 250]
+                self.assertEqual(rows[0][0][0][0], first[1][0],
+                                 f'{path.name} 首读音应与索引对齐')
+
+    def test_slice_first_sense_readings_align_with_the_index(self):
+        """构建期校验：分片首词的首义项读音须与索引受容读音一致（逐字比对，不能只比首字符）。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            index_rows = json.loads(index_js.split('export const DECK_INDEX=', 1)[1].split(';\n', 1)[0])
+
+            for n, path in enumerate(sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))):
+                rows = json.loads(path.read_text(encoding='utf-8')
+                                  .split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                first = index_rows[n * 250]
+                first_readings = re.split(r'[・／/、，,]', rows[0][0][0][0])
+                self.assertEqual(first_readings, first[1],
+                                 f'{path.name} 首义项读音应与索引受容读音逐字对齐')
+
+    def test_a_reading_drift_beyond_the_first_character_makes_the_build_fail(self):
+        """变异验证：把首词读音从「なに」改成同首字的「なな」也必须让构建失败。
+
+        旧校验只比 rows[0][0][0][0]（首字符），这类漂移会漏过。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            build_py = td / 'build' / 'build.py'
+            src = build_py.read_text(encoding='utf-8')
+            # 只改索引生成：把第 1 片首词的读音改成同首字但不同的读音，
+            # 分片/全量仍来自原 deck；第 0 片索引首词不动，绕开「索引首词 vs 全量」那条检查，
+            # 让漂移只由新的「分片首词读音 vs 索引」逐字校验来拦。
+            marker = "        rows.append([d['w'], d['a'], d['f'], ew if ew and ew != d['w'] else '', key])\n"
+            self.assertIn(marker, src)
+            mutation_src = src.replace(
+                marker,
+                "        if len(rows) == 250:\n"
+                "            d = dict(d); d['a'] = [x[0] + 'X' + x[1:] for x in d['a']]\n"
+                + marker,
+            )
+            build_py.write_text(mutation_src, encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '读音漂移应让构建失败')
+            self.assertIn('读音与索引不对齐', r.stderr + r.stdout)
+
+    def test_loader_exports_the_slice_size_used_by_the_runtime(self):
+        """加载表导出 SLICE_SIZE：运行时分片大小只有一份来源，不再手写两处。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            loader = (out / 'assets' / 'deck-slices' / 'loader.js').read_text(encoding='utf-8')
+            self.assertIn('export const SLICE_SIZE=250;', loader,
+                          '加载表应导出分片大小供 deck.js 导入')
+
+    def test_slice_loader_is_an_explicit_table_of_dynamic_imports(self):
+        """显式加载表：每片一个动态 import 函数，模块路径写死在表里，运行时不拼接。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            loader = (out / 'assets' / 'deck-slices' / 'loader.js').read_text(encoding='utf-8')
+
+            self.assertIn('export const SLICE_VERSION=', loader, '加载表应带数据版本号')
+            for n in range(6):
+                self.assertIn(f"import('./slice-{n:02d}.js')", loader,
+                              f'加载表应为第 {n} 片准备动态 import')
+            self.assertNotIn('SLICE_DIR', loader, '运行时不拼接模块路径')
+            self.assertNotIn('`slice-', loader, '加载表不使用模板字符串拼路径')
+
+    def test_slice_gzip_budgets(self):
+        """体积预算（ticket 08）：索引 < 25 KB、单片 < 35 KB、分片总量 < 200 KB。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+
+            index = len(gzip.compress((out / 'assets' / 'deck-index.js').read_bytes()))
+            self.assertLess(index, 25 * 1024, f'索引 gzip {index} 字节超出 25 KB 预算')
+
+            total = 0
+            for path in sorted((out / 'assets' / 'deck-slices').glob('slice-*.js')):
+                size = len(gzip.compress(path.read_bytes()))
+                total += size
+                self.assertLess(size, 35 * 1024, f'{path.name} gzip {size} 字节超出 35 KB 预算')
+            self.assertLess(total, 200 * 1024, f'分片总量 gzip {total} 字节超出 200 KB 预算')
+
+    def test_slices_and_full_deck_agree_field_by_field(self):
+        """三份数据一致：分片的中文/英文义项与全量词表逐字段一致，版本号相同。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+
+            deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+            full = json.loads(deck_js.split('export const DECK=', 1)[1]
+                              .split(';\nexport const ALIASES=', 1)[0])
+            index_version = json.loads(
+                (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+                .split('export const DECK_VERSION=', 1)[1].split(';\n', 1)[0])
+
+            total = 0
+            for n, path in enumerate(sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))):
+                text = path.read_text(encoding='utf-8')
+                slice_version = json.loads(text.split('export const SLICE_VERSION=', 1)[1]
+                                           .split(';\n', 1)[0])
+                self.assertEqual(slice_version, index_version, '分片应与索引同版本号')
+                rows = json.loads(text.split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                for row, entry in zip(rows, full[n * 250:n * 250 + 250]):
+                    self.assertEqual(row[0], entry['r'], '分片中文义项应与全量词表一致')
+                    self.assertEqual(row[1], entry['e'], '分片英文义项应与全量词表一致')
+                total += len(rows)
+            self.assertEqual(total, len(full), '分片合计应与全量词表条数一致')
 
     def test_recordings_are_copied_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as td:
@@ -194,7 +434,13 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((audio / '4.mp3').read_bytes(), MP3 + b'4')
             self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
             for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
-                        'assets/vendor/fsrs.esm.js'):
+                        'assets/modules/audio.js', 'assets/modules/challenge.js',
+                        'assets/modules/deck.js', 'assets/modules/flow.js',
+                        'assets/modules/fsrs.js', 'assets/modules/i18n.js',
+                        'assets/modules/kana.js', 'assets/modules/practice.js',
+                        'assets/modules/render.js', 'assets/modules/state.js',
+                        'assets/modules/stats.js', 'assets/modules/theme.js',
+                        'assets/modules/util.js', 'assets/vendor/fsrs.esm.js'):
                 self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
 
             fresh = td / 'fresh'
@@ -216,7 +462,9 @@ class SiteCommandTest(unittest.TestCase):
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
             deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertIn('const I18N', app, '页面文案表应按 ADR-0001 命名为 I18N')
+            self.assertIn('const I18N',
+                          (out / 'assets' / 'modules' / 'i18n.js').read_text(encoding='utf-8'),
+                          '页面文案表应按 ADR-0001 命名为 I18N')
             self.assertNotIn('STRINGS', app, '不应再有 STRINGS 这份文案表')
             self.assertIn('"連れて来る":"連れてくる"', deck_js,
                           '别名表应由构建注入到数据模块里')
@@ -270,12 +518,15 @@ class SiteCommandTest(unittest.TestCase):
             app_path = out / 'assets' / 'app.js'
             app = app_path.read_text(encoding='utf-8')
 
-            self.assertIn("from './vendor/fsrs.esm.js'", app,
-                          '调度器应从 assets/vendor/ 下的相对路径导入')
+            self.assertIn("import('../vendor/fsrs.esm.js')",
+                          (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8'),
+                          '调度器应改为动态导入，不在首屏静态依赖里')
+            self.assertNotIn("from '../vendor/fsrs.esm.js'",
+                             (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8'),
+                             '调度器不得再被静态导入')
             self.assertNotIn('/*__FSRS__*/', app, '调度器占位符应被导入语句替换')
 
             specifiers = re.findall(r"""from\s*['"]([^'"]+)['"]""", app)
-            self.assertIn('./vendor/fsrs.esm.js', specifiers)
             for spec in specifiers:
                 with self.subTest(specifier=spec):
                     self.assertTrue(spec.startswith('./') or spec.startswith('../'),
@@ -284,25 +535,74 @@ class SiteCommandTest(unittest.TestCase):
                     self.assertTrue(target.is_file(),
                                     f'导入路径 {spec} 应解析到产物里的文件：{target}')
 
+            # 拆分出的模块同样只能相对引用产物内的文件
+            modules = sorted((out / 'assets' / 'modules').glob('*.js'))
+            self.assertEqual([p.name for p in modules],
+                             ['audio.js', 'challenge.js', 'deck.js', 'flow.js', 'fsrs.js',
+                              'i18n.js', 'kana.js', 'practice.js', 'render.js',
+                              'state.js', 'stats.js', 'theme.js', 'util.js'],
+                             '产物应含拆分出的文案、主题、调度卡、音频、视图、渲染与流程模块与词表/状态/纯函数模块')
+            for module in modules:
+                for spec in re.findall(r"""from\s*['"]([^'"]+)['"]""",
+                                       module.read_text(encoding='utf-8')):
+                    with self.subTest(module=module.name, specifier=spec):
+                        self.assertTrue(spec.startswith('./') or spec.startswith('../'),
+                                        f'模块导入必须用相对路径：{spec}')
+                        target = (module.parent / spec).resolve()
+                        self.assertTrue(target.is_file(),
+                                        f'模块 {module.name} 的导入 {spec} 应解析到产物里的文件：{target}')
+
     def test_vendored_scheduler_exports_what_the_shipped_script_imports(self):
         """导入的名字在 vendor 产物里真实存在：文件过期或换包会在这里先红。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            fsrs_mod = (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8')
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
-            imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\./vendor/fsrs\.esm\.js'""", app)
-            self.assertEqual(len(imported), 1, '应恰好有一条从 vendor 导入的语句')
 
-            names = [n.strip() for n in imported[0].split(',') if n.strip()]
-            self.assertEqual(names, ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating', 'State'],
-                             '页面只需要这五个入口：建参数、建卡、两档评分与状态枚举')
+            # 调度器懒加载（ticket 07）：fsrs.js 只能动态导入 vendor，不得静态导入
+            self.assertNotIn("from '../vendor/fsrs.esm.js'", fsrs_mod,
+                             '调度卡模块不得静态导入 vendor 产物')
+            self.assertIn("import('../vendor/fsrs.esm.js')", fsrs_mod,
+                           '调度卡模块应动态导入 vendor 产物')
 
+            # 页面要用的入口在 vendor 产物里真实存在：文件过期或换包会在这里先红
+            used = ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating']
             vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
             exported = {n.strip().rstrip(',') for n in vendor.rsplit('export {', 1)[1]
                         .split('}', 1)[0].split('\n') if n.strip()}
-            for name in names:
+            for name in used:
                 self.assertIn(name, exported, f'vendor 产物应导出 {name}')
+
+    def test_review_group_constants_match_the_scheduler_state_enum(self):
+        """复习清单四分组的状态常量与调度器 State 枚举一致：常量抄错会在这里先红。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            fsrs_mod = (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8')
+            stats_mod = (out / 'assets' / 'modules' / 'stats.js').read_text(encoding='utf-8')
+
+            self.assertNotIn("from '../vendor/fsrs.esm.js'", stats_mod,
+                             '视图层不得直接导入 vendor：分组常量应由调度卡模块导出')
+
+            # vendor 产物里 State 枚举的真实值（对象字面量，解析出四个名字到数字的映射）
+            vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
+            match = re.search(r'State = Object\.freeze\(\{(.*?)\}\)', vendor, re.S)
+            self.assertIsNotNone(match, 'vendor 产物里应能找到 State 枚举')
+            enum = dict(re.findall(r'(\w+):\s*(\d+)', match.group(1)))
+
+            # 调度卡模块导出的四个分组常量：name → state
+            groups = re.search(r'export const RAGroups = \[(.*?)\];', fsrs_mod, re.S)
+            self.assertIsNotNone(groups, '调度卡模块应导出 RAGroups 常量')
+            constants = re.findall(r"\['(\w+)',\s*(\d+)", groups.group(1))
+            self.assertEqual([name for name, _ in constants],
+                             ['New', 'Learning', 'Review', 'Relearning'],
+                             '复习清单四分组应为 New / Learning / Review / Relearning')
+            for name, value in constants:
+                self.assertEqual(int(value), int(enum[name]),
+                                 f'分组常量 {name} 应与调度器 State 枚举一致')
 
     def test_shipped_page_is_structure_only(self):
         """站点页面只剩结构：样式与脚本都外置，页面里没有任何内联数据。"""
@@ -320,6 +620,155 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotIn('data:audio', page, '页面里不应有 base64 录音')
             self.assertNotIn('わたし', page, '词条数据应放在 assets/deck.js，不内联进页面')
             self.assertLess(len(page.encode('utf-8')), 100 * 1024, '页面应远小于 100 KB')
+
+
+class ModuleGraphTest(unittest.TestCase):
+    """构建期模块图校验：依赖方向单向、无环、无占位符残留、入口存在。"""
+
+    def shipped_graph(self, out):
+        """读 dist 产物里的模块依赖图（相对导入解析成产物内路径）。"""
+        import re
+        graph = {}
+        # 入口 + 模块 + 被导入的数据模块（索引与全量词表）与 vendor 产物（后两者无出边，是图里的叶子）
+        # 入口 + 模块 + 被导入的数据模块（索引、全量词表、分片加载表与各分片）与 vendor 产物
+        # （后几类无出边，是图里的叶子）
+        roots = ['assets/app.js', 'assets/deck-index.js', 'assets/deck.js',
+                 'assets/deck-slices/loader.js'] + sorted(
+            p.relative_to(out).as_posix() for p in (out / 'assets' / 'deck-slices').glob('slice-*.js'))
+        roots += sorted(p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js'))
+        roots += sorted(p.relative_to(out).as_posix()
+                        for p in (out / 'assets' / 'vendor').glob('*.js'))
+        for rel in roots:
+            text = (out / rel).read_text(encoding='utf-8')
+            deps = []
+            for spec in re.findall(r"""(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]""", text):
+                self.assertTrue(spec.startswith('./') or spec.startswith('../'),
+                                f'{rel} 导入了非相对模块：{spec}')
+                deps.append(posixpath.normpath((Path(rel).parent / spec).as_posix()))
+            graph[rel] = deps
+        return graph
+
+    def test_shipped_modules_form_an_acyclic_graph_with_one_way_dependencies(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            graph = self.shipped_graph(out)
+
+            self.assertIn('assets/app.js', graph, '入口必须在产物里')
+            # 视图不得依赖渲染或流程；渲染不得依赖流程；方向只能从入口指向叶子
+            views = ['assets/modules/practice.js', 'assets/modules/stats.js',
+                     'assets/modules/challenge.js']
+            for v in views:
+                for dep in graph[v]:
+                    self.assertNotIn('render', dep, f'{v} 不得依赖渲染模块')
+                    self.assertNotIn('flow', dep, f'{v} 不得依赖流程模块')
+            self.assertNotIn('assets/modules/flow.js', graph['assets/modules/render.js'],
+                             '渲染不得依赖流程')
+            # 环检测：拓扑排序能排出全部节点即无环
+            remaining = dict(graph)
+            ordered = []
+            while remaining:
+                ready = [n for n, deps in remaining.items() if all(d in ordered for d in deps)]
+                self.assertTrue(ready, f'模块图存在环，剩余：{sorted(remaining)}')
+                ordered += ready
+                for n in ready:
+                    del remaining[n]
+            self.assertEqual(len(ordered), len(graph))
+
+    def test_entry_static_dependencies_do_not_import_the_scheduler(self):
+        """首屏静态依赖不导入调度器：入口沿静态 import 传递闭包里不应出现 vendor。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+
+            # 只走静态 `from '...'`（动态 import(...) 是运行时按需加载，不算首屏依赖）
+            static_re = re.compile(r"""(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]""")
+            seen = {'assets/app.js'}
+            frontier = ['assets/app.js']
+            while frontier:
+                rel = frontier.pop()
+                text = (out / rel).read_text(encoding='utf-8')
+                for spec in static_re.findall(text):
+                    if not (spec.startswith('./') or spec.startswith('../')):
+                        continue
+                    target = posixpath.normpath((Path(rel).parent / spec).as_posix())
+                    if target not in seen:
+                        seen.add(target)
+                        frontier.append(target)
+
+            self.assertFalse([p for p in seen if p.startswith('assets/vendor')],
+                             f'首屏静态依赖不应导入 vendor 产物，实际闭包：{sorted(seen)}')
+
+    def test_shipped_modules_carry_no_data_or_scheduler_placeholders(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            for rel in ['assets/app.js'] + sorted(
+                    p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js')):
+                text = (out / rel).read_text(encoding='utf-8')
+                for placeholder in ('/*__DATA__*/', '/*__FSRS__*/'):
+                    self.assertNotIn(placeholder, text, f'{rel} 不应残留占位符 {placeholder}')
+
+    def test_a_cyclic_dependency_makes_the_build_fail(self):
+        """变异验证：把一条循环依赖注入复制出的 build/ 后构建必须失败。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            # build.py 按自身所在目录找模块，复制整个 build/ 即可在副本里做变异
+            shutil.copytree(ROOT / 'build', td / 'build')
+            util = td / 'build' / 'modules' / 'util.js'
+            util.write_text(util.read_text(encoding='utf-8')
+                            + "\nimport {hira} from './kana.js';\n", encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '循环依赖应让构建失败')
+            self.assertIn('环', r.stderr + r.stdout)
+
+    def test_shipped_ui_has_no_redundant_titles(self):
+        """UI 元素语义重复 lint：index.html 与各模块的 title 不得与 aria-label 或可见文本重复。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            # 检查跑在每次 site 构建里：真实源码能构建成功即无违规；
+            # 这里再显式断言产物页面与模块里没有 title 与 aria-label/可见文本同值的元素
+            for rel in ['index.html'] + sorted(
+                    p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js')):
+                text = (out / rel).read_text(encoding='utf-8')
+                for tag in re.finditer(r'<[a-zA-Z][^>]*>', text):
+                    attrs = dict(re.findall(r'([a-zA-Z-]+)="([^"]*)"', tag.group(0)))
+                    title = attrs.get('title')
+                    if title is None:
+                        continue
+                    self.assertNotEqual(
+                        attrs.get('aria-label'), title,
+                        f'{rel} 的元素 title 与 aria-label 语义重复：{title}')
+                    self.assertNotEqual(
+                        text[tag.end():tag.end() + len(title)], title,
+                        f'{rel} 的元素 title 与可见文本语义重复：{title}')
+
+    def test_a_redundant_title_makes_the_build_fail(self):
+        """变异验证：注入 title 与 aria-label 同值（或与可见文本同值）的元素后构建必须失败。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            util = td / 'build' / 'modules' / 'util.js'
+            util.write_text(util.read_text(encoding='utf-8')
+                            + '\nexport const BAD = \'<button title="播放读音" '
+                            'aria-label="播放读音">▶</button>\';\n', encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, 'title 与 aria-label 重复应让构建失败')
+            self.assertIn('语义重复', r.stderr + r.stdout)
+
+            shutil.copytree(ROOT / 'build', td / 'build2')
+            util = td / 'build2' / 'modules' / 'util.js'
+            util.write_text(util.read_text(encoding='utf-8')
+                            + '\nexport const BAD2 = \'<button title="播放读音">播放读音</button>\';\n',
+                            encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, 'title 与可见文本重复应让构建失败')
+            self.assertIn('语义重复', r.stderr + r.stdout)
 
 
 class VendoredSchedulerTest(unittest.TestCase):

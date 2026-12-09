@@ -38,6 +38,7 @@ npm run check                     # 构建脚本测试 + npm test，CI 跑的就
 playwright.config.ts        测试配置（无头、超时、静态服务器根目录 dist/）
 tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置、语言/风格开关
+tests/e2e/helpers/request-tracking.ts  请求清单与网络静置（first-screen / deck-slices 共用）
 tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与滚动、导航行位置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
@@ -47,7 +48,7 @@ tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习
 tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与词条、折叠、到期标记、清单里的播放按钮
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/helpers/four-theme.ts 四主题验收共用口径：组合矩阵、契约 §3.2 修正后色值、WCAG 对比工具
-tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
+tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices / home / footer / nav / quiz / answers /
                             round / language / language-default / layout / stats / challenge /
                             review / visual-style / theme-tokens / nav-controls /
                             answer-four-theme / verdict-done-four-theme /
@@ -59,6 +60,16 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 静态服务器只暴露 `dist/`（`/build/app.js` 应是 404）、`deck.js` 导出 `DECK`/`ALIASES`、页面外壳不缓存而录音可短暂缓存；
 以及调度器随站点本地提供——断网（只放行 `127.0.0.1`）加载页面时 `assets/vendor/fsrs.esm.js` 由页面脚本自己 import 到，
 能建出第一张调度卡，且全程没有外部请求。
+
+`first-screen.spec.ts` 与 `deck-slices.spec.ts` 守住首屏数据分层（ADR-0012）：首屏只请求 `assets/deck-index.js`，
+不请求全量词表、任何分片与调度器；开始一轮后只请求 1–3 个分片（预取当前题之后两三题的片）。
+分片协议：词表按位置切成 6 片（`slice-00..05.js`，每片 250 词，只存中文义项与英文义项），
+显式加载表 `assets/deck-slices/loader.js` 里写死每片的动态 import；索引、分片与全量词表同版本号
+（deck.json 内容 sha256 前 8 位），版本不一致即视为不可用。回退路径由 `page.route` 阻断模拟：
+阻断全部分片时回退全量词表完成一轮；只阻断全量词表时走分片完成一轮；两者都失败保留页面并给可重试提示。
+`openApp` 等待 HTML 根元素上的启动完成标记 `data-booted="1"`（入口脚本先清空、`boot()` 首帧渲染后置位），
+而不是只看「内容区非空」，避免恢复判定/结算页时停在中间态。
+需要「正确答案」时分片用例从轻量索引读读音（全量词表被阻断时不能再拿它当夹具），回退用例仍从 `dist/assets/deck.js` 读。
 
 `language*.spec.ts` 验证中英文切换：导航里单枚语言图标按钮显示当前界面语言（中文态「中」、英文态「A」）、
 点击一次循环切换、可读名称与提示说明当前语言及点击动作、没有两态按钮的 `aria-pressed`；以及英文模式下
@@ -115,6 +126,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
 | 辅助函数 | 用途 |
 | --- | --- |
 | `openApp(page, { storage })` | 预置 `localStorage` 后加载 `dist/` 页面 |
+| `trackRequests(page)` / `settled(page)` | 按序收集站内请求路径 / 等待网络静置（首屏与分片用例共用） |
 | `STORAGE` | 全部 localStorage 键（设置、统计、会话、语言、挑战条件）；测试里不裸写键名 |
 | `readStored<T>(page, key)` | 读取 `STORAGE` 里的任意一项 |
 | `settings({...})` | 基线测试设置（10 题、关闭自动朗读） |

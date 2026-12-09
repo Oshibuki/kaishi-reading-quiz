@@ -91,3 +91,24 @@
 - [x] **P1 语义**：`<main aria-live="polite">` 改为独立的 `#live` sr-only 区域，只在判定、结算与视图切换时播报；统计页 `p.sum-h` 改 `h3`。
   - 验证：答错后 `#live` 内容为「不对：こと」；统计页 `#app h3` 为「累计 / 本轮 / 词条」。
 - [x] **P2 排版与布局**：字号收敛为 7 档令牌；间距归 4dp；正文 68ch 行长；≥1024 设置页双列；窄屏统计改堆叠列表。
+
+## 2026-12-09 新增（用户提出）
+
+- [ ] **CSS 文件与 deck.js 过大，首屏加载很慢**
+  - 现状：`assets/app.css` 与 `assets/deck.js`（全量词表约 188 KB gzip，占首屏约 70%）在首屏全部加载。
+  - 已覆盖：`deck.js` 的瘦身正由 spec #66 的索引 / 分片工单（#72、#74）解决——首屏只加载约 20 KB 词表索引，词条按需加载。
+  - 未覆盖：`app.css` 拆分在 #66 的 Out of Scope（「拆分样式文件」），需另立工单评估（如按视图拆样式、首屏只加载设置页所需声明）。
+
+- [ ] **页面下方添加友链**（新增用户可见功能，需先出设计方案审议再动 `build/` 代码）
+  - 链接三处：`https://l-m-sherlock.github.io/yokubi-zh-cn/`、`https://l-m-sherlock.github.io/katsuyo-dojo/`、`https://nadeshiko.co/`
+  - 口径：以站点名为文字内容，链接地址为 `<a>` 标签的 `href`。
+  - 待审议：位置（页脚现有 GitHub 链接旁还是独立一行）、双语文案（现有页脚走 I18N 双语 `aria-label`）、是否 `target="_blank" rel="noopener noreferrer"`（与现有 GitHub 链接一致）、窄屏布局与横向溢出检查。
+
+- [x] **回顾页「更多例句」悬停提示重复**（2026-12-09 用户提出并拍板）
+  - 完成：`build/modules/practice.js` 的 `nadeHTML` 去掉 `title` 属性——判定页与回顾页的例句链接都不再弹悬停提示；「在新标签页打开」由判定页整页可见的 `.nade-note` 说明承担，回顾页不再添加提示。`aria-label` 保留，读屏用户仍能听到完整说明。
+  - 验证：`KAISHI_TEST_PORT=4495 npm run check` → 62 构建用例 OK + 385 浏览器用例 passed（含 nadeshiko.spec.ts 6 条），提交 `0df9946`。
+
+- [x] **UI 元素语义重复 lint 规则**（2026-12-09 用户要求：上条教训固化为构建期校验）
+  - 完成：`build/build.py` 新增 `check_ui_no_redundant_titles`——`index.html` 与各模块里，元素 `title` 与 `aria-label` 同值、或 `title` 与元素紧跟的可见文本同值即构建失败；接入 `site_outputs` 校验链。`build/tests/test_site.py` 配两条用例：真实源码无违规 + 变异验证（注入违规必红）。
+  - 验证：`KAISHI_TEST_PORT=4501 npm run check` → 74 构建用例 OK（72+2）+ 395 浏览器用例 passed，提交 `af6ae77`。
+  - 沉淀：规则已写入 `~/.codebuddy/agents/isolated-implementer.md`——实现代理被纠正时，除修代码外要把教训固化成项目构建期机械校验 + 变异用例。
