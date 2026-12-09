@@ -62,6 +62,11 @@ const I18N = {
     // 判定页纠错反馈：罗马字三态与「错在哪」
     romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
     romaHint:'判定页是否显示罗马字读音。',
+    // Nadeshiko 深链：把词头送到日语例句库，只在练习与复习的判定页、以及练习结算的错词里出现
+    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句',
+    nadeHint:'想知道这个词在动画里怎么用？',
+    nadeNote:'每次会在新标签打开，建议用完关闭。',
+    nadeLabel:'在 Nadeshiko 查看「{word}」的例句（在新标签页打开）',
     fixTitle:'错在哪', fixTyped:'你打的：', fixShould:'应为：',
     fixRoma:'罗马字：{roma}',
     errLong:'长音', errSokuon:'促音', errDaku:'浊音', errHandaku:'半浊音',
@@ -158,6 +163,10 @@ const I18N = {
     playReading:'Play reading', readSentence:'Read the sentence',
     romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
     romaHint:'Whether the verdict page shows the romaji reading.',
+    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More',
+    nadeHint:'Want to see how this word is used in anime?',
+    nadeNote:'Opens in a new tab each time — close it when you are done.',
+    nadeLabel:'See example sentences for "{word}" on Nadeshiko (opens in a new tab)',
     fixTitle:'What went wrong', fixTyped:'You typed: ', fixShould:'Expected: ',
     fixRoma:'Romaji: {roma}',
     errLong:'Long vowel', errSokuon:'Geminate', errDaku:'Voiced', errHandaku:'Semi-voiced',
@@ -1168,6 +1177,19 @@ function fixHTML(){
 </section>`;
 }
 
+// ---- Nadeshiko 深链：把词头送到日语例句库；只做导航，不参与判定与统计
+// 每次点击都在新标签页打开（同名 target 复用跨浏览器不可靠，已放弃），故保留 noopener 防反向导航
+const nadeUrl = w => `https://nadeshiko.co/${LANG === 'en' ? 'en' : 'zh'}/search/${encodeURIComponent(w)}`;
+function nadeHTML(d, short){
+  const label = fmt('nadeLabel', { word: d.w });
+  return `<a class="link nade" href="${esc(nadeUrl(d.w))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(label)}" title="${esc(msg('nadeNote'))}">${msg(short ? 'nadeLinkShort' : 'nadeLink')}</a>`;
+}
+// 判定页把入口放在右栏义项上方；挑战有计时/计数，判定页空间紧，不接
+function nadeBlockHTML(d){
+  if (!(view === 'practice' || inReview())) return '';
+  return `<div class="nade-block"><p class="nade-hint">${msg('nadeHint')}</p>${nadeHTML(d)}<p class="nade-note">${msg('nadeNote')}</p></div>`;
+}
+
 function answerHTML(){
   const d = cardShown(), L = resultShown(), en = LANG === 'en';
   const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
@@ -1217,7 +1239,10 @@ function answerHTML(){
     ${romaLineHTML()}
     ${fixHTML()}
   </div>
-  <ol class="rd-list">${rows}</ol>
+  <div class="answer-senses">
+    ${nadeBlockHTML(d)}
+    <ol class="rd-list">${rows}</ol>
+  </div>
   ${nav}
 </section>`;
 }
@@ -1231,7 +1256,7 @@ function doneHTML(){
   <p class="lede">${fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad})}</p>
   <div class="nav"><button class="btn primary" type="button" data-act="review-back">${msg('reviewBack')}</button></div>
 </section>`;
-  const list = missed.map(d => `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span></li>`).join('');
+  const list = missed.map(d => `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span>${gap}${nadeHTML(d, true)}</li>`).join('');
   return `<section>
   <h2 class="head sm">${msg('doneTitle')}</h2>
   <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
