@@ -18,6 +18,7 @@ import argparse
 import base64
 import collections
 import json
+import posixpath
 import re
 import shutil
 import subprocess
@@ -174,17 +175,98 @@ def deck_js(deck):
             f'export const ALIASES={js_json(ALIASES)};\n')
 
 
+# 模块分层（spec #66）：工具 → 数据 → 状态 → 文案/主题/调度卡/音频 → 视图 → 渲染 → 流程 → 入口。
+# 层号即依赖方向的约束：只能从高层 import 低层（或同层），反向即违规。
+MODULE_LAYERS = {
+    'util.js': 0, 'kana.js': 0,
+    'deck.js': 1,
+    'state.js': 2,
+    'i18n.js': 3, 'theme.js': 3, 'fsrs.js': 3, 'audio.js': 3,
+    'practice.js': 4, 'stats.js': 4, 'challenge.js': 4,
+    'render.js': 5,
+    'flow.js': 6,
+}
+ENTRY = 'assets/app.js'
+PLACEHOLDERS = ('/*__DATA__*/', '/*__FSRS__*/')
+IMPORT_RE = re.compile(r"""(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]""")
+
+
+def module_graph(files):
+    """产物模块依赖图：节点是 assets/app.js 与 assets/modules/*.js，边是相对导入。
+
+    只收 JS 模块；vendor 产物是自带依赖的单文件 bundle，不参与分层校验。
+    返回 {模块相对路径: [导入的相对路径]}，导入已归一化成产物内的相对路径。
+    """
+    graph = {}
+    for rel in list(files):
+        if rel == ENTRY or (rel.startswith(MODULES_TARGET + '/') and rel.endswith('.js')):
+            text = files[rel].decode('utf-8')
+            deps = []
+            for spec in IMPORT_RE.findall(text):
+                if not (spec.startswith('./') or spec.startswith('../')):
+                    raise ValueError(f'{rel} 导入了非相对模块 {spec}：禁止外部包')
+                base = Path(rel).parent
+                target = posixpath.normpath((base / spec).as_posix())
+                if target not in files:
+                    raise ValueError(f'{rel} 的导入 {spec} 解析不到产物里的文件：{target}')
+                deps.append(target)
+            graph[rel] = deps
+    return graph
+
+
+def check_module_layers(graph):
+    """按 MODULE_LAYERS 校验依赖方向：视图不得依赖渲染/流程，渲染不得依赖流程，且图不得有环。"""
+    def layer(rel):
+        if rel == ENTRY:
+            return len(MODULE_LAYERS)
+        return MODULE_LAYERS.get(Path(rel).name)
+
+    for rel, deps in graph.items():
+        mine = layer(rel)
+        for dep in deps:
+            theirs = layer(dep)
+            if theirs is None:
+                continue   # assets/deck.js 等数据模块不在分层表里，只校验可解析性
+            if theirs > mine:
+                raise ValueError(
+                    f'{rel} 依赖 {dep}：模块分层要求依赖方向单向'
+                    f'（工具→数据→状态→文案/主题/调度卡/音频→视图→渲染→流程→入口）')
+    # 环检测：DFS 三色标记（0 未访问 / 1 在栈上 / 2 已完成）
+    color = {}
+    def visit(node, stack):
+        color[node] = 1
+        for dep in graph.get(node, []):
+            if color.get(dep) == 1:
+                raise ValueError(f'模块图存在环：{" -> ".join(stack + [dep])}')
+            if color.get(dep, 0) == 0:
+                visit(dep, stack + [dep])
+        color[node] = 2
+    for node in graph:
+        if node not in color:
+            visit(node, [node])
+
+
+def check_placeholders(files):
+    """模块不得残留数据/调度器占位符：占位符是旧单文件构建的接缝，拆分后不应存在。"""
+    for rel in list(files):
+        if rel == ENTRY or (rel.startswith(MODULES_TARGET + '/') and rel.endswith('.js')):
+            text = files[rel].decode('utf-8')
+            for placeholder in PLACEHOLDERS:
+                if placeholder in text:
+                    raise ValueError(f'{rel} 残留占位符 {placeholder}')
+
+
 def site_outputs(data_dir):
     """把全部输入读齐，算出「产物相对路径 -> 字节」清单。
 
-    读输入放在动输出目录之前：缺文件、入口残留占位符、模块目录为空等错误
-    都不会留下半成品。
+    读输入与模块图校验都放在动输出目录之前：缺文件、入口残留占位符、
+    模块目录为空、依赖方向违规或存在环等错误都不会留下半成品。
     """
     data = Path(data_dir)
     shell = (HERE / 'index.html').read_text(encoding='utf-8')
     css = (HERE / 'app.css').read_text(encoding='utf-8')
     app = (HERE / 'app.js').read_text(encoding='utf-8')
-    for placeholder in ('/*__DATA__*/', '/*__FSRS__*/'):
+    for placeholder in PLACEHOLDERS:
         if placeholder in app:
             raise ValueError(f'入口脚本中残留 {placeholder}：应直接 import 对应模块')
     modules = sorted(MODULES_SOURCE.glob('*.js'))
@@ -207,6 +289,9 @@ def site_outputs(data_dir):
     # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
     for name in audio:
         files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
+
+    check_placeholders(files)
+    check_module_layers(module_graph(files))
     return files, len(deck), len(audio)
 
 

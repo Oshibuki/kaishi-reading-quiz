@@ -2,7 +2,7 @@
 // （英文义项对齐），以及语言切换时外壳文案的应用。只依赖工具层与状态层的 LANG；
 // 不碰主题属性、调度卡、音频与视图 HTML。
 import {$, esc} from './util.js';
-import {LANG, view, write} from './state.js';
+import {LANG, write} from './state.js';
 
 // ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
 export const I18N = {
@@ -235,22 +235,11 @@ export const fmt = (k, vars) => {
 export const countText = (oneKey, manyKey, n) =>
   fmt(n === 1 && I18N[LANG][oneKey] !== undefined ? oneKey : manyKey, {n});
 
-// 导航项的文案键与视图名的对应关系（与界面语言无关）
-const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
+// 导航项的文案键与视图名的对应关系（与界面语言无关）；渲染层据此重绘导航条
+export const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
 
-// 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
-// 所以点当前项既不会重绘、也不会把滚动位置带回顶部
-export function renderNav(){
-  const nav = $('#nav');
-  if (!nav) return;
-  nav.setAttribute('aria-label', msg('navLabel'));
-  for (const b of nav.querySelectorAll('[data-view]')) {
-    b.textContent = msg(NAV_KEY[b.dataset.view]);
-    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
-  }
-}
-
+// 导航条的重绘在渲染层（render.js 的 renderNav）：它读状态里的当前视图，
+// 属于「状态 → DOM」的编排，不属于文案查表。
 // 语言切换时外壳文案的应用：document 标题、页首、页脚与语言按钮。
 // 视觉风格按钮的同步由调用方在之后applyArt（主题模块），避免文案层依赖主题层。
 export function applyLang(){
@@ -270,7 +259,7 @@ export function applyLang(){
   const gh = $('#gh-link'), ghText = $('#gh-text');
   gh.setAttribute('aria-label', msg('githubLabel'));
   ghText.textContent = msg('githubLink');
-  renderNav();
+  // 导航条文案由渲染层的 draw() 重绘（renderNav 在此调用会形成 i18n ↔ render 环）
 }
 
 // 切换语言：只动语言偏好与外壳文案；重绘当前视图由调用方（流程层）随后执行
