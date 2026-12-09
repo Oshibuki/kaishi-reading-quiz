@@ -1,5 +1,5 @@
-import {fsrs, generatorParameters, createEmptyCard, Rating, State} from './vendor/fsrs.esm.js';
-import {$, esc, LS, plain, hira, mmss} from './modules/util.js';
+import {State} from './vendor/fsrs.esm.js';
+import {$, esc, plain, hira, mmss} from './modules/util.js';
 import {toRomaji, diffOps, diffSegments, diffSides, errType, closestReading} from './modules/kana.js';
 import {canon, BY_WORD, pool, ordered} from './modules/deck.js';
 import {LANG, ART, THEME, S, CH, view, phase, chPhase, total, Q, cur, lastCard, lastResult, missed,
@@ -8,401 +8,26 @@ import {LANG, ART, THEME, S, CH, view, phase, chPhase, total, Q, cur, lastCard, 
   wordRec, inReview, atAnswer, atQuiz, cardShown, resultShown, practiceSubView, isView,
   chReady, chAccuracy, chDue, chExpired, asCur, addMissed, recordAnswer, resetStats,
   saveSession, restoreSession, write} from './modules/state.js';
-// FSRS 的入口（fsrs / generatorParameters / createEmptyCard / Rating / State）供错词复习用：
-// 首次答错建卡，复习作答按 Good / Again 推进到期时间。
+// 服务层：文案与语言（msg/fmt/countText、英文义项对齐、外壳文案应用）、主题与视觉风格、
+// 调度卡（只读查询 + 答错入队/复习评分两个写入口）、录音播放与语音合成。
+import {msg, fmt, countText, DASH, senseEn, headText, senseSentence, renderNav, applyLang,
+  setLang as setLangText, cycleLang as cycleLangText} from './modules/i18n.js';
+import {applyTheme, setTheme, cycleTheme, applyArt, setArt} from './modules/theme.js';
+import {dueKeys, dueCount, cardOf, allCards, rememberWrong, revJudge} from './modules/fsrs.js';
+import {stop, playWord, prefetchWord, say, playSeq, noJaVoice} from './modules/audio.js';
+// State 供待复习清单的四组状态名使用（清单分组在视图层）。
 
-// ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
-const I18N = {
-  zh: {
-    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', artLabel:'视觉风格开关', artName:'二次元风格',
-    // 导航条三个图标开关的可读名称与提示；主题名随三态变化
-    themeSystem:'主题：跟随系统', themeLight:'主题：浅色', themeDark:'主题：深色',
-    themeNextSystem:'点击切换到跟随系统', themeNextLight:'点击切换到浅色', themeNextDark:'点击切换到深色',
-    artTitle:'切换视觉风格',
-    // 语言单按钮：可读名称说当前界面语言，提示说下一次点击切到哪种语言
-    langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
-    langZhTitle:'点击切换到中文', langEnTitle:'点击切换到英文',
-    // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
-    navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
-    tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
-    howTitle:'怎么练',
-    howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
-    howStep2:'回车提交；这个词的任一读音答对就算通过。',
-    howStep3:'答完会列出全部读音、释义和例句；再按一次回车进入下一题。',
-    howTip:'输入 {s} 跳过、{d} 本轮不再出现；进度会自动保存，刷新后可继续。',
-    githubLink:'在 GitHub 上查看源码',
-    githubLabel:'在 GitHub 上查看源码（在新标签页打开）',
-    scopeLegend:'词条范围',
-    scopeKanji:'只含汉字的词（去掉纯假名词条）',
-    scopeRead:'读音不超过 3 个',
-    scopeLen:'词长不超过 4 个字',
-    scopeHint:'符合条件 {n} 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致。',
-    setupLegend:'出题方式',
-    orderFreq:'优先未答对过的词，再按频率', orderRand:'随机',
-    countUnit:'{n} 题', countAll:'全部',
-    autoLabel:'答完自动朗读读音和例句',
-    ttsVoiceHint:'自动朗读需要设备装有日语语音；缺少时会按默认语音朗读，发音可能不准。',
-    resume:'继续上一轮 · 已完成 {done} / {total}',
-    restartNew:'放弃进度，开始新一轮 · {n} 题',
-    start:'开始 · {n} 题',
-    progress:'已完成 {done} / {total}，剩余 {left}',
-    quizPrompt:'打出读音（平假名或片假名），回车提交',
-    readingLabel:'读音',
-    readingPlaceholder:'平假名或片假名',
-    submit:'提交',
-    skip:'跳过（输入 s）',
-    drop:'不再出现（输入 d）',
-    backHome:'返回设置（进度会保留）',
-    verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
-    sealOk:'正', sealBad:'误', sealSkip:'跳',
-    yourAnswerLabel:'你的答案：',
-    // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
-    readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
-    playReading:'播放读音', readSentence:'朗读例句',
-    // 判定页纠错反馈：罗马字三态与「错在哪」
-    romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
-    romaHint:'判定页是否显示罗马字读音。',
-    // Nadeshiko 深链：把词头送到日语例句库，只在练习与复习的判定页、以及练习结算的错词里出现
-    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句',
-    nadeHint:'想知道这个词在动画里怎么用？',
-    nadeNote:'每次会在新标签打开，建议用完关闭。',
-    nadeLabel:'在 Nadeshiko 查看「{word}」的例句（在新标签页打开）',
-    fixTitle:'错在哪', fixTyped:'你打的：', fixShould:'应为：',
-    fixRoma:'罗马字：{roma}',
-    errLong:'长音', errSokuon:'促音', errDaku:'浊音', errHandaku:'半浊音',
-    errYouon:'拗音', errSeion:'清音',
-    errExpect:'{type}：这里应该是 {kana}', errExtra:'{type}：这里多了一个 {kana}',
-    errMissing:'{type}：这里少了一个 {kana}',
-    next:'下一题', seeResults:'查看结果',
-    doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
-    reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
-    // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
-    reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
-    reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
-    // 读屏播报（#live）：待复习数量的变化、复习开始与复习结束，页面上不显示
-    // reviewDueJoin 把判定文案与数量变化拼成一次播报（「答对了：…。待复习 0 个」）
-    reviewDueChanged:'待复习 {n} 个', reviewStartAnnounce:'开始复习',
-    reviewBackAnnounce:'复习结束，待复习 {n} 个', reviewDueJoin:'。',
-    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答。
-    // 差异文案按出稿契约 §2.5：判定写「下次再见约 N 天」、末条按钮「查看本次结果」，
-    // 结算标题「复习完成」且摘要只报本次答对/答错条数。
-    reviewProgress:'复习 {done}/{total}', reviewNext:'下次再见约 {n} 天',
-    reviewDoneTitle:'复习完成', reviewDoneSummary:'答对 {k} 条，答错 {b} 条。',
-    reviewBack:'返回统计', reviewSeeResults:'查看本次结果',
-    // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
-    reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
-    reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
-    // 清单每行的到期标记：过去的天数向下取整，不足一天只说「已到期」
-    reviewOverdueDays:'已到期 {n} 天', reviewDueNow:'已到期',
-    reviewPlay:'播放读音',
-    practiceAgain:'再练一轮', backToSettings:'返回设置',
-    statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
-    statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
-    statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
-    statsRoundRedo:'错词重做次数',
-    statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
-    statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
-    masteryOk:'答对', masteryBad:'答错',
-    statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
-    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页',
-    statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
-    statsClearConfirm:'确认清空', statsClearCancel:'取消',
-    chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
-    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'结束',
-    chAccOn:'正确率达到', chAccEnd:'结束', chMinutes:'{n} 分钟',
-    chNeed:'至少设置一项结束条件。', chStart:'开始自由挑战', chEnd:'结束挑战',
-    chProgress:'已答 {n} 题 · 答对 {k} 题', chRemaining:'剩余',
-    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{t}', chCondAcc:'正确率 {p}%',
-    chDoneTitle:'挑战结束',
-    chReasonCount:'已答满 {n} 题，本次挑战结束。', chReasonTime:'时间到，本次挑战结束。',
-    chReasonAcc:'正确率达到 {p}%，本次挑战结束。', chReasonManual:'已手动结束本次挑战。',
-    chDoneTotal:'本次题数', chDoneOk:'答对', chDoneBad:'答错', chDoneSkip:'跳过',
-    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
-  },
-  en: {
-    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', artLabel:'Visual style', artName:'Anime style',
-    themeSystem:'Theme: System', themeLight:'Theme: Light', themeDark:'Theme: Dark',
-    themeNextSystem:'Click to switch to System', themeNextLight:'Click to switch to Light', themeNextDark:'Click to switch to Dark',
-    artTitle:'Switch visual style',
-    langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
-    langZhTitle:'Click to switch to Chinese', langEnTitle:'Click to switch to English',
-    navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
-    tallyNone:'Not started', tally:'{n} answered · {p}% correct',
-    howTitle:'How it works',
-    howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
-    howStep2:'Press Enter. Any accepted reading of the word counts as correct.',
-    howStep3:'After each answer, every reading, meaning and example sentence is listed. Press Enter again for the next word.',
-    howTip:'Type {s} to skip, or {d} to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
-    githubLink:'View source on GitHub',
-    githubLabel:'View source on GitHub (opens in a new tab)',
-    scopeLegend:'Deck scope',
-    scopeKanji:'Only words that contain kanji (drop kana-only entries)',
-    scopeRead:'At most 3 readings',
-    scopeLen:'Of at most 4 characters',
-    scopeHint:'{n} words match. The first three filters mirror the JPDB Daijirin 1000 test.',
-    setupLegend:'Question set',
-    orderFreq:'Least-answered words first, then by frequency', orderRand:'Random',
-    countUnit:'{n} questions', countAll:'All',
-    autoLabel:'Read the readings and example sentences aloud after answering',
-    ttsVoiceHint:'Automatic reading needs a Japanese voice installed; without one, sentences are read by the default voice and may sound off.',
-    resume:'Resume last round · {done} of {total} done',
-    restartNew:'Discard progress and start a new round · {n} questions',
-    start:'Start · {n} questions',
-    progress:'{done} of {total} done, {left} left',
-    quizPrompt:'Type the reading (hiragana or katakana), then press Enter',
-    readingLabel:'Reading',
-    readingPlaceholder:'Hiragana or katakana',
-    submit:'Submit',
-    skip:'Skip (type s)',
-    drop:'Skip for this round (type d)',
-    backHome:'Back to settings (progress is kept)',
-    verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
-    sealOk:'OK', sealBad:'X', sealSkip:'–',
-    yourAnswerLabel:'Your answer: ',
-    readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
-    playReading:'Play reading', readSentence:'Read the sentence',
-    romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
-    romaHint:'Whether the verdict page shows the romaji reading.',
-    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More',
-    nadeHint:'Want to see how this word is used in anime?',
-    nadeNote:'Opens in a new tab each time — close it when you are done.',
-    nadeLabel:'See example sentences for "{word}" on Nadeshiko (opens in a new tab)',
-    fixTitle:'What went wrong', fixTyped:'You typed: ', fixShould:'Expected: ',
-    fixRoma:'Romaji: {roma}',
-    errLong:'Long vowel', errSokuon:'Geminate', errDaku:'Voiced', errHandaku:'Semi-voiced',
-    errYouon:'Contracted', errSeion:'Unvoiced',
-    errExpect:'{type}: should be {kana}', errExtra:'{type}: extra {kana}',
-    errMissing:'{type}: missing {kana}',
-    next:'Next', seeResults:'See results',
-    doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
-    reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
-    reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
-    reviewEmpty:'Practice a round first — words you get wrong show up here.',
-    // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
-    reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
-    reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
-    // 复习答题页：1 天用单数，其余用复数；英文文案与中文 §2.5 对齐，已确认定稿。
-    reviewProgress:'Review {done}/{total}',
-    reviewNextOne:'See you again in about {n} day', reviewNext:'See you again in about {n} days',
-    reviewDoneTitle:'Review complete',
-    reviewDoneSummary:'{k} correct, {b} wrong.',
-    reviewBack:'Back to stats', reviewSeeResults:'See these results',
-    reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
-    reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
-    reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
-    reviewPlay:'Play reading',
-    practiceAgain:'Practice again', backToSettings:'Back to settings',
-    statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
-    statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
-    statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
-    statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
-    statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
-    statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
-    masteryOk:'Correct', masteryBad:'Wrong',
-    statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
-    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}',
-    statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
-    statsClearConfirm:'Clear everything', statsClearCancel:'Cancel',
-    chLegend:'Free challenge', chLede:'Questions keep coming; there is no fixed length. Set at least one way to finish, and you can end the challenge whenever you like. Results count towards your all-time stats and word mastery, but progress is not saved.',
-    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'',
-    chAccOn:'Stop at', chAccEnd:'accuracy', chMinuteOne:'{n} minute', chMinutes:'{n} minutes',
-    chNeed:'Set at least one way to finish.', chStart:'Start free challenge', chEnd:'End challenge',
-    chProgress:'Answered {n} · correct {k}', chRemaining:'Left',
-    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{t}', chCondAcc:'{p}% accuracy',
-    chDoneTitle:'Challenge complete',
-    chReasonCount:'Reached {n} questions.', chReasonTime:'Time is up.',
-    chReasonAcc:'Reached {p}% accuracy.', chReasonManual:'You ended the challenge.',
-    chDoneTotal:'Questions', chDoneOk:'Correct', chDoneBad:'Wrong', chDoneSkip:'Skipped',
-    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again'
-  }
-};
-// 主题组合挂在 body 上：documentElement 的旧 data-art 色值规则由清理工单再删，互不影响。
-const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-const wantsDark = () => THEME === 'dark' || (THEME === 'system' && !!(DARK_QUERY && DARK_QUERY.matches));
-// 主题开关的图标与可读名称：跟随系统用显示器、浅色用太阳、深色用月亮
-const THEME_ICON = {
-  system:'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
-  light:'<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>',
-  dark:'<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
-};
-const THEME_NAME_KEY = {system:'themeSystem', light:'themeLight', dark:'themeDark'};
-// title 描述「下一次点击会切到哪态」，因此按当前态映射到下一态的提示文案
-const THEME_NEXT_KEY = {system:'themeNextLight', light:'themeNextDark', dark:'themeNextSystem'};
-const THEME_ORDER = ['system', 'light', 'dark'];
-// 主题色元信息取当前组合 computed --surface：单点权威在 CSS/令牌，外壳只写 JS 启动前的兜底值。
-function applyTheme(){
-  const combo = ART + '-' + (wantsDark() ? 'dark' : 'light');
-  document.body.setAttribute('data-ui-theme', combo);
-  const meta = $('meta[name="theme-color"]');
-  if (meta) {
-    const surface = getComputedStyle(document.body).getPropertyValue('--surface').trim();
-    if (surface) meta.setAttribute('content', surface);
-  }
-  const b = $('#theme-btn');
-  if (!b) return;
-  b.setAttribute('aria-label', msg(THEME_NAME_KEY[THEME]));
-  b.setAttribute('title', msg(THEME_NEXT_KEY[THEME]));
-  b.innerHTML = THEME_ICON[THEME];
-}
-function setTheme(theme){
-  if (theme !== 'system' && theme !== 'light' && theme !== 'dark') return;
-  write.theme(theme);
-  applyTheme();
-}
-function cycleTheme(){
-  setTheme(THEME_ORDER[(THEME_ORDER.indexOf(THEME) + 1) % THEME_ORDER.length]);
-}
-// 跟随系统态要在系统深浅变化时实时换色；手动固定态不受影响。
-if (DARK_QUERY) {
-  const onSchemeChange = () => { if (THEME === 'system') applyTheme(); };
-  if (DARK_QUERY.addEventListener) DARK_QUERY.addEventListener('change', onSchemeChange);
-  else if (DARK_QUERY.addListener) DARK_QUERY.addListener(onSchemeChange);
-}
-// 文案查表：msg 取一条，fmt 再替换 {name} 占位符
-const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
-const fmt = (k, vars) => {
-  let s = msg(k);
-  for (const name in (vars || {})) s = s.split('{' + name + '}').join(String(vars[name]));
-  return s;
-};
-// 单复数文案：中文没有单复数，表里只留复数键；有单数键的语言（英文）按 n 选择
-const countText = (oneKey, manyKey, n) =>
-  fmt(n === 1 && I18N[LANG][oneKey] !== undefined ? oneKey : manyKey, {n});
-
-// 导航项的文案键与视图名的对应关系（与界面语言无关）
-const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
-
-// 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
-// 所以点当前项既不会重绘、也不会把滚动位置带回顶部
-function renderNav(){
-  const nav = $('#nav');
-  if (!nav) return;
-  nav.setAttribute('aria-label', msg('navLabel'));
-  for (const b of nav.querySelectorAll('[data-view]')) {
-    b.textContent = msg(NAV_KEY[b.dataset.view]);
-    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
-  }
-}
-
-// 切换视觉风格：令牌随属性层叠，图标按钮的可读名称与提示在这里同步
-function applyArt(){
-  document.documentElement.setAttribute('data-art', ART);
-  // 视觉风格是主题组合的一维：切风格时同步重算 body 上的四值组合。
-  applyTheme();
-  const b = $('#art-btn');
-  if (!b) return;
-  b.setAttribute('aria-pressed', String(ART === 'anime'));
-  b.setAttribute('aria-label', msg('artLabel'));
-  b.setAttribute('title', msg('artTitle'));
-  // 调色板图标之外的文字只放在 sr-only 里，供读屏与无样式回退，不占导航宽度
-  const name = b.querySelector('.sr-only');
-  if (name) name.textContent = msg('artName');
-}
-function setArt(art){
-  if (art !== 'anime' && art !== 'paper') return;
-  write.art(art);
-  applyArt();
-}
-function applyLang(){
-  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
-  document.title = msg('title');
-  $('#title').textContent = msg('h1');
-  $('#sub').textContent = msg('sub');
-  // 单枚语言按钮：可见字形、可读名称与提示都描述当前界面语言，提示兼说下一次点击的动作。
-  const langBtn = $('#lang-btn');
-  if (langBtn) {
-    const zh = LANG === 'zh';
-    langBtn.textContent = zh ? '中' : 'A';
-    langBtn.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
-    langBtn.setAttribute('title', msg(zh ? 'langEnTitle' : 'langZhTitle'));
-  }
-  // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
-  const gh = $('#gh-link'), ghText = $('#gh-text');
-  gh.setAttribute('aria-label', msg('githubLabel'));
-  ghText.textContent = msg('githubLink');
-  applyArt();
-  renderNav();
-}
-
-// 切换语言只重绘当前视图：题目、会话、统计、朗读状态都不动
-function setLang(lang){
-  if (lang !== 'zh' && lang !== 'en') return;
-  if (lang !== LANG) write.lang(lang);
-  const typed = $('#in') ? $('#in').value : null;
-  applyLang();
-  draw();
-  // live region 里可能还留着上一语言的判定文案，切语言时一起换掉
-  const live = $('#live');
-  if (live && live.textContent) live.textContent = liveText();
-  if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
-}
-// 语言开关是循环按钮：点一次按当前界面语言取反，与主题/风格开关的循环钩子同名同形
-function cycleLang(){
-  setLang(LANG === 'zh' ? 'en' : 'zh');
-}
-
-// ---- 错词复习的调度卡（kaishi-fsrs）：只存卡，复习进度留在 kaishi-session
-// 形状 {v:1, cards:{规范词头:{due, stability, difficulty, elapsed_days, scheduled_days,
-// learning_steps, reps, lapses, state, last_review}}}；日期一律存 epoch 毫秒，读取兼容 ISO 字符串。
-// fuzz 关掉：到期天数要可复现，否则同一份数据每次算出不同的 due。
-const FS_V = 1;
-const FSRS = fsrs(generatorParameters({enable_fuzz: false}));
-const asDate = v => { const ms = typeof v === 'number' ? v : Date.parse(String(v)); return Number.isFinite(ms) ? new Date(ms) : null; };
-const asNum = v => Number.isFinite(Number(v)) ? Number(v) : 0;
-// 读回来的一张卡：没有可用的 due 就是坏数据，整张丢掉，不抛错
-function asCard(raw){
-  if (!raw || typeof raw !== 'object') return null;
-  const due = asDate(raw.due);
-  if (!due) return null;
-  return {due, stability: asNum(raw.stability), difficulty: asNum(raw.difficulty),
-    elapsed_days: asNum(raw.elapsed_days), scheduled_days: asNum(raw.scheduled_days),
-    learning_steps: asNum(raw.learning_steps), reps: asNum(raw.reps), lapses: asNum(raw.lapses),
-    state: asNum(raw.state), last_review: asDate(raw.last_review) || undefined};
-}
-const outCard = c => ({due: c.due.getTime(), stability: c.stability, difficulty: c.difficulty,
-  elapsed_days: c.elapsed_days || 0, scheduled_days: c.scheduled_days, learning_steps: c.learning_steps,
-  reps: c.reps, lapses: c.lapses, state: c.state,
-  last_review: c.last_review ? c.last_review.getTime() : null});
-// 键一律是规范词头：异形词留下的多条旧记录归并到同一张卡，进展更多的那张留下
-function loadCards(raw){
-  const cards = new Map();
-  const src = (raw && typeof raw === 'object' && raw.cards && typeof raw.cards === 'object') ? raw.cards : {};
-  for (const key of Object.keys(src)) {
-    const card = asCard(src[key]);
-    if (!card) continue;
-    const k = canon(key), prev = cards.get(k);
-    if (!prev || card.reps > prev.reps) cards.set(k, card);
-  }
-  return cards;
-}
-let FS = loadCards(LS.g('kaishi-fsrs', null));
-const saveCards = () => LS.s('kaishi-fsrs', {v: FS_V, cards: Object.fromEntries([...FS].map(([k, c]) => [k, outCard(c)]))});
-// 待复习数量的唯一口径：词表里有这个词条、且 due <= 现在 的卡数。
-// 统计入口的徽标、待复习清单与复习题目池都从这里取，三者不会各自算出不同的数。
-// 词表里查不到的孤儿卡（旧版本留下的异形词键、词表改动后的死键）不计入：
-// 清单点不开、复习也出不了这道题，让它们留下只会出现「徽标 > 0 却无题可做」。
-const dueKeys = () => [...FS]
-  .filter(([k, c]) => BY_WORD.has(k) && c.due.getTime() <= Date.now())
-  .map(([k]) => k);
-const dueCount = () => dueKeys().length;
-
-// 答错即入队：新词条建空卡后按 Again 评一次，已有卡只更新它（不新建第二张）。
-// 两种情况都把 due 拉回当前时间，这样数量立刻 +1、该词仍待复习。
-function rememberWrong(d){
-  const key = canon(d.w), now = new Date();
-  const next = FSRS.next(FS.get(key) || createEmptyCard(now), now, Rating.Again).card;
-  next.due = now;
-  FS.set(key, next);
-  saveCards();
-}
+// ---- 视图与流程：渲染表、练习/自由挑战/复习的状态机、入口事件与启动。
+// 依赖方向：视图 → 文案/主题/调度卡/音频服务层与状态层；不反向。
+// 调度卡读写与待复习数量在 modules/fsrs.js：只读查询 dueKeys/dueCount/cardOf/allCards，
+// 写入口 rememberWrong（答错入队）与 revJudge（复习评分）。
 
 // ---- 错词复习：统计视图内的模式
 // 题目池只取当前到期的卡（与 dueCount 同一口径）：答对按 Good 推后，答错按 Again 拉回当前。
 // 到期快照按 due 升序，同 due 按词频：先考最早该复习的词，同一天的先考更常用的
 function startReview(){
   const keys = dueKeys()
-    .sort((a, b) => (FS.get(a).due - FS.get(b).due) ||
+    .sort((a, b) => (cardOf(a).due - cardOf(b).due) ||
       (BY_WORD.get(a).f - BY_WORD.get(b).f) || (a < b ? -1 : a > b ? 1 : 0));
   if (!keys.length) return;
   stop();
@@ -415,34 +40,19 @@ function startReview(){
 
 // 复习作答：照常写累计统计与词条掌握度（与练习一致），再单独推进这张调度卡。
 // 答对保留 FSRS 给的 due；答错把 due 拉回当前，保证该词仍待复习、数量不因此减少。
-function revJudge(ok, typed){
-  const d = cur.d, key = canon(d.w), now = new Date();
-  rev.last = key;
-  rev.lr = {kind: 'ans', ok, typed};
-  if (ok) rev.ok++; else rev.bad++;
-  recordAnswer(d, ok);
-  const nextCard = FSRS.next(FS.get(key) || createEmptyCard(now), now, ok ? Rating.Good : Rating.Again).card;
-  if (!ok) nextCard.due = now;
-  FS.set(key, nextCard);
-  saveCards();
-  write.review({revPhase: 'answer'});
-  draw(true);
-}
-
 // 「下次复习：X 天后」：按天向上取整、至少 1 天，只是展示口径，不改卡上的真实 due
 function reviewDays(){
-  const card = rev && rev.last ? FS.get(canon(rev.last)) : null;
+  const card = rev && rev.last ? cardOf(canon(rev.last)) : null;
   if (!card) return 1;
   return Math.max(1, Math.ceil((card.due.getTime() - Date.now()) / 86400000));
 }
 
 function revNext(){
   stop();
-  rev.i++;
-  rev.lr = null;
-  if (rev.i >= rev.total) { write.review({revPhase: 'done'}); rev.last = null; return draw(); }
-  write.round({cur: asCur(BY_WORD.get(rev.keys[rev.i]))});
-  write.review({revPhase: 'quiz'});
+  const nextI = rev.i + 1;
+  if (nextI >= rev.total) { write.review({rev: {...rev, i: nextI, last: null, lr: null}, revPhase: 'done'}); return draw(); }
+  write.round({cur: asCur(BY_WORD.get(rev.keys[nextI]))});
+  write.review({rev: {...rev, i: nextI, lr: null}, revPhase: 'quiz'});
   draw();
 }
 
@@ -467,7 +77,7 @@ function start(){
 
 function judge(ok, typed){
   // 复习是统计视图内的模式，作答走自己的判定：不碰本轮队列、错词回顾与首次答对计数
-  if (inReview()) return revJudge(ok, typed);
+  if (inReview()) { revJudge(ok, typed); return draw(true); }
   if (view === 'challenge') return chJudge(ok, typed);
   write.round({lastCard: cur.d, lastResult: {kind:'ans', ok, typed}});
   recordAnswer(cur.d, ok);
@@ -513,87 +123,7 @@ function next(){
   draw();
 }
 
-// ---- audio: deck recordings first, browser speech for example sentences and fallbacks
-let seq = 0, curAudio = null;
-const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
-const wait = ms => new Promise(r => setTimeout(r, ms));
-// 录音地址：按义项的 key 拼出 assets/audio/<key>.mp3，答题揭晓时才按需请求
-const audioUrl = r => 'assets/audio/' + r[6] + '.mp3';
-function playWord(r){
-  return new Promise(res => {
-    if (r[6] == null) return res(false);
-    const a = new Audio(audioUrl(r)); curAudio = a;
-    a.onended = () => res(true); a.onerror = () => res(false);
-    a.play().catch(() => res(false));
-  });
-}
-// 预取：新题出现时先把首段录音拉进缓存，揭晓时再播就不用等网络
-const prefetched = new Set();
-function prefetchWord(d){
-  const r = d && d.r && d.r[0];
-  if (!r || r[6] == null) return;
-  const src = audioUrl(r);
-  if (prefetched.has(src)) return;
-  prefetched.add(src);
-  // 只是预热缓存：失败不影响揭晓时的播放（那时会再取一次）
-  fetch(src, {cache: 'force-cache'}).catch(() => prefetched.delete(src));
-}
-// ---- 语音合成：例句与读音兜底走系统 TTS
-// Android 等平台的 getVoices() 常要等 voiceschanged 事件才填充：朗读发起时
-// 语音表还没好就直接说，会落到系统默认语音——中文设备没装日语语音包时，
-// 日语例句就被按中文发音读。语音表未就绪时先短暂等待，就绪后按内容语言选语音。
-let voices = [], voicesLoaded = false, voiceWaiters = [];
-const refreshVoices = () => {
-  if (!('speechSynthesis' in window)) return;
-  voices = speechSynthesis.getVoices() || [];
-  if (voices.length && !voicesLoaded) {
-    voicesLoaded = true;
-    voiceWaiters.forEach(fn => fn());
-    voiceWaiters = [];
-  }
-};
-refreshVoices();
-if ('speechSynthesis' in window && typeof speechSynthesis.addEventListener === 'function') {
-  speechSynthesis.addEventListener('voiceschanged', refreshVoices);
-}
-// 语音表按基础语言匹配：'ja-JP'、'ja_JP'、'ja' 都算日语
-const baseLang = l => String(l || '').split(/[-_]/)[0].toLowerCase();
-const pickVoice = lang => voices.find(v => baseLang(v.lang) === baseLang(lang)) || null;
-// 设备装了语音但没有日语语音时：自动朗读退回默认语音（发音不准），首页给出提示
-const noJaVoice = () => !!voices.length && !pickVoice('ja');
-// 语音表一直不填充时最多等 1.2s，超时按 utterance 的 lang 硬说
-const whenVoices = () => new Promise(res => {
-  if (voicesLoaded || !('speechSynthesis' in window)) return res();
-  const t = setTimeout(res, 1200);
-  voiceWaiters.push(() => { clearTimeout(t); res(); });
-});
-function say(text, lang = 'ja-JP'){
-  return new Promise(res => {
-    if (!text || !('speechSynthesis' in window)) return res();
-    whenVoices().then(() => {
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = lang; u.rate = 0.9;
-      const v = pickVoice(lang);
-      if (v) u.voice = v;
-      const f = () => res();
-      u.onend = f; u.onerror = f;
-      setTimeout(f, 1500 + text.length * 300);
-      speechSynthesis.speak(u);
-    });
-  });
-}
-async function playSeq(card){
-  const my = seq, alive = () => my === seq;
-  for (let k = 0; k < card.r.length && alive(); k++) {
-    const r = card.r[k];
-    if (!(await playWord(r)) && alive()) await say(plain(r[0]));
-    await wait(350);
-  }
-  for (let k = 0; k < card.r.length && alive(); k++) {
-    const sentence = senseSentence(card, k);
-    if (sentence) { await say(plain(sentence), LANG === 'en' ? 'en-US' : 'ja-JP'); await wait(300); }
-  }
-}
+// 录音播放、预取与语音合成在 modules/audio.js（stop / playWord / say / prefetchWord / playSeq）。
 
 // ---- 自由挑战：连续出题、不设固定轮次；结果进累计统计与掌握度，但不写续玩会话
 function chConditionsText(){
@@ -807,19 +337,7 @@ ${answerFieldsHTML()}
 ${keys}`;
 }
 
-// 英文义项按读音对齐到中文义项；对不上时退回同下标，仍没有就是缺失
-const DASH = '—';
-const normReading = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/\s/g, '');
-function senseEn(d, k){
-  const list = d.e || [];
-  if (!list.length) return null;
-  const key = normReading(d.r[k] && d.r[k][0]);
-  const byReading = key && list.find(s => normReading(s.reading) === key);
-  return byReading || list[k] || null;
-}
-// 词头与例句的来源按界面语言选择：英文模式优先英文牌组的 ew / e.sentence，缺失时留空不回退中文
-const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
-const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
+// 英文义项对齐（senseEn）、词头与例句的语言选择（headText/senseSentence）与占位符 DASH 在 modules/i18n.js。
 
 // ---- 判定页纠错反馈：罗马字转写、差异分段与错误类型判定都在 modules/kana.js。
 // 编辑距离与 LCS：kana 串都很短，O(n*m) 足够；只用来挑最接近的受容读音与标差异
@@ -1048,7 +566,7 @@ function dueMarkHTML(key, due){
 function reviewListHTML(){
   const due = new Set(dueKeys());
   const groups = REVIEW_GROUPS.map(g => ({...g, rows: []}));
-  for (const [key, card] of FS) {
+  for (const [key, card] of allCards()) {
     if (!due.has(key)) continue;
     const d = BY_WORD.get(key);
     // state 认不出来的旧数据归到「待复习」，免得到期词条从清单里漏掉
@@ -1213,7 +731,16 @@ document.addEventListener('click', e => {
   const tb = e.target.closest('[data-theme-toggle]');
   if (tb) return cycleTheme();
   const lb = e.target.closest('[data-lang-toggle]');
-  if (lb) return cycleLang();
+  if (lb) {
+    cycleLangText();
+    applyArt();
+    const typed = $('#in') ? $('#in').value : null;
+    draw();
+    const live = $('#live');
+    if (live && live.textContent) live.textContent = liveText();
+    if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
+    return;
+  }
   const ab = e.target.closest('[data-art-toggle]');
   if (ab) return setArt(ART === 'anime' ? 'paper' : 'anime');
   // 导航项：点当前项是 no-op（不重绘、不动滚动位置），gotoView 自己判重
@@ -1290,4 +817,5 @@ document.addEventListener('keydown', e => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) chEndIfExpired(); });
 restoreSession();
 applyLang();
+applyArt();
 draw();

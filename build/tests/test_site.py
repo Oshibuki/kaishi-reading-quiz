@@ -65,9 +65,13 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
                 'assets/deck.js',
+                'assets/modules/audio.js',
                 'assets/modules/deck.js',
+                'assets/modules/fsrs.js',
+                'assets/modules/i18n.js',
                 'assets/modules/kana.js',
                 'assets/modules/state.js',
+                'assets/modules/theme.js',
                 'assets/modules/util.js',
                 'assets/vendor/fsrs.esm.js',
                 'index.html',
@@ -99,7 +103,8 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotIn('const DECK=', app, 'DECK 应由词表访问模块导入，不再内联')
             self.assertNotIn('AUDIO', app, '脚本里不应残留 AUDIO 映射（单文件构建已删除）')
             self.assertNotIn('data:audio', app, '脚本里不应出现 base64 录音')
-            self.assertIn("'assets/audio/'", app, '录音应按需从 assets/audio/ 取')
+            audio_mod = (out / 'assets' / 'modules' / 'audio.js').read_text(encoding='utf-8')
+            self.assertIn("'assets/audio/'", audio_mod, '录音应按需从 assets/audio/ 取')
 
     def test_deck_module_exports_the_deck_and_the_alias_table(self):
         """deck.js 是数据的唯一出口：DECK 与源数据一致，ALIASES 来自构建里的别名表，且没有 AUDIO。"""
@@ -200,8 +205,10 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((audio / '4.mp3').read_bytes(), MP3 + b'4')
             self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
             for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
-                        'assets/modules/deck.js', 'assets/modules/kana.js',
-                        'assets/modules/state.js', 'assets/modules/util.js',
+                        'assets/modules/audio.js', 'assets/modules/deck.js',
+                        'assets/modules/fsrs.js', 'assets/modules/i18n.js',
+                        'assets/modules/kana.js', 'assets/modules/state.js',
+                        'assets/modules/theme.js', 'assets/modules/util.js',
                         'assets/vendor/fsrs.esm.js'):
                 self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
 
@@ -224,7 +231,9 @@ class SiteCommandTest(unittest.TestCase):
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
             deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertIn('const I18N', app, '页面文案表应按 ADR-0001 命名为 I18N')
+            self.assertIn('const I18N',
+                          (out / 'assets' / 'modules' / 'i18n.js').read_text(encoding='utf-8'),
+                          '页面文案表应按 ADR-0001 命名为 I18N')
             self.assertNotIn('STRINGS', app, '不应再有 STRINGS 这份文案表')
             self.assertIn('"連れて来る":"連れてくる"', deck_js,
                           '别名表应由构建注入到数据模块里')
@@ -278,7 +287,8 @@ class SiteCommandTest(unittest.TestCase):
             app_path = out / 'assets' / 'app.js'
             app = app_path.read_text(encoding='utf-8')
 
-            self.assertIn("from './vendor/fsrs.esm.js'", app,
+            self.assertIn("from '../vendor/fsrs.esm.js'",
+                          (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8'),
                           '调度器应从 assets/vendor/ 下的相对路径导入')
             self.assertNotIn('/*__FSRS__*/', app, '调度器占位符应被导入语句替换')
 
@@ -294,8 +304,10 @@ class SiteCommandTest(unittest.TestCase):
 
             # 拆分出的模块同样只能相对引用产物内的文件
             modules = sorted((out / 'assets' / 'modules').glob('*.js'))
-            self.assertEqual([p.name for p in modules], ['deck.js', 'kana.js', 'state.js', 'util.js'],
-                             '产物应含拆分出的词表访问、共享状态与两个纯函数模块')
+            self.assertEqual([p.name for p in modules],
+                             ['audio.js', 'deck.js', 'fsrs.js', 'i18n.js', 'kana.js',
+                              'state.js', 'theme.js', 'util.js'],
+                             '产物应含拆分出的文案、主题、调度卡、音频模块与词表/状态/纯函数模块')
             for module in modules:
                 for spec in re.findall(r"""from\s*['"]([^'"]+)['"]""",
                                        module.read_text(encoding='utf-8')):
@@ -312,18 +324,25 @@ class SiteCommandTest(unittest.TestCase):
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            fsrs_mod = (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8')
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
-            imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\./vendor/fsrs\.esm\.js'""", app)
+            imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\.\./vendor/fsrs\.esm\.js'""", fsrs_mod)
             self.assertEqual(len(imported), 1, '应恰好有一条从 vendor 导入的语句')
 
             names = [n.strip() for n in imported[0].split(',') if n.strip()]
-            self.assertEqual(names, ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating', 'State'],
-                             '页面只需要这五个入口：建参数、建卡、两档评分与状态枚举')
+            self.assertEqual(names, ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating'],
+                             '调度卡模块只需这四个入口：建参数、建卡、两档评分')
+
+            # State 由 app.js 直接从 vendor 导入（用于待复习清单的四组状态名）
+            app_imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\./vendor/fsrs\.esm\.js'""", app)
+            self.assertEqual(len(app_imported), 1, 'app.js 应恰好有一条从 vendor 导入的语句')
+            app_names = [n.strip() for n in app_imported[0].split(',') if n.strip()]
+            self.assertEqual(app_names, ['State'], 'app.js 只需 State：状态枚举用于清单分组')
 
             vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
             exported = {n.strip().rstrip(',') for n in vendor.rsplit('export {', 1)[1]
                         .split('}', 1)[0].split('\n') if n.strip()}
-            for name in names:
+            for name in names + app_names:
                 self.assertIn(name, exported, f'vendor 产物应导出 {name}')
 
     def test_shipped_page_is_structure_only(self):
