@@ -107,3 +107,8 @@
 - [x] **回顾页「更多例句」悬停提示重复**（2026-12-09 用户提出并拍板）
   - 完成：`build/modules/practice.js` 的 `nadeHTML` 去掉 `title` 属性——判定页与回顾页的例句链接都不再弹悬停提示；「在新标签页打开」由判定页整页可见的 `.nade-note` 说明承担，回顾页不再添加提示。`aria-label` 保留，读屏用户仍能听到完整说明。
   - 验证：`KAISHI_TEST_PORT=4495 npm run check` → 62 构建用例 OK + 385 浏览器用例 passed（含 nadeshiko.spec.ts 6 条），提交 `0df9946`。
+
+- [x] **UI 元素语义重复 lint 规则**（2026-12-09 用户要求：上条教训固化为构建期校验）
+  - 完成：`build/build.py` 新增 `check_ui_no_redundant_titles`——`index.html` 与各模块里，元素 `title` 与 `aria-label` 同值、或 `title` 与元素紧跟的可见文本同值即构建失败；接入 `site_outputs` 校验链。`build/tests/test_site.py` 配两条用例：真实源码无违规 + 变异验证（注入违规必红）。
+  - 验证：`KAISHI_TEST_PORT=4501 npm run check` → 74 构建用例 OK（72+2）+ 395 浏览器用例 passed，提交 `af6ae77`。
+  - 沉淀：规则已写入 `~/.codebuddy/agents/isolated-implementer.md`——实现代理被纠正时，除修代码外要把教训固化成项目构建期机械校验 + 变异用例。
