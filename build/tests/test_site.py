@@ -5,7 +5,9 @@
 """
 import json
 import os
+import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,13 @@ MP3 = b'\xff\xfb\x90\x00fake-mp3-bytes'
 
 def run_site(*args):
     cmd = [sys.executable, str(BUILD), 'site'] + [str(a) for a in args]
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+
+
+def run_build_in(td):
+    """在变异副本目录里跑构建：build.py 按自身位置找模块，副本里的变异即生效。"""
+    cmd = [sys.executable, str(Path(td) / 'build' / 'build.py'), 'site',
+           '--data', str(ROOT / 'data'), '--out', str(Path(td) / 'dist')]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
 
 
@@ -68,10 +77,12 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/modules/audio.js',
                 'assets/modules/challenge.js',
                 'assets/modules/deck.js',
+                'assets/modules/flow.js',
                 'assets/modules/fsrs.js',
                 'assets/modules/i18n.js',
                 'assets/modules/kana.js',
                 'assets/modules/practice.js',
+                'assets/modules/render.js',
                 'assets/modules/state.js',
                 'assets/modules/stats.js',
                 'assets/modules/theme.js',
@@ -92,7 +103,11 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(art, [], f'产物里不应有立绘资源，实际：{art}')
 
     def test_shipped_script_is_a_module_that_imports_deck_and_fetches_audio_by_key(self):
-        """脚本变成 ES Module：词表访问经 modules/deck.js 读取 deck.js，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。"""
+        """脚本变成 ES Module：词表访问经 modules/deck.js 读取 deck.js，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。
+
+        入口瘦身（ticket 05）后入口不再直接导入词表模块——数据访问由流程/渲染层的
+        模块经 modules/deck.js 完成，入口只做路由。
+        """
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
@@ -101,7 +116,10 @@ class SiteCommandTest(unittest.TestCase):
             deck_mod = (out / 'assets' / 'modules' / 'deck.js').read_text(encoding='utf-8')
 
             self.assertIn("import {DECK, ALIASES} from '../deck.js';", deck_mod)
-            self.assertIn("from './modules/deck.js'", app)
+            self.assertIn("from './deck.js'", (out / 'assets' / 'modules' / 'flow.js').read_text(encoding='utf-8'),
+                          '词表访问应由流程层模块完成，入口不再直接导入词表')
+            self.assertNotIn("from './modules/deck.js'", app,
+                             '入口应只做路由：不再直接导入词表模块')
             self.assertNotIn('/*__DATA__*/', app, '数据占位符应被导入语句替换')
             self.assertNotIn('const DECK=', app, 'DECK 应由词表访问模块导入，不再内联')
             self.assertNotIn('AUDIO', app, '脚本里不应残留 AUDIO 映射（单文件构建已删除）')
@@ -209,9 +227,10 @@ class SiteCommandTest(unittest.TestCase):
             self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
             for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
                         'assets/modules/audio.js', 'assets/modules/challenge.js',
-                        'assets/modules/deck.js', 'assets/modules/fsrs.js',
-                        'assets/modules/i18n.js', 'assets/modules/kana.js',
-                        'assets/modules/practice.js', 'assets/modules/state.js',
+                        'assets/modules/deck.js', 'assets/modules/flow.js',
+                        'assets/modules/fsrs.js', 'assets/modules/i18n.js',
+                        'assets/modules/kana.js', 'assets/modules/practice.js',
+                        'assets/modules/render.js', 'assets/modules/state.js',
                         'assets/modules/stats.js', 'assets/modules/theme.js',
                         'assets/modules/util.js', 'assets/vendor/fsrs.esm.js'):
                 self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
@@ -308,10 +327,10 @@ class SiteCommandTest(unittest.TestCase):
             # 拆分出的模块同样只能相对引用产物内的文件
             modules = sorted((out / 'assets' / 'modules').glob('*.js'))
             self.assertEqual([p.name for p in modules],
-                             ['audio.js', 'challenge.js', 'deck.js', 'fsrs.js', 'i18n.js',
-                              'kana.js', 'practice.js', 'state.js', 'stats.js',
-                              'theme.js', 'util.js'],
-                             '产物应含拆分出的文案、主题、调度卡、音频、视图模块与词表/状态/纯函数模块')
+                             ['audio.js', 'challenge.js', 'deck.js', 'flow.js', 'fsrs.js',
+                              'i18n.js', 'kana.js', 'practice.js', 'render.js',
+                              'state.js', 'stats.js', 'theme.js', 'util.js'],
+                             '产物应含拆分出的文案、主题、调度卡、音频、视图、渲染与流程模块与词表/状态/纯函数模块')
             for module in modules:
                 for spec in re.findall(r"""from\s*['"]([^'"]+)['"]""",
                                        module.read_text(encoding='utf-8')):
@@ -366,6 +385,81 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotIn('data:audio', page, '页面里不应有 base64 录音')
             self.assertNotIn('わたし', page, '词条数据应放在 assets/deck.js，不内联进页面')
             self.assertLess(len(page.encode('utf-8')), 100 * 1024, '页面应远小于 100 KB')
+
+
+class ModuleGraphTest(unittest.TestCase):
+    """构建期模块图校验：依赖方向单向、无环、无占位符残留、入口存在。"""
+
+    def shipped_graph(self, out):
+        """读 dist 产物里的模块依赖图（相对导入解析成产物内路径）。"""
+        import re
+        graph = {}
+        # 入口 + 模块 + 被导入的数据模块与 vendor 产物（后两者无出边，是图里的叶子）
+        roots = ['assets/app.js', 'assets/deck.js'] + sorted(
+            p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js'))
+        roots += sorted(p.relative_to(out).as_posix()
+                        for p in (out / 'assets' / 'vendor').glob('*.js'))
+        for rel in roots:
+            text = (out / rel).read_text(encoding='utf-8')
+            deps = []
+            for spec in re.findall(r"""(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]""", text):
+                self.assertTrue(spec.startswith('./') or spec.startswith('../'),
+                                f'{rel} 导入了非相对模块：{spec}')
+                deps.append(posixpath.normpath((Path(rel).parent / spec).as_posix()))
+            graph[rel] = deps
+        return graph
+
+    def test_shipped_modules_form_an_acyclic_graph_with_one_way_dependencies(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            graph = self.shipped_graph(out)
+
+            self.assertIn('assets/app.js', graph, '入口必须在产物里')
+            # 视图不得依赖渲染或流程；渲染不得依赖流程；方向只能从入口指向叶子
+            views = ['assets/modules/practice.js', 'assets/modules/stats.js',
+                     'assets/modules/challenge.js']
+            for v in views:
+                for dep in graph[v]:
+                    self.assertNotIn('render', dep, f'{v} 不得依赖渲染模块')
+                    self.assertNotIn('flow', dep, f'{v} 不得依赖流程模块')
+            self.assertNotIn('assets/modules/flow.js', graph['assets/modules/render.js'],
+                             '渲染不得依赖流程')
+            # 环检测：拓扑排序能排出全部节点即无环
+            remaining = dict(graph)
+            ordered = []
+            while remaining:
+                ready = [n for n, deps in remaining.items() if all(d in ordered for d in deps)]
+                self.assertTrue(ready, f'模块图存在环，剩余：{sorted(remaining)}')
+                ordered += ready
+                for n in ready:
+                    del remaining[n]
+            self.assertEqual(len(ordered), len(graph))
+
+    def test_shipped_modules_carry_no_data_or_scheduler_placeholders(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            for rel in ['assets/app.js'] + sorted(
+                    p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js')):
+                text = (out / rel).read_text(encoding='utf-8')
+                for placeholder in ('/*__DATA__*/', '/*__FSRS__*/'):
+                    self.assertNotIn(placeholder, text, f'{rel} 不应残留占位符 {placeholder}')
+
+    def test_a_cyclic_dependency_makes_the_build_fail(self):
+        """变异验证：把一条循环依赖注入复制出的 build/ 后构建必须失败。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            # build.py 按自身所在目录找模块，复制整个 build/ 即可在副本里做变异
+            shutil.copytree(ROOT / 'build', td / 'build')
+            util = td / 'build' / 'modules' / 'util.js'
+            util.write_text(util.read_text(encoding='utf-8')
+                            + "\nimport {hira} from './kana.js';\n", encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '循环依赖应让构建失败')
+            self.assertIn('环', r.stderr + r.stdout)
 
 
 class VendoredSchedulerTest(unittest.TestCase):
