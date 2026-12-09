@@ -66,11 +66,14 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/audio/2.mp3',
                 'assets/deck.js',
                 'assets/modules/audio.js',
+                'assets/modules/challenge.js',
                 'assets/modules/deck.js',
                 'assets/modules/fsrs.js',
                 'assets/modules/i18n.js',
                 'assets/modules/kana.js',
+                'assets/modules/practice.js',
                 'assets/modules/state.js',
+                'assets/modules/stats.js',
                 'assets/modules/theme.js',
                 'assets/modules/util.js',
                 'assets/vendor/fsrs.esm.js',
@@ -205,11 +208,12 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual((audio / '4.mp3').read_bytes(), MP3 + b'4')
             self.assertFalse((audio / '3.mp3').exists(), '源数据里删掉的录音不该留在产物里')
             for rel in ('index.html', 'assets/app.css', 'assets/app.js', 'assets/deck.js',
-                        'assets/modules/audio.js', 'assets/modules/deck.js',
-                        'assets/modules/fsrs.js', 'assets/modules/i18n.js',
-                        'assets/modules/kana.js', 'assets/modules/state.js',
-                        'assets/modules/theme.js', 'assets/modules/util.js',
-                        'assets/vendor/fsrs.esm.js'):
+                        'assets/modules/audio.js', 'assets/modules/challenge.js',
+                        'assets/modules/deck.js', 'assets/modules/fsrs.js',
+                        'assets/modules/i18n.js', 'assets/modules/kana.js',
+                        'assets/modules/practice.js', 'assets/modules/state.js',
+                        'assets/modules/stats.js', 'assets/modules/theme.js',
+                        'assets/modules/util.js', 'assets/vendor/fsrs.esm.js'):
                 self.assertEqual((out / rel).stat().st_mtime_ns, stamp, f'{rel} 未变不该被重写')
 
             fresh = td / 'fresh'
@@ -293,7 +297,6 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotIn('/*__FSRS__*/', app, '调度器占位符应被导入语句替换')
 
             specifiers = re.findall(r"""from\s*['"]([^'"]+)['"]""", app)
-            self.assertIn('./vendor/fsrs.esm.js', specifiers)
             for spec in specifiers:
                 with self.subTest(specifier=spec):
                     self.assertTrue(spec.startswith('./') or spec.startswith('../'),
@@ -305,9 +308,10 @@ class SiteCommandTest(unittest.TestCase):
             # 拆分出的模块同样只能相对引用产物内的文件
             modules = sorted((out / 'assets' / 'modules').glob('*.js'))
             self.assertEqual([p.name for p in modules],
-                             ['audio.js', 'deck.js', 'fsrs.js', 'i18n.js', 'kana.js',
-                              'state.js', 'theme.js', 'util.js'],
-                             '产物应含拆分出的文案、主题、调度卡、音频模块与词表/状态/纯函数模块')
+                             ['audio.js', 'challenge.js', 'deck.js', 'fsrs.js', 'i18n.js',
+                              'kana.js', 'practice.js', 'state.js', 'stats.js',
+                              'theme.js', 'util.js'],
+                             '产物应含拆分出的文案、主题、调度卡、音频、视图模块与词表/状态/纯函数模块')
             for module in modules:
                 for spec in re.findall(r"""from\s*['"]([^'"]+)['"]""",
                                        module.read_text(encoding='utf-8')):
@@ -333,16 +337,17 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(names, ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating'],
                              '调度卡模块只需这四个入口：建参数、建卡、两档评分')
 
-            # State 由 app.js 直接从 vendor 导入（用于待复习清单的四组状态名）
-            app_imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\./vendor/fsrs\.esm\.js'""", app)
-            self.assertEqual(len(app_imported), 1, 'app.js 应恰好有一条从 vendor 导入的语句')
-            app_names = [n.strip() for n in app_imported[0].split(',') if n.strip()]
-            self.assertEqual(app_names, ['State'], 'app.js 只需 State：状态枚举用于清单分组')
+            # State 由 stats.js 从 vendor 导入（用于待复习清单的四组状态名）
+            stats_mod = (out / 'assets' / 'modules' / 'stats.js').read_text(encoding='utf-8')
+            stats_imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\.\./vendor/fsrs\.esm\.js'""", stats_mod)
+            self.assertEqual(len(stats_imported), 1, 'stats.js 应恰好有一条从 vendor 导入的语句')
+            stats_names = [n.strip() for n in stats_imported[0].split(',') if n.strip()]
+            self.assertEqual(stats_names, ['State'], 'stats.js 只需 State：状态枚举用于清单分组')
 
             vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
             exported = {n.strip().rstrip(',') for n in vendor.rsplit('export {', 1)[1]
                         .split('}', 1)[0].split('\n') if n.strip()}
-            for name in names + app_names:
+            for name in names + stats_names:
                 self.assertIn(name, exported, f'vendor 产物应导出 {name}')
 
     def test_shipped_page_is_structure_only(self):
