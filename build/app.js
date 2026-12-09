@@ -1,7 +1,13 @@
 import {fsrs, generatorParameters, createEmptyCard, Rating, State} from './vendor/fsrs.esm.js';
-import {DECK, ALIASES} from './deck.js';
 import {$, esc, LS, plain, hira, mmss} from './modules/util.js';
 import {toRomaji, diffOps, diffSegments, diffSides, errType, closestReading} from './modules/kana.js';
+import {canon, BY_WORD, pool, ordered} from './modules/deck.js';
+import {LANG, ART, THEME, S, CH, view, phase, chPhase, total, Q, cur, lastCard, lastResult, missed,
+  firstOk, roundSkip, roundRedo, rev, revPhase, chal, chTimer, ST, statsQuery, statsPage, askClear,
+  announcedKey, announcedDue, liveOverride, CH_TIMES, CH_ACCS, STATS_PAGE,
+  wordRec, inReview, atAnswer, atQuiz, cardShown, resultShown, practiceSubView, isView,
+  chReady, chAccuracy, chDue, chExpired, asCur, addMissed, recordAnswer, resetStats,
+  saveSession, restoreSession, write} from './modules/state.js';
 // FSRS 的入口（fsrs / generatorParameters / createEmptyCard / Rating / State）供错词复习用：
 // 首次答错建卡，复习作答按 Good / Again 推进到期时间。
 
@@ -210,23 +216,7 @@ const I18N = {
     chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again'
   }
 };
-// 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
-let LANG = (() => {
-  const saved = LS.g('kaishi-lang', null);
-  if (saved === 'zh' || saved === 'en') return saved;
-  return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
-})();
-// 视觉风格默认开二次元；data-art 只影响表现层，与系统深色偏好正交
-let ART = (() => {
-  const saved = LS.g('kaishi-art', null);
-  return saved === 'anime' || saved === 'paper' ? saved : 'anime';
-})();
-// 主题偏好三态：默认跟随系统；与视觉风格正交，两者合成为 data-ui-theme 四值。
-// 组合挂在 body 上：documentElement 的旧 data-art 色值规则由清理工单再删，互不影响。
-let THEME = (() => {
-  const saved = LS.g('kaishi-theme', null);
-  return saved === 'system' || saved === 'light' || saved === 'dark' ? saved : 'system';
-})();
+// 主题组合挂在 body 上：documentElement 的旧 data-art 色值规则由清理工单再删，互不影响。
 const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 const wantsDark = () => THEME === 'dark' || (THEME === 'system' && !!(DARK_QUERY && DARK_QUERY.matches));
 // 主题开关的图标与可读名称：跟随系统用显示器、浅色用太阳、深色用月亮
@@ -256,8 +246,7 @@ function applyTheme(){
 }
 function setTheme(theme){
   if (theme !== 'system' && theme !== 'light' && theme !== 'dark') return;
-  THEME = theme;
-  LS.s('kaishi-theme', theme);
+  write.theme(theme);
   applyTheme();
 }
 function cycleTheme(){
@@ -312,8 +301,7 @@ function applyArt(){
 }
 function setArt(art){
   if (art !== 'anime' && art !== 'paper') return;
-  ART = art;
-  LS.s('kaishi-art', art);
+  write.art(art);
   applyArt();
 }
 function applyLang(){
@@ -340,7 +328,7 @@ function applyLang(){
 // 切换语言只重绘当前视图：题目、会话、统计、朗读状态都不动
 function setLang(lang){
   if (lang !== 'zh' && lang !== 'en') return;
-  if (lang !== LANG) { LANG = lang; LS.s('kaishi-lang', lang); }
+  if (lang !== LANG) write.lang(lang);
   const typed = $('#in') ? $('#in').value : null;
   applyLang();
   draw();
@@ -353,14 +341,6 @@ function setLang(lang){
 function cycleLang(){
   setLang(LANG === 'zh' ? 'en' : 'zh');
 }
-
-let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true, roma:'wrong'}, LS.g('kaishi-set', {}));
-
-// ---- 统计与语言的解耦：键用规范词头，别名把已知异形词归并到同一词头
-// ALIASES 由构建从 build/merge.py 注入（唯一来源）；英文卡包原文放在 ew，这里再补一层数据驱动的别名
-const canon = w => ALIASES[w] || w;
-for (const d of DECK) if (d.ew && d.ew !== d.w) ALIASES[d.ew] = d.w;
-const BY_WORD = new Map(DECK.map(d => [d.w, d]));
 
 // ---- 错词复习的调度卡（kaishi-fsrs）：只存卡，复习进度留在 kaishi-session
 // 形状 {v:1, cards:{规范词头:{due, stability, difficulty, elapsed_days, scheduled_days,
@@ -418,16 +398,7 @@ function rememberWrong(d){
 }
 
 // ---- 错词复习：统计视图内的模式
-// 复习不是第四个视图：view 仍是 stats，rev 非空表示正在复习，revPhase 是复习自己的子页。
 // 题目池只取当前到期的卡（与 dueCount 同一口径）：答对按 Good 推后，答错按 Again 拉回当前。
-let rev = null;          // {keys, i, ok, bad, total, last, lr}；null 表示不在复习
-let revPhase = null;     // quiz / answer / done；null 表示不在复习
-
-const inReview = () => view === 'stats' && !!revPhase;
-
-// 复习的一题：题目对象与练习同形（d = 词条，miss = 本轮第几次作答）；复习没有重做，miss 恒为 0
-const asCur = d => ({d, miss: 0});
-
 // 到期快照按 due 升序，同 due 按词频：先考最早该复习的词，同一天的先考更常用的
 function startReview(){
   const keys = dueKeys()
@@ -435,10 +406,9 @@ function startReview(){
       (BY_WORD.get(a).f - BY_WORD.get(b).f) || (a < b ? -1 : a > b ? 1 : 0));
   if (!keys.length) return;
   stop();
-  rev = {keys, i: 0, ok: 0, bad: 0, total: keys.length, last: null, lr: null};
-  revPhase = 'quiz';
-  cur = asCur(BY_WORD.get(keys[0]));
-  liveOverride = msg('reviewStartAnnounce');
+  write.review({rev: {keys, i: 0, ok: 0, bad: 0, total: keys.length, last: null, lr: null}, revPhase: 'quiz'});
+  write.round({cur: asCur(BY_WORD.get(keys[0]))});
+  write.ui({liveOverride: msg('reviewStartAnnounce')});
   window.scrollTo(0, 0);
   draw();
 }
@@ -455,7 +425,7 @@ function revJudge(ok, typed){
   if (!ok) nextCard.due = now;
   FS.set(key, nextCard);
   saveCards();
-  revPhase = 'answer';
+  write.review({revPhase: 'answer'});
   draw(true);
 }
 
@@ -470,145 +440,56 @@ function revNext(){
   stop();
   rev.i++;
   rev.lr = null;
-  if (rev.i >= rev.total) { revPhase = 'done'; rev.last = null; return draw(); }
-  cur = asCur(BY_WORD.get(rev.keys[rev.i]));
-  revPhase = 'quiz';
+  if (rev.i >= rev.total) { write.review({revPhase: 'done'}); rev.last = null; return draw(); }
+  write.round({cur: asCur(BY_WORD.get(rev.keys[rev.i]))});
+  write.review({revPhase: 'quiz'});
   draw();
 }
 
 // 结束复习回统计：清空复习状态后重绘，入口徽标按当前 kaishi-fsrs 重算
 function revBack(){
   stop();
-  rev = null;
-  revPhase = null;
+  write.review({rev: null, revPhase: null});
   window.scrollTo(0, 0);
-  liveOverride = fmt('reviewBackAnnounce', {n: dueCount()});
+  write.ui({liveOverride: fmt('reviewBackAnnounce', {n: dueCount()})});
   draw();
 }
 
-// 统计结构：{v:2, n:累计作答, ok:累计答对, w:{规范词头:掌握度}}
-// 掌握度 = {ok:累计答对, bad:累计答错, last:最近结果('ok'|'bad'|null), streak:连续答对}
-const STATS_V = 2;
-const newStats = () => ({v: STATS_V, n: 0, ok: 0, w: {}});
-const emptyRec = () => ({ok: 0, bad: 0, last: null, streak: 0});
-const asCount = v => Math.max(0, Math.trunc(Number(v)) || 0);
-const asLast = v => (v === 'ok' || v === 'bad') ? v : null;
-// 旧记录没有 last/streak（ticket 06 才加），缺省为「未知」与 0；补齐后再次加载就无需改动
-function asRecord(val){
-  const rec = {ok: asCount(val.ok), bad: asCount(val.bad), last: asLast(val.last), streak: asCount(val.streak)};
-  const stale = !('last' in val) || !('streak' in val) || rec.last !== val.last || rec.streak !== val.streak;
-  return {rec, stale};
-}
-// 旧版本把 w[词] 直接存成「答对次数」的数字；迁移时保留这个数字，答错次数记为 0
-function normalizeStats(raw){
-  const st = newStats();
-  if (!raw || typeof raw !== 'object') return {st, changed: false};
-  let changed = raw.v !== STATS_V;
-  st.n = asCount(raw.n);
-  st.ok = asCount(raw.ok);
-  const src = (raw.w && typeof raw.w === 'object') ? raw.w : {};
-  for (const key of Object.keys(src)) {
-    const val = src[key];
-    let rec;
-    if (typeof val === 'number') { rec = {ok: asCount(val), bad: 0, last: null, streak: 0}; changed = true; }
-    else if (val && typeof val === 'object') {
-      const norm = asRecord(val);
-      rec = norm.rec;
-      if (norm.stale) changed = true;
-    } else { changed = true; continue; }
-    const k = canon(key);
-    if (k !== key) changed = true;
-    const prev = st.w[k];
-    if (prev) {
-      // 同一词头出现多条记录（异形词归并）：累计相加；最近结果与连续答对无从判断，按未知处理
-      st.w[k] = {ok: prev.ok + rec.ok, bad: prev.bad + rec.bad, last: null, streak: 0};
-      changed = true;
-    } else {
-      st.w[k] = rec;
-    }
-  }
-  return {st, changed};
-}
-const loadedStats = normalizeStats(LS.g('kaishi-stats', null));
-let ST = loadedStats.st;
-if (loadedStats.changed) LS.s('kaishi-stats', ST);
-const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
-
-// Entry layout: DECK[i] = {w: headword, a: accepted readings, f: frequency, r: senses}
-// sense r = [reading, meaning, pos, notes, sentence, sentenceMeaning, audioKey|null, freq]
-function pool(){
-  return DECK.filter(d => (!S.kanji || KANJI.test(d.w))
-    && (!S.maxRead || d.a.length <= 3)
-    && (!S.maxLen || [...d.w].length <= 4));
-}
-
-// 本轮统计：total / firstOk 是本轮题数与首次答对；skip、redo 随本轮清零
-let total = 0, Q = [], cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
-let roundSkip = 0, roundRedo = 0;
-
-// ---- 顶级视图：练习 / 统计 / 自由挑战
-// view 显式记录当前显示哪个视图，不由 phase 反推：挑战计时在统计视图里到点时，
-// 视图仍是 stats，而挑战已经结算（chPhase 已经是 done）。
-// 练习与自由挑战各自保留自己的子 phase，切视图只换 view，互不覆盖。
-const VIEWS_LIST = ['practice', 'stats', 'challenge'];
-let view = 'practice';
-let phase = 'home';     // 练习视图内的子页：home / quiz / answer / done
-let chPhase = 'form';   // 自由挑战视图内的子页：form / quiz / answer / done
-
-// 某个词头的掌握度记录（按规范词头归并）
-const wordRec = w => ST.w[canon(w)] || emptyRec();
-
-// 出题顺序：随机，或「优先未答对过的词，再按频率」。轮次练习与自由挑战共用
-function ordered(p){
-  if (S.order === 'rand') {
-    for (let i = p.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [p[i], p[j]] = [p[j], p[i]]; }
-  } else {
-    p.sort((a, b) => (wordRec(a.w).ok - wordRec(b.w).ok) || a.f - b.f);
-  }
-  return p;
-}
-
 function start(){
-  let p = ordered(pool());
+  let p = ordered(pool(S), S, wordRec);
   if (!p.length) return;
   if (S.count) p = p.slice(0, S.count);
-  Q = p.map(d => ({d, miss: 0}));
-  total = Q.length; missed = []; firstOk = 0; roundSkip = 0; roundRedo = 0;
-  cur = Q[0]; phase = 'quiz'; draw();
-}
-
-// 一次作答计入累计统计与词条掌握度；轮次练习与自由挑战共用
-function recordAnswer(d, ok){
-  ST.n++;
-  // 只有答对/答错进入 mastery；跳过与「不再出现」不写掌握度，也不动 last/streak
-  const key = canon(d.w), rec = ST.w[key] || (ST.w[key] = emptyRec());
-  if (ok) { ST.ok++; rec.ok++; rec.streak++; rec.last = 'ok'; }
-  else { rec.bad++; rec.streak = 0; rec.last = 'bad'; }
-  LS.s('kaishi-stats', ST);
+  const queue = p.map(d => ({d, miss: 0}));
+  write.round({Q: queue, total: queue.length, missed: [], firstOk: 0,
+    roundSkip: 0, roundRedo: 0, cur: queue[0]});
+  write.nav({phase: 'quiz'}); draw();
 }
 
 function judge(ok, typed){
   // 复习是统计视图内的模式，作答走自己的判定：不碰本轮队列、错词回顾与首次答对计数
   if (inReview()) return revJudge(ok, typed);
   if (view === 'challenge') return chJudge(ok, typed);
-  lastCard = cur.d; lastResult = {kind:'ans', ok, typed};
+  write.round({lastCard: cur.d, lastResult: {kind:'ans', ok, typed}});
   recordAnswer(cur.d, ok);
-  if (ok && !cur.miss) firstOk++;
+  if (ok && !cur.miss) write.round({firstOk: firstOk + 1});
   // 本词本轮第一次作答就答错：建卡入队。同一轮重做（miss > 0）不再触发，卡里不会多出一条
   if (!ok && cur.miss === 0) rememberWrong(cur.d);
   Q.shift();
-  if (!ok) { addMissed(cur.d); cur.miss++; if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); roundRedo++; } }
-  phase = 'answer'; draw(true);
+  if (!ok) {
+    addMissed(cur.d);
+    cur.miss++;
+    if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); write.round({roundRedo: roundRedo + 1}); }
+  }
+  write.nav({phase: 'answer'}); draw(true);
 }
 
 function resolve(kind){
   // 自由挑战没有「不再出现」：队列是连续的，跳过即可
   if (view === 'challenge') return chResolve();
   stop();
-  if (kind === 'drop') { Q.shift(); if (!Q.length) phase = 'done'; else cur = Q[0]; return draw(); }
-  lastCard = cur.d; lastResult = {kind:'skip'};
-  roundSkip++;
-  Q.shift(); addMissed(cur.d); phase = 'answer'; draw(true);
+  if (kind === 'drop') { Q.shift(); if (!Q.length) write.nav({phase: 'done'}); else write.round({cur: Q[0]}); return draw(); }
+  write.round({lastCard: cur.d, lastResult: {kind:'skip'}, roundSkip: roundSkip + 1});
+  Q.shift(); addMissed(cur.d); write.nav({phase: 'answer'}); draw(true);
 }
 
 function answer(){
@@ -628,11 +509,9 @@ function next(){
   if (inReview()) return revNext();
   if (view === 'challenge') return chNext();
   stop();
-  if (!Q.length) phase = 'done'; else { phase = 'quiz'; cur = Q[0]; }
+  if (!Q.length) write.nav({phase: 'done'}); else { write.nav({phase: 'quiz'}); write.round({cur: Q[0]}); }
   draw();
 }
-
-function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
 
 // ---- audio: deck recordings first, browser speech for example sentences and fallbacks
 let seq = 0, curAudio = null;
@@ -717,16 +596,6 @@ async function playSeq(card){
 }
 
 // ---- 自由挑战：连续出题、不设固定轮次；结果进累计统计与掌握度，但不写续玩会话
-const CH_KEY = 'kaishi-challenge';
-const CH_TIMES = [60, 180, 300, 600, 900];   // 时长条件可选项（秒）
-const CH_ACCS = [70, 80, 90, 100];           // 正确率条件可选项（百分比）
-const CH_ACC_MIN = 5;                        // 正确率条件的样本下限：少于这么多题不按正确率结束
-const CH_DEF = {countOn:true, countN:20, timeOn:false, timeSec:300, accOn:false, accPct:90};
-let CH = Object.assign({}, CH_DEF, LS.g(CH_KEY, {}));
-let chal = null, chTimer = 0;
-
-const chReady = () => !!(CH.countOn || CH.timeOn || CH.accOn);
-const chAccuracy = () => (chal && chal.total) ? Math.round(chal.ok * 100 / chal.total) : 0;
 function chConditionsText(){
   const parts = [];
   if (CH.countOn) parts.push(fmt('chCondCount', {n: Math.max(1, CH.countN)}));
@@ -738,31 +607,23 @@ function chConditionsText(){
 // 复用首页的词条筛选与出题顺序：筛完的池子空了就按当前掌握度重新排一轮
 function chFill(){
   if (!chal) return;
-  if (!chal.cq.length) chal.cq = ordered(pool()).map(d => ({d, miss:0}));
-  cur = chal.cq[0];
+  if (!chal.cq.length) chal.cq = ordered(pool(S), S, wordRec).map(d => ({d, miss:0}));
+  write.round({cur: chal.cq[0]});
 }
 function chStart(){
-  if (!pool().length) return;
+  if (!pool(S).length) return;
   stop();
   const now = Date.now();
-  chal = {cq: [], total: 0, ok: 0, bad: 0, skip: 0, missed: [], startedAt: now,
+  write.chal({chal: {cq: [], total: 0, ok: 0, bad: 0, skip: 0, missed: [], startedAt: now,
           deadline: CH.timeOn ? now + Math.max(1, CH.timeSec) * 1000 : 0, elapsed: 0, reason: null,
-          card: null, res: null};
-  chFill(); chPhase = 'quiz'; draw();
+          card: null, res: null}});
+  chFill(); write.nav({chPhase: 'quiz'}); draw();
   chClearTimer();
-  if (chal.deadline) chTimer = setInterval(chTick, 500);
+  if (chal.deadline) write.chal({chTimer: setInterval(chTick, 500)});
 }
-function chClearTimer(){ if (chTimer) { clearInterval(chTimer); chTimer = 0; } }
+function chClearTimer(){ if (chTimer) { clearInterval(chTimer); write.chal({chTimer: 0}); } }
 // 离开挑战：清掉挑战状态，自由挑战视图回到条件表单
-function chHome(){ chal = null; chClearTimer(); stop(); chPhase = 'form'; }
-// 达到任一结束条件即自动结算；正确率条件要等样本够 CH_ACC_MIN 题再判断
-function chDue(){
-  if (CH.countOn && chal.total >= Math.max(1, CH.countN)) return 'count';
-  if (chal.deadline && Date.now() >= chal.deadline) return 'time';
-  if (CH.accOn && chal.total >= CH_ACC_MIN && chAccuracy() >= CH.accPct) return 'acc';
-  return null;
-}
-const chExpired = () => !!(chal && !chal.reason && chal.deadline && Date.now() >= chal.deadline);
+function chHome(){ write.chal({chal: null}); chClearTimer(); stop(); write.nav({chPhase: 'form'}); }
 // 时间已到：先结算挑战，返回 true 表示这次页面事件不必再往下处理
 function chEndIfExpired(){ if (!chExpired()) return false; chEnd('time'); return true; }
 // 时间到：即使没有任何交互，计时刷新或下一次页面事件也会结束挑战并显示结算
@@ -779,7 +640,7 @@ function chEnd(reason){
   // 人不在自由挑战视图（例如停在统计或练习）时到点：只把挑战结算好，
   // 别停掉当前页面正在进行的朗读，等用户切回来时直接看到结算
   if (view === 'challenge') stop();
-  chPhase = 'done';
+  write.nav({chPhase: 'done'});
   if (view === 'challenge') draw();
 }
 function chJudge(ok, typed){
@@ -791,7 +652,7 @@ function chJudge(ok, typed){
   recordAnswer(d, ok);
   const due = chDue();
   if (due) return chEnd(due);
-  chPhase = 'answer'; draw(true);
+  write.nav({chPhase: 'answer'}); draw(true);
 }
 function chResolve(){
   stop();
@@ -801,13 +662,13 @@ function chResolve(){
   if (!chal.missed.includes(d)) chal.missed.push(d);
   const due = chDue();
   if (due) return chEnd(due);
-  chPhase = 'answer'; draw(true);
+  write.nav({chPhase: 'answer'}); draw(true);
 }
 function chNext(){
   stop();
   chal.cq.shift(); chFill();
   chal.card = null; chal.res = null;
-  chPhase = 'quiz'; draw();
+  write.nav({chPhase: 'quiz'}); draw();
 }
 function chReasonText(){
   const r = chal.reason;
@@ -826,7 +687,7 @@ function chReadForm(f){
 
 // ---- views
 function homeHTML(){
-  const n = pool().length, n2 = Math.min(n, S.count || n);
+  const n = pool(S).length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
   return `<section class="card how" aria-labelledby="how-title">
   <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
@@ -1100,8 +961,6 @@ function doneHTML(){
 }
 
 // ---- 统计页：累计（跨语言共享）+ 本轮；数字都用 data-stat 标名，与语言无关
-const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
-let statsQuery = '', statsPage = 1, askClear = false;
 
 // 列表只依赖统计键：词头按规范词头显示，作答次数多的在前，同次数按词频
 function statsRows(){
@@ -1123,7 +982,7 @@ const lastLabel = v => v === 'ok' ? msg('masteryOk') : v === 'bad' ? msg('master
 function statsListHTML(){
   const rows = statsRows();
   const pages = Math.max(1, Math.ceil(rows.length / STATS_PAGE));
-  statsPage = Math.min(Math.max(1, statsPage), pages);
+  write.ui({statsPage: Math.min(Math.max(1, statsPage), pages)});
   const shown = rows.slice((statsPage - 1) * STATS_PAGE, statsPage * STATS_PAGE);
   // data-label 给窄屏堆叠列表用：表头藏起来后每行仍能看出每个数字是什么
   const body = shown.map(r => `<tr><th lang="ja" scope="row">${esc(r.w)}</th><td class="num" data-mastery="answers" data-label="${msg('statsAnswered')}">${r.n}</td><td class="num" data-mastery="ok" data-label="${msg('statsOk')}">${r.ok}</td><td class="num" data-mastery="bad" data-label="${msg('statsBad')}">${r.bad}</td><td class="last" data-mastery="last" data-label="${msg('statsLast')}">${lastLabel(r.last)}</td><td class="num" data-mastery="streak" data-label="${msg('statsStreak')}">${r.streak}</td></tr>`).join('');
@@ -1239,82 +1098,8 @@ function statsHTML(){
 
 // 清空只动累计统计与词条掌握度：当前题目、会话进度与设置都不受影响
 function clearStatsNow(){
-  ST = newStats();
-  LS.s('kaishi-stats', ST);
-  askClear = false;
-  statsQuery = ''; statsPage = 1;
+  resetStats();
   draw();
-}
-
-// 复习进度与会话一起存：只记词头与计数，调度卡本身仍在 kaishi-fsrs 里，不在会话里重复存。
-// 不在复习时这两个字段写 null，恢复时按「旧会话」对待。
-function saveSession(){
-  LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
-    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult,
-    rev: rev && {keys: rev.keys.slice(), i: rev.i, ok: rev.ok, bad: rev.bad, total: rev.total, last: rev.last, lr: rev.lr},
-    revPhase});
-}
-// 刷新后能恢复的练习子页。自由挑战不持久化，挑战的子页一个都不在其中
-const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done'];
-const isView = v => VIEWS_LIST.includes(v);
-
-// 复习的子页：与练习同名的三页，判定页另存那次结果
-const isRevPhase = p => p === 'quiz' || p === 'answer' || p === 'done';
-const asRevLr = v => (v && typeof v === 'object' && v.kind === 'ans' && typeof v.ok === 'boolean' &&
-  typeof v.typed === 'string') ? {kind: 'ans', ok: v.ok, typed: v.typed} : null;
-
-// 复习的刷新续做：只有仍在统计视图、形状合法、词头过滤后非空时才回到复习。
-// 判定页要靠 last 才能渲染那一题；last 无效就没有判定可显示，退回该题的答题页（都答完了就看结算）。
-function restoreReview(s){
-  if (view !== 'stats' || !isRevPhase(s.revPhase)) return;
-  const raw = s.rev;
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.keys)) return;
-  const keys = raw.keys.map(k => canon(String(k))).filter(k => BY_WORD.has(k));
-  if (!keys.length) return;
-  const total = keys.length, i = Math.min(asCount(raw.i), total);
-  const last = (typeof raw.last === 'string' && BY_WORD.has(canon(raw.last))) ? canon(raw.last) : null;
-  const lr = asRevLr(raw.lr);
-  let p = s.revPhase;
-  if (p === 'answer' && (!last || !lr)) p = i < total ? 'quiz' : 'done';
-  if (p !== 'done' && i >= total) p = 'done';
-  rev = {keys, i, ok: Math.min(asCount(raw.ok), total), bad: Math.min(asCount(raw.bad), total), total,
-    last: p === 'done' ? null : last, lr: p === 'answer' ? lr : null};
-  revPhase = p;
-}
-
-function restoreSession(){
-  const s = LS.g('kaishi-session', null);
-  if (!s) return;
-  const find = w => BY_WORD.get(w);
-  if (Array.isArray(s.Q)) {
-    Q = s.Q.map(([w, m]) => ({d: find(w), miss: m})).filter(x => x.d);
-  } else {
-    Q = [];
-  }
-  missed = (s.missed || []).map(find).filter(Boolean);
-  total = s.total || Q.length; firstOk = s.firstOk || 0;
-  roundSkip = s.skip || 0; roundRedo = s.redo || 0;
-  lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
-  cur = Q[0] || null;
-  const known = RESTORABLE_PHASES.includes(s.phase);
-  phase = known ? s.phase : 'home';
-  if (phase === 'answer' && !lastCard) phase = Q.length ? 'quiz' : 'done';
-  if (phase === 'quiz' && !Q.length) phase = 'done';
-  // 视图：新会话显式存了 view；旧会话只有 phase，按 phase 迁移（旧统计页 → 统计视图，
-  // 挑战的子页不持久化，连同「从挑战返回」一起丢弃）
-  if (isView(s.view)) view = s.view;
-  else view = s.phase === 'stats' ? 'stats' : 'practice';
-  if (view === 'challenge') chPhase = 'form';
-  // 连练习子页都不认识的会话没有内容可恢复（例如旧版的 chdone）：回练习视图
-  if (!known && s.phase !== 'stats') view = 'practice';
-  // 复习是统计视图内的模式：视图不在统计时它的进度不恢复（复习本身没结束，只是人走开了）
-  restoreReview(s);
-}
-
-// 进入「练习」时按会话状态挑子页：进行中回到当前题，已结算留在结算，否则看设置
-function practiceSubView(){
-  if (phase === 'quiz' || phase === 'answer') return Q.length ? 'quiz' : phase === 'answer' ? 'answer' : 'done';
-  return phase;   // home / done 原样
 }
 
 // 切到某个顶级视图：离开旧视图时停止朗读与录音，换 view、把内容区滚回顶部，然后重绘
@@ -1324,14 +1109,14 @@ function gotoView(target){
   stop();
   // 走开的这段时间里挑战可能已经到点：先结算，再决定这一屏显示什么
   if (target === 'challenge') chEndIfExpired();
-  view = target;
+  write.nav({view: target});
   if (target === 'practice') {
-    phase = practiceSubView();
-    if (phase === 'quiz') cur = Q[0];
+    write.nav({phase: practiceSubView()});
+    if (phase === 'quiz') write.round({cur: Q[0]});
   }
   // 当前题是练习与挑战共用的指针：切回自由挑战时换回挑战自己的那一题，
   // 否则会拿着练习的当前题去显示与判题
-  if (target === 'challenge' && chal && chal.cq.length) cur = chal.cq[0];
+  if (target === 'challenge' && chal && chal.cq.length) write.round({cur: chal.cq[0]});
   window.scrollTo(0, 0);
   draw();
 }
@@ -1347,24 +1132,11 @@ function pageHTML(){
     const revPage = inReview() ? PRACTICE_PAGES[revPhase] : null;
     return revPage ? revPage() : statsHTML();
   }
-  if (view === 'challenge') return (CHALLENGE_PAGES[chPhase] || chFormHTML)(pool().length);
+  if (view === 'challenge') return (CHALLENGE_PAGES[chPhase] || chFormHTML)(pool(S).length);
   return (PRACTICE_PAGES[phase] || homeHTML)();
 }
 
-// 当前显示的是答案页 / 答题页：练习、自由挑战与复习各一份，统计视图（复习模式之外）上都不成立
-const atAnswer = () => inReview() ? revPhase === 'answer' : (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
-const atQuiz = () => inReview() ? revPhase === 'quiz' : (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
-
-// 判定页要显示的那张卡与那次结果：练习、自由挑战与复习各留一份，切视图互不覆盖
-const cardShown = () => inReview() ? ((rev && rev.last) ? (BY_WORD.get(rev.last) || null) : null) : (view === 'challenge' && chal ? chal.card : lastCard);
-const resultShown = () => inReview() ? (rev ? rev.lr : null) : (view === 'challenge' && chal ? chal.res : lastResult);
-
 // 读屏播报：只报当前视图的判定结果、待复习数量的变化与视图切换，避免整块 main 重绘都进 live region
-let announcedKey = null;
-// 上一次播报时的待复习数量：null 表示还没播过（首次绘制只记基线，不播报）
-let announcedDue = null;
-// 这一次绘制要强制播报的文案（复习开始/结束）：由动作在 draw() 之前设置，draw() 用完即清
-let liveOverride = null;
 
 // 判定/结算的结果文案：只有答案页与结算页有「结果」可说，别的页面返回空串。
 // 它与 liveText() 的页面标题回落分开，是因为数量变化要跟「结果」合并成一次播报——
@@ -1400,7 +1172,7 @@ function liveText(result = liveResult()){
 function syncReviewCur(){
   if (!inReview() || revPhase !== 'quiz') return;
   const d = BY_WORD.get(rev.keys[rev.i]);
-  if (d) cur = asCur(d);
+  if (d) write.round({cur: asCur(d)});
 }
 
 function draw(play){
@@ -1424,9 +1196,7 @@ function draw(play){
   }
   const live = $('#live');
   if (live && text && (forced || play || key !== announcedKey)) live.textContent = text;
-  announcedKey = key;
-  liveOverride = null;
-  announcedDue = due;
+  write.ui({announcedKey: key, liveOverride: null, announcedDue: due});
   renderNav();
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   // 自由挑战视图不写会话（挑战本身不持久化）；挑战在后台时，练习作答与当前视图仍要落盘，
@@ -1457,17 +1227,17 @@ document.addEventListener('click', e => {
   else if (a === 'ch-end') chEnd('manual');
   else if (a === 'home') {
     // 挑战结算页的「返回设置」结束本次挑战；练习里的「返回设置」只换子页，进度保留
-    if (view === 'challenge') { chHome(); view = 'practice'; }
-    phase = 'home';
+    if (view === 'challenge') { chHome(); write.nav({view: 'practice'}); }
+    write.nav({phase: 'home'});
     window.scrollTo(0, 0);
     draw();
   }
-  else if (a === 'stats-clear') { askClear = true; draw(); }
-  else if (a === 'stats-clear-cancel') { askClear = false; draw(); }
+  else if (a === 'stats-clear') { write.ui({askClear: true}); draw(); }
+  else if (a === 'stats-clear-cancel') { write.ui({askClear: false}); draw(); }
   else if (a === 'stats-clear-confirm') clearStatsNow();
-  else if (a === 'stats-prev') { statsPage = Math.max(1, statsPage - 1); renderStatsList(); }
-  else if (a === 'stats-next') { statsPage += 1; renderStatsList(); }
-  else if (a === 'resume') { cur = Q[0]; phase = 'quiz'; draw(); }
+  else if (a === 'stats-prev') { write.ui({statsPage: Math.max(1, statsPage - 1)}); renderStatsList(); }
+  else if (a === 'stats-next') { write.ui({statsPage: statsPage + 1}); renderStatsList(); }
+  else if (a === 'resume') { write.round({cur: Q[0]}); write.nav({phase: 'quiz'}); draw(); }
   // 复习入口与返回：进出复习都只改复习自己的状态，view 仍是 stats
   else if (a === 'review-start') startReview();
   else if (a === 'review-back') revBack();
@@ -1497,20 +1267,18 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => {
   if (view === 'challenge' && chEndIfExpired()) return;
   if (e.target.id !== 'stats-search') return;
-  statsQuery = e.target.value; statsPage = 1; renderStatsList();
+  write.ui({statsQuery: e.target.value, statsPage: 1}); renderStatsList();
 });
 document.addEventListener('change', e => {
   const f = e.target.form;
   if (!f) return;
   if (f.id === 'ch-opts') {
-    CH = chReadForm(f);
-    LS.s(CH_KEY, CH);
+    write.challenge(chReadForm(f));
     return draw();
   }
   if (f.id !== 'opts') return;
-  S = {kanji: f.kanji.checked, maxRead: f.maxRead.checked, maxLen: f.maxLen.checked,
-       order: f.order.value, count: +f.count.value, auto: f.auto.checked, roma: f.roma.value};
-  LS.s('kaishi-set', S);
+  write.settings({kanji: f.kanji.checked, maxRead: f.maxRead.checked, maxLen: f.maxLen.checked,
+       order: f.order.value, count: +f.count.value, auto: f.auto.checked, roma: f.roma.value});
   draw();
 });
 document.addEventListener('keydown', e => {
