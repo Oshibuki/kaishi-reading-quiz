@@ -52,13 +52,13 @@ export function start(){
   write.nav({phase: 'quiz'}); draw();
 }
 
-export function judge(ok, typed){
-  if (inReview()) { revJudge(ok, typed); return draw(true); }
+export async function judge(ok, typed){
+  if (inReview()) { await revJudge(ok, typed); return draw(true); }
   if (view === 'challenge') return chJudge(ok, typed);
   write.round({lastCard: cur.d, lastResult: {kind:'ans', ok, typed}});
   recordAnswer(cur.d, ok);
   if (ok && !cur.miss) write.round({firstOk: firstOk + 1});
-  if (!ok && cur.miss === 0) rememberWrong(cur.d);
+  if (!ok && cur.miss === 0) await rememberWrong(cur.d);
   Q.shift();
   if (!ok) {
     addMissed(cur.d);
@@ -129,12 +129,12 @@ export function chEnd(reason){
   write.nav({chPhase: 'done'});
   if (view === 'challenge') draw();
 }
-function chJudge(ok, typed){
+async function chJudge(ok, typed){
   const d = cur.d;
   chal.card = d; chal.res = {kind:'ans', ok, typed};
   chal.total++;
   if (ok) chal.ok++;
-  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); rememberWrong(d); }
+  else { chal.bad++; if (!chal.missed.includes(d)) chal.missed.push(d); await rememberWrong(d); }
   recordAnswer(d, ok);
   const due = chDue();
   if (due) return chEnd(due);

@@ -310,9 +310,12 @@ class SiteCommandTest(unittest.TestCase):
             app_path = out / 'assets' / 'app.js'
             app = app_path.read_text(encoding='utf-8')
 
-            self.assertIn("from '../vendor/fsrs.esm.js'",
+            self.assertIn("import('../vendor/fsrs.esm.js')",
                           (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8'),
-                          '调度器应从 assets/vendor/ 下的相对路径导入')
+                          '调度器应改为动态导入，不在首屏静态依赖里')
+            self.assertNotIn("from '../vendor/fsrs.esm.js'",
+                             (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8'),
+                             '调度器不得再被静态导入')
             self.assertNotIn('/*__FSRS__*/', app, '调度器占位符应被导入语句替换')
 
             specifiers = re.findall(r"""from\s*['"]([^'"]+)['"]""", app)
@@ -349,25 +352,49 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
             fsrs_mod = (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8')
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
-            imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\.\./vendor/fsrs\.esm\.js'""", fsrs_mod)
-            self.assertEqual(len(imported), 1, '应恰好有一条从 vendor 导入的语句')
 
-            names = [n.strip() for n in imported[0].split(',') if n.strip()]
-            self.assertEqual(names, ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating'],
-                             '调度卡模块只需这四个入口：建参数、建卡、两档评分')
+            # 调度器懒加载（ticket 07）：fsrs.js 只能动态导入 vendor，不得静态导入
+            self.assertNotIn("from '../vendor/fsrs.esm.js'", fsrs_mod,
+                             '调度卡模块不得静态导入 vendor 产物')
+            self.assertIn("import('../vendor/fsrs.esm.js')", fsrs_mod,
+                           '调度卡模块应动态导入 vendor 产物')
 
-            # State 由 stats.js 从 vendor 导入（用于待复习清单的四组状态名）
-            stats_mod = (out / 'assets' / 'modules' / 'stats.js').read_text(encoding='utf-8')
-            stats_imported = re.findall(r"""import\s*\{([^}]*)\}\s*from\s*'\.\./vendor/fsrs\.esm\.js'""", stats_mod)
-            self.assertEqual(len(stats_imported), 1, 'stats.js 应恰好有一条从 vendor 导入的语句')
-            stats_names = [n.strip() for n in stats_imported[0].split(',') if n.strip()]
-            self.assertEqual(stats_names, ['State'], 'stats.js 只需 State：状态枚举用于清单分组')
-
+            # 页面要用的入口在 vendor 产物里真实存在：文件过期或换包会在这里先红
+            used = ['fsrs', 'generatorParameters', 'createEmptyCard', 'Rating']
             vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
             exported = {n.strip().rstrip(',') for n in vendor.rsplit('export {', 1)[1]
                         .split('}', 1)[0].split('\n') if n.strip()}
-            for name in names + stats_names:
+            for name in used:
                 self.assertIn(name, exported, f'vendor 产物应导出 {name}')
+
+    def test_review_group_constants_match_the_scheduler_state_enum(self):
+        """复习清单四分组的状态常量与调度器 State 枚举一致：常量抄错会在这里先红。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            fsrs_mod = (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8')
+            stats_mod = (out / 'assets' / 'modules' / 'stats.js').read_text(encoding='utf-8')
+
+            self.assertNotIn("from '../vendor/fsrs.esm.js'", stats_mod,
+                             '视图层不得直接导入 vendor：分组常量应由调度卡模块导出')
+
+            # vendor 产物里 State 枚举的真实值（对象字面量，解析出四个名字到数字的映射）
+            vendor = (out / 'assets' / 'vendor' / 'fsrs.esm.js').read_text(encoding='utf-8')
+            match = re.search(r'State = Object\.freeze\(\{(.*?)\}\)', vendor, re.S)
+            self.assertIsNotNone(match, 'vendor 产物里应能找到 State 枚举')
+            enum = dict(re.findall(r'(\w+):\s*(\d+)', match.group(1)))
+
+            # 调度卡模块导出的四个分组常量：name → state
+            groups = re.search(r'export const RAGroups = \[(.*?)\];', fsrs_mod, re.S)
+            self.assertIsNotNone(groups, '调度卡模块应导出 RAGroups 常量')
+            constants = re.findall(r"\['(\w+)',\s*(\d+)", groups.group(1))
+            self.assertEqual([name for name, _ in constants],
+                             ['New', 'Learning', 'Review', 'Relearning'],
+                             '复习清单四分组应为 New / Learning / Review / Relearning')
+            for name, value in constants:
+                self.assertEqual(int(value), int(enum[name]),
+                                 f'分组常量 {name} 应与调度器 State 枚举一致')
 
     def test_shipped_page_is_structure_only(self):
         """站点页面只剩结构：样式与脚本都外置，页面里没有任何内联数据。"""
@@ -436,6 +463,31 @@ class ModuleGraphTest(unittest.TestCase):
                 for n in ready:
                     del remaining[n]
             self.assertEqual(len(ordered), len(graph))
+
+    def test_entry_static_dependencies_do_not_import_the_scheduler(self):
+        """首屏静态依赖不导入调度器：入口沿静态 import 传递闭包里不应出现 vendor。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+
+            # 只走静态 `from '...'`（动态 import(...) 是运行时按需加载，不算首屏依赖）
+            static_re = re.compile(r"""(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]""")
+            seen = {'assets/app.js'}
+            frontier = ['assets/app.js']
+            while frontier:
+                rel = frontier.pop()
+                text = (out / rel).read_text(encoding='utf-8')
+                for spec in static_re.findall(text):
+                    if not (spec.startswith('./') or spec.startswith('../')):
+                        continue
+                    target = posixpath.normpath((Path(rel).parent / spec).as_posix())
+                    if target not in seen:
+                        seen.add(target)
+                        frontier.append(target)
+
+            self.assertFalse([p for p in seen if p.startswith('assets/vendor')],
+                             f'首屏静态依赖不应导入 vendor 产物，实际闭包：{sorted(seen)}')
 
     def test_shipped_modules_carry_no_data_or_scheduler_placeholders(self):
         with tempfile.TemporaryDirectory() as td:

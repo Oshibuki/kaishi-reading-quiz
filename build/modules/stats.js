@@ -4,9 +4,8 @@ import {$, esc} from './util.js';
 import {ST, statsQuery, statsPage, STATS_PAGE, askClear, chal, total, firstOk, roundSkip, roundRedo,
   write} from './state.js';
 import {BY_WORD} from './deck.js';
-import {dueKeys, dueCount, allCards} from './fsrs.js';
+import {dueKeys, dueCount, allCards, RAGroups} from './fsrs.js';
 import {msg, fmt, countText, DASH} from './i18n.js';
-import {State} from '../vendor/fsrs.esm.js';
 
 // 列表只依赖统计键：词头按规范词头显示，作答次数多的在前，同次数按词频
 function statsRows(){
@@ -68,12 +67,8 @@ function reviewEntryHTML(){
 }
 
 // 待复习清单（P1）：只用调度卡自带的 state 分四组，固定顺序，不引入第二套分类维度。
-const REVIEW_GROUPS = [
-  {name: 'New', state: State.New, label: 'reviewGroupNew'},
-  {name: 'Learning', state: State.Learning, label: 'reviewGroupLearning'},
-  {name: 'Review', state: State.Review, label: 'reviewGroupReview'},
-  {name: 'Relearning', state: State.Relearning, label: 'reviewGroupRelearning'},
-];
+// 分组常量由调度卡模块导出（RAGroups），与调度器 State 枚举一致（构建测试断言）。
+const REVIEW_GROUPS = RAGroups.map(([name, state, label]) => ({name, state, label}));
 
 function dueMarkHTML(key, due){
   const days = Math.floor((Date.now() - due) / 86400000);
