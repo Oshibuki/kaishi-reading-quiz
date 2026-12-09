@@ -54,5 +54,7 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', onKeydown);
 document.addEventListener('visibilitychange', onVisible);
 
-// ---- 启动：恢复会话、语言与风格、数据就绪、首帧渲染都在流程层的 boot() 里
+// ---- 启动：先清空启动标记（每次导航都执行，避免读到上一次的旧值），
+// 再由 boot() 在首帧渲染后置为 1；浏览器测试据此等待，不依赖「内容区非空」的中间态。
+document.documentElement.dataset.booted = '';
 boot();

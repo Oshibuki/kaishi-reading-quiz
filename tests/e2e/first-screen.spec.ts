@@ -1,21 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { openApp, settings, STORAGE } from './helpers/app';
+import { trackRequests, settled } from './helpers/request-tracking';
 import { act, startRound, submitAnswer, WRONG_READING } from './helpers/quiz';
 import { gotoView } from './helpers/nav';
-
-/** 站点内请求的相对路径（去掉 origin），按发生顺序收集。 */
-function trackRequests(page: Page): string[] {
-  const urls: string[] = [];
-  page.on('request', (request) => {
-    urls.push(new URL(request.url()).pathname);
-  });
-  return urls;
-}
-
-/** 等待网络安静：预取与按需加载都落定后请求清单才完整。 */
-async function settled(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle');
-}
 
 /** 产物里的轻量索引（数据夹具：断言首页数字与可用词数用，与页面共用同一模块实例）。 */
 async function deckIndex(page: Page): Promise<{ DECK_INDEX: [string, string[], number, string, string | null][] }> {
@@ -64,9 +51,10 @@ test.describe('首屏只加载轻量词表索引', () => {
       .slice(0, 55).map(([w]) => w);
     const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
     for (const word of words) w[word] = { ok: 1, bad: 0, last: 'ok', streak: 1 };
-    await page.evaluate((entry) => {
-      localStorage.setItem('kaishi-stats', JSON.stringify(entry));
-    }, { v: 2, n: words.length, ok: words.length, w } as never);
+    // 测试里不裸写存储键：统一走 STORAGE.stats（见 helpers/app.ts），键作为参数传给浏览器上下文
+    await page.evaluate(([key, entry]) => {
+      localStorage.setItem(key, JSON.stringify(entry));
+    }, [STORAGE.stats, { v: 2, n: words.length, ok: words.length, w }] as const);
     await page.reload({ waitUntil: 'load' });
     await settled(page);
     await gotoView(page, 'stats');

@@ -4,7 +4,7 @@
 // 全量词表模块；词条对象的义项与英文义项原地补全，引用保持不变。
 // 不读偏好、不写共享状态——筛选条件与掌握度查询由调用方传入。
 import {DECK_INDEX, DECK_VERSION as INDEX_VERSION, ALIASES} from '../deck-index.js';
-import {SLICE_VERSION, loadSlice} from '../deck-slices/loader.js';
+import {SLICE_VERSION, SLICE_SIZE, loadSlice} from '../deck-slices/loader.js';
 
 // Entry layout: 索引行 = [词头, 受容读音, 词频, 英文词形或空, 首义项录音键]
 // 分片 / 全量词表到达后词条对象补全 r（义项）与 e（英文义项），引用保持不变。
@@ -17,12 +17,10 @@ export const canon = w => ALIASES[w] || w;
 
 // 按词头索引：复习队列、会话恢复与判定页当前卡都从这里取词条对象，保持引用不变。
 export const BY_WORD = new Map(DECK_INDEX.map(([w]) => [w, null]));
-export const byWord = w => BY_WORD.get(w) || null;
 
 // 词头 → 位置：分片按位置与索引一一对齐，判定页据此找到词条所在片。
 const POS = new Map(DECK_INDEX.map(([w], i) => [w, i]));
 const sliceOf = i => Math.floor(i / SLICE_SIZE);
-export const SLICE_SIZE = 250;
 
 const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
 
@@ -55,7 +53,7 @@ function loadSliceRows(s){
   return sliceCache.get(s);
 }
 
-// 分片失败先重试一次，再回退全量词表（调用方捕获后走 loadFull）
+// 分片失败先重试一次，再回退全量词表；全量失败时调用方会再回退分片（见 ensure 两处）
 async function loadSliceWithRetry(s){
   try { return await loadSliceRows(s); }
   catch (e) { return await loadSliceRows(s); }
@@ -98,12 +96,20 @@ const copyFromFull = w => {
   d.r = src.r; d.e = src.e; d.ew = src.ew || d.ew;
   return d;
 };
-const fillFromFull = words => loadFull().then(FULL => {
+// 全量失败（含版本/条数不一致）时再回退分片：两条路径互为备份，都失败才 reject。
+// wordsFromSlices 只在全量不可用时调用一次，不会与外层 ensure 形成循环。
+async function fillFromFull(words, wordsFromSlices){
+  let FULL;
+  try {
+    FULL = await loadFull();
+  } catch (e) {
+    return wordsFromSlices(e);
+  }
   fullPos.clear();
   for (let i = 0; i < FULL.length; i++) fullPos.set(FULL[i].w, i);
   FULL_REF = FULL;
   return words.map(copyFromFull).filter(Boolean);
-});
+}
 
 // 确保单个词条已补全（判定页当前卡）；词条缺失、分片与全量都失败时 reject
 export async function ensureWord(w){
@@ -115,9 +121,14 @@ export async function ensureWord(w){
     applySlice(s, rows);
     return DECK[i];
   } catch (e) {
-    // 分片取不到（已重试一次）：回退全量词表；全量也失败时错误向上抛，
-    // 由流程层保留当前页并给出可重试提示
-    return (await fillFromFull([w]))[0];
+    // 分片取不到（已重试一次）：回退全量词表；全量也失败时再回退分片，
+    // 两条路都失败才向上抛，由流程层保留当前页并给出提示
+    const retrySlices = async () => {
+      const rows = await loadSliceWithRetry(s);
+      applySlice(s, rows);
+      return DECK[i];
+    };
+    return (await fillFromFull([w], retrySlices))[0];
   }
 }
 // 确保一批词条已补全（结算页错词列表、预取当前题之后两三题）
@@ -135,8 +146,17 @@ export async function ensureWords(words){
     const loaded = await Promise.all([...bySlice.keys()].map(loadSliceWithRetry));
     [...bySlice.keys()].forEach((s, idx) => applySlice(s, loaded[idx]));
   } catch (e) {
-    // 任一所需分片失败（已各自重试一次）：整批回退全量词表
-    await fillFromFull(words);
+    // 任一所需分片失败（已各自重试一次）：整批回退全量词表；全量失败再回退分片
+    await fillFromFull(words, async () => {
+      const bySlice = new Map();
+      for (const i of indices) {
+        const s = sliceOf(i);
+        if (!bySlice.has(s)) bySlice.set(s, []);
+        bySlice.get(s).push(i);
+      }
+      const loaded = await Promise.all([...bySlice.keys()].map(loadSliceWithRetry));
+      [...bySlice.keys()].forEach((s, idx) => applySlice(s, loaded[idx]));
+    });
   }
   return words.map(w => { const i = POS.get(w); return i == null ? null : DECK[i]; }).filter(Boolean);
 }

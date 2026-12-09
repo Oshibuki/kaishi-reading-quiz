@@ -240,6 +240,59 @@ class SiteCommandTest(unittest.TestCase):
                 self.assertEqual(rows[0][0][0][0], first[1][0],
                                  f'{path.name} 首读音应与索引对齐')
 
+    def test_slice_first_sense_readings_align_with_the_index(self):
+        """构建期校验：分片首词的首义项读音须与索引受容读音一致（逐字比对，不能只比首字符）。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            index_rows = json.loads(index_js.split('export const DECK_INDEX=', 1)[1].split(';\n', 1)[0])
+
+            for n, path in enumerate(sorted((out / 'assets' / 'deck-slices').glob('slice-*.js'))):
+                rows = json.loads(path.read_text(encoding='utf-8')
+                                  .split('export const SLICE=', 1)[1].split(';\n', 1)[0])
+                first = index_rows[n * 250]
+                first_readings = re.split(r'[・／/、，,]', rows[0][0][0][0])
+                self.assertEqual(first_readings, first[1],
+                                 f'{path.name} 首义项读音应与索引受容读音逐字对齐')
+
+    def test_a_reading_drift_beyond_the_first_character_makes_the_build_fail(self):
+        """变异验证：把首词读音从「なに」改成同首字的「なな」也必须让构建失败。
+
+        旧校验只比 rows[0][0][0][0]（首字符），这类漂移会漏过。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            build_py = td / 'build' / 'build.py'
+            src = build_py.read_text(encoding='utf-8')
+            # 只改索引生成：把第 1 片首词的读音改成同首字但不同的读音，
+            # 分片/全量仍来自原 deck；第 0 片索引首词不动，绕开「索引首词 vs 全量」那条检查，
+            # 让漂移只由新的「分片首词读音 vs 索引」逐字校验来拦。
+            marker = "        rows.append([d['w'], d['a'], d['f'], ew if ew and ew != d['w'] else '', key])\n"
+            self.assertIn(marker, src)
+            mutation_src = src.replace(
+                marker,
+                "        if len(rows) == 250:\n"
+                "            d = dict(d); d['a'] = [x[0] + 'X' + x[1:] for x in d['a']]\n"
+                + marker,
+            )
+            build_py.write_text(mutation_src, encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '读音漂移应让构建失败')
+            self.assertIn('读音与索引不对齐', r.stderr + r.stdout)
+
+    def test_loader_exports_the_slice_size_used_by_the_runtime(self):
+        """加载表导出 SLICE_SIZE：运行时分片大小只有一份来源，不再手写两处。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            loader = (out / 'assets' / 'deck-slices' / 'loader.js').read_text(encoding='utf-8')
+            self.assertIn('export const SLICE_SIZE=250;', loader,
+                          '加载表应导出分片大小供 deck.js 导入')
+
     def test_slice_loader_is_an_explicit_table_of_dynamic_imports(self):
         """显式加载表：每片一个动态 import 函数，模块路径写死在表里，运行时不拼接。"""
         with tempfile.TemporaryDirectory() as td:

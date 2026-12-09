@@ -273,31 +273,36 @@ export async function gotoView(target){
 // 恢复到判定页/结算页（练习与复习）时这些页要显示义项：先等词条分片再渲染，
 // 否则首帧会画在没数据的词条上。异步边界只在这一层，其余渲染仍同步。
 export async function boot(){
-  restoreSession();
-  applyLang();
-  applyArt();
-  const needsFull = (phase === 'answer' || phase === 'done') ||
-    (view === 'stats' && (revPhase === 'answer' || revPhase === 'done'));
-  if (needsFull) {
-    // 异步窗口内不写会话（外部可能已清存储）；绘制完成后才恢复保存入口
-    pauseSaving();
-    const words = [];
-    if (lastCard) words.push(lastCard.w);
-    for (const d of missed) words.push(d.w);
-    if (view === 'stats' && rev && rev.last) words.push(rev.last);
-    try {
-      await ensureWords(words);
-      write.ui({dataError: null});
+  try {
+    restoreSession();
+    applyLang();
+    applyArt();
+    const needsFull = (phase === 'answer' || phase === 'done') ||
+      (view === 'stats' && (revPhase === 'answer' || revPhase === 'done'));
+    if (needsFull) {
+      // 异步窗口内不写会话（外部可能已清存储）；绘制完成后才恢复保存入口
+      pauseSaving();
+      const words = [];
+      if (lastCard) words.push(lastCard.w);
+      for (const d of missed) words.push(d.w);
+      if (view === 'stats' && rev && rev.last) words.push(rev.last);
+      try {
+        await ensureWords(words);
+        write.ui({dataError: null});
+        draw();
+      } catch (e) {
+        write.ui({dataError: String(e && e.message || e)});
+        draw();
+      } finally {
+        resumeSaving();
+      }
+    } else {
       draw();
-    } catch (e) {
-      write.ui({dataError: String(e && e.message || e)});
-      draw();
-    } finally {
-      resumeSaving();
     }
-    return;
+  } finally {
+    // 每条退出路径（普通首帧、恢复判定/结算页、数据错误提示）都置启动完成标记
+    document.documentElement.dataset.booted = '1';
   }
-  draw();
 }
 
 // ---- 事件路由：入口把 data-act / 表单事件转到这里，每个动作只出现一次

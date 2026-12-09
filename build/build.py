@@ -227,6 +227,7 @@ def slice_js(rows, version, number):
 def slice_loader_js(slice_count, version):
     """显式加载表：每片一个动态 import 函数，模块路径写死在表里，运行时不拼接路径。"""
     lines = [f'export const SLICE_COUNT={slice_count};',
+             f'export const SLICE_SIZE={SLICE_SIZE};',
              f'export const SLICE_VERSION={js_json(version)};',
              '// 显式加载表：每片一个动态 import，路径写死在这里，运行时不拼接模块路径']
     for n in range(slice_count):
@@ -258,6 +259,11 @@ def check_data_consistency(deck, index_rows, slices):
         first = deck[n * SLICE_SIZE]
         if rows[0][0] != first['r']:
             raise ValueError(f'第 {n} 片首词义项与索引不对齐')
+        # 逐字比对首义项读音与索引受容读音；多读音用同样的分隔符拆开，
+        # 只比首字符无法发现「なに」被写成「なん」这类漂移
+        first_readings = re.split(r'[・／/、，,]', rows[0][0][0][0])
+        if first_readings != index_rows[n * SLICE_SIZE][1]:
+            raise ValueError(f'第 {n} 片首词读音与索引不对齐')
 
 
 # 模块分层（spec #66）：工具 → 数据 → 状态 → 文案/主题/调度卡/音频 → 视图 → 渲染 → 流程 → 入口。

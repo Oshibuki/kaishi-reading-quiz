@@ -1,20 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openApp, settings, STORAGE, type StoredSession } from './helpers/app';
+import { trackRequests, settled } from './helpers/request-tracking';
 import { act, startRound, submitAnswer, expectQuiz, expectDone } from './helpers/quiz';
-
-/** 站点内请求的相对路径（去掉 origin），按发生顺序收集。 */
-function trackRequests(page: Page): string[] {
-  const urls: string[] = [];
-  page.on('request', (request) => {
-    urls.push(new URL(request.url()).pathname);
-  });
-  return urls;
-}
-
-/** 等待网络安静：预取与按需加载都落定后请求清单才完整。 */
-async function settled(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle');
-}
 
 /** 产物里的轻量索引（数据夹具：断言词条位置与读音用，与页面共用同一模块实例）。 */
 async function deckIndex(page: Page): Promise<{ DECK_INDEX: [string, string[], number, string, string | null][] }> {
@@ -37,7 +24,42 @@ async function block(page: Page, pattern: string): Promise<void> {
   await page.route(pattern, (route) => route.abort());
 }
 
+/** 用版本/条数不一致的合法模块替换全量词表，模拟数据漂移（版本不一致即视为不可用）。 */
+async function wrongVersionFullDeck(page: Page, onRequest?: () => void): Promise<void> {
+  await page.route('**/assets/deck.js', (route) => {
+    onRequest?.();
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: "export const DECK_VERSION='00000000';\nexport const DECK=[];\nexport const ALIASES={};\n",
+    });
+  });
+}
+
 test.describe('词条分片：判定页按需加载与双向回退', () => {
+  test('启动完成标记在首次渲染后出现，刷新恢复判定页后同样置位', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await expect(page.locator('html'), '首次渲染完成后应置启动完成标记')
+      .toHaveAttribute('data-booted', '1');
+
+    await startRound(page);
+    const word = (await page.locator('#app h2.head').first().innerText()).trim();
+    const index = await deckIndex(page);
+    const row = index.DECK_INDEX.find(([w]) => w === word)!;
+    await submitAnswer(page, row[1][0]);
+    await expect(page.locator('#app .verdict')).toBeVisible();
+    const session: StoredSession = {
+      phase: 'answer', total: 1, firstOk: 1,
+      Q: [], missed: [], last: word,
+      lr: { kind: 'ans', ok: true, typed: row[1][0] },
+    };
+    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
+      [STORAGE.session, session] as const);
+    await page.reload({ waitUntil: 'load' });
+    await expect(page.locator('html'), '恢复判定页渲染完成后应重新置启动完成标记')
+      .toHaveAttribute('data-booted', '1');
+    await expect(page.locator('#app .verdict')).toBeVisible();
+  });
+
   test('首屏不请求分片；开始一轮后只请求 1–3 个分片（预取允许）', async ({ page }) => {
     const urls = trackRequests(page);
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
@@ -95,6 +117,56 @@ test.describe('词条分片：判定页按需加载与双向回退', () => {
     expect(urls, '全量词表被阻断时不应有它的成功请求').not.toContain('/assets/deck.js');
     const slices = urls.filter((u) => u.startsWith('/assets/deck-slices/slice-'));
     expect(slices.length, '走分片路径时应请求词条分片').toBeGreaterThan(0);
+  });
+
+  test('全量词表版本不一致时回退分片，仍能完成一轮', async ({ page }) => {
+    const urls = trackRequests(page);
+    // 在全量词表被请求之前，所有分片请求都失败：强制判定页走
+    // 「分片失败→全量（版本错配）→分片重试」链路；之后分片恢复，证明错配不应直接判失败。
+    let sliceAttempts = 0;
+    let fullRequested = false;
+    await wrongVersionFullDeck(page, () => { fullRequested = true; });
+    await page.route('**/assets/deck-slices/slice-*.js', (route) => {
+      sliceAttempts += 1;
+      if (!fullRequested) return route.abort();
+      return route.continue();
+    });
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 2 }) } });
+    await startRound(page);
+
+    // 全量词表版本错配：按契约回退分片，用索引读音仍能完成一轮
+    const index = await deckIndex(page);
+    for (let guard = 0; guard < 2; guard += 1) {
+      const word = (await page.locator('#app h2.head').first().innerText()).trim();
+      const row = index.DECK_INDEX.find(([w]) => w === word);
+      expect(row, '索引里应能找到当前题').toBeDefined();
+      await submitAnswer(page, row![1][0]);
+      await page.locator(act('next')).click();
+    }
+
+    await expectDone(page);
+    expect(urls, '应尝试过全量词表').toContain('/assets/deck.js');
+    expect(urls.filter((u) => u.startsWith('/assets/deck-slices/slice-')).length,
+      '版本错配后应回退分片').toBeGreaterThan(0);
+    expect(sliceAttempts, '分片应被重试并最终成功').toBeGreaterThan(1);
+  });
+
+  test('分片与全量词表都不可用时保留当前页并给出错误提示', async ({ page }) => {
+    await block(page, '**/assets/deck-slices/slice-*.js');
+    await wrongVersionFullDeck(page);
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+
+    const word = (await page.locator('#app h2.head').first().innerText()).trim();
+    const index = await deckIndex(page);
+    const row = index.DECK_INDEX.find(([w]) => w === word)!;
+    // 两条数据路径都失败：判定页不出现，当前答题页保留并显示可重试提示
+    await page.locator('#in').fill(row[1][0]);
+    await page.locator('#in').press('Enter');
+    await expect(page.locator('#app .data-error'), '数据都取不到时应给出错误提示')
+      .toContainText(/词表加载失败/);
+    await expect(page.locator('#app .verdict'), '不应错误进入判定页').toHaveCount(0);
+    await expectQuiz(page);
   });
 
   test('刷新恢复到判定页：词条分片就绪后才渲染，义项完整', async ({ page }) => {

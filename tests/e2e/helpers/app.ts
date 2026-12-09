@@ -229,6 +229,9 @@ export async function openApp(page: Page, options: OpenOptions = {}): Promise<Pa
   const response = await page.goto(url, { waitUntil: 'load' });
   expect(response?.status(), `打开 ${url} 失败：${response?.status()}`).toBe(200);
   await expect(page.locator('#app'), '页面脚本应已渲染出内容').not.toBeEmpty();
+  // 启动完成标记在 boot() 首帧渲染后置位：恢复判定/结算页时不会停在「有内容但仍在恢复」的中间态
+  await expect(page.locator('html[data-booted="1"]'), 'boot() 应已完成首次渲染')
+    .toHaveAttribute('data-booted', '1');
   return page;
 }
 
