@@ -672,6 +672,51 @@ class ModuleGraphTest(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, '循环依赖应让构建失败')
             self.assertIn('环', r.stderr + r.stdout)
 
+    def test_shipped_ui_has_no_redundant_titles(self):
+        """UI 元素语义重复 lint：index.html 与各模块的 title 不得与 aria-label 或可见文本重复。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            # 检查跑在每次 site 构建里：真实源码能构建成功即无违规；
+            # 这里再显式断言产物页面与模块里没有 title 与 aria-label/可见文本同值的元素
+            for rel in ['index.html'] + sorted(
+                    p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js')):
+                text = (out / rel).read_text(encoding='utf-8')
+                for tag in re.finditer(r'<[a-zA-Z][^>]*>', text):
+                    attrs = dict(re.findall(r'([a-zA-Z-]+)="([^"]*)"', tag.group(0)))
+                    title = attrs.get('title')
+                    if title is None:
+                        continue
+                    self.assertNotEqual(
+                        attrs.get('aria-label'), title,
+                        f'{rel} 的元素 title 与 aria-label 语义重复：{title}')
+                    self.assertNotEqual(
+                        text[tag.end():tag.end() + len(title)], title,
+                        f'{rel} 的元素 title 与可见文本语义重复：{title}')
+
+    def test_a_redundant_title_makes_the_build_fail(self):
+        """变异验证：注入 title 与 aria-label 同值（或与可见文本同值）的元素后构建必须失败。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            util = td / 'build' / 'modules' / 'util.js'
+            util.write_text(util.read_text(encoding='utf-8')
+                            + '\nexport const BAD = \'<button title="播放读音" '
+                            'aria-label="播放读音">▶</button>\';\n', encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, 'title 与 aria-label 重复应让构建失败')
+            self.assertIn('语义重复', r.stderr + r.stdout)
+
+            shutil.copytree(ROOT / 'build', td / 'build2')
+            util = td / 'build2' / 'modules' / 'util.js'
+            util.write_text(util.read_text(encoding='utf-8')
+                            + '\nexport const BAD2 = \'<button title="播放读音">播放读音</button>\';\n',
+                            encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, 'title 与可见文本重复应让构建失败')
+            self.assertIn('语义重复', r.stderr + r.stdout)
+
 
 class VendoredSchedulerTest(unittest.TestCase):
     """提交进 build/vendor/ 的调度器产物：断网可用的前提是它自身不拉任何外部东西。"""

@@ -341,6 +341,32 @@ def check_placeholders(files):
                     raise ValueError(f'{rel} 残留占位符 {placeholder}')
 
 
+# UI 元素语义重复 lint：title 悬停提示不得与元素可见文本或 aria-label 说同一件事
+TAG_RE = re.compile(r'<[a-zA-Z][^>]*>')
+ATTR_RE = re.compile(r'([a-zA-Z-]+)="([^"]*)"')
+
+
+def check_ui_no_redundant_titles(files):
+    """UI 元素不得语义重复：title 悬停文本不得与元素可见文本或 aria-label 重复。
+
+    title 是悬停提示，与 aria-label（读屏说明）或元素自身可见文本说同一件事时
+    就是语义重复——判定页已有整页可见的说明，回顾页每个错词再弹一次只会刷屏。
+    属性值在模板里是 ${...} 表达式，按原始字符串比较：同一表达式即同一语义。
+    """
+    for rel in ['index.html'] + sorted(k for k in files if k.startswith(MODULES_TARGET + '/')):
+        text = files[rel].decode('utf-8')
+        for tag in TAG_RE.finditer(text):
+            attrs = dict(ATTR_RE.findall(tag.group(0)))
+            title = attrs.get('title')
+            if title is None:
+                continue
+            label = attrs.get('aria-label')
+            if label is not None and label == title:
+                raise ValueError(f'{rel} 的元素 title 与 aria-label 语义重复：{title}')
+            if text[tag.end():tag.end() + len(title)] == title:
+                raise ValueError(f'{rel} 的元素 title 与可见文本语义重复：{title}')
+
+
 def site_outputs(data_dir):
     """把全部输入读齐，算出「产物相对路径 -> 字节」清单。
 
@@ -384,6 +410,7 @@ def site_outputs(data_dir):
         files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
 
     check_placeholders(files)
+    check_ui_no_redundant_titles(files)
     check_module_layers(module_graph(files))
     check_data_consistency(deck, deck_index_rows(deck), slices)
     check_gzip_budget(files)
