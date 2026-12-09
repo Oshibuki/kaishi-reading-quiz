@@ -52,7 +52,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz /
                             review / visual-style / theme-tokens / nav-controls /
                             answer-four-theme / verdict-done-four-theme /
                             stats-challenge-four-theme / review-four-theme /
-                            speech
+                            speech / verdict-feedback / nadeshiko
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、

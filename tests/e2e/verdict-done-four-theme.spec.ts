@@ -47,24 +47,21 @@ async function openVerdict(
   expect((await verdict(page)).kind, `应进入 ${kind} 判定页`).toBe(kind);
 }
 
-test.describe('判定页朱印与吉祥物按组合出现', () => {
+test.describe('判定页朱印跨主题出现且无吉祥物', () => {
   for (const { combo, art, theme, scheme } of CASES) {
-    test(`${combo}：纸墨朱印可见，二次元无朱印无吉祥物`, async ({ page }) => {
+    test(`${combo}：朱印可见，无吉祥物`, async ({ page }) => {
       await openVerdict(page, art, theme, scheme);
       const seal = page.locator('#app .verdict .seal');
-      if (combo.startsWith('paper')) {
-        await expect(seal, `${combo} 纸墨判定页应有朱印`).toBeVisible();
-        expect(await seal.innerText(), `${combo} 答对应盖「正」印`).toBe('正');
-        const style = await seal.evaluate((el) => {
-          const s = getComputedStyle(el);
-          return { bg: s.backgroundColor, color: s.color };
-        });
-        const want = COLORS[combo];
-        expect(style.bg, `${combo} 朱印底色期望 ${want.primary}，实际：${style.bg}`).toBe(want.primary);
-        expect(style.color, `${combo} 朱印字色期望 ${want.onPrimary}，实际：${style.color}`).toBe(want.onPrimary);
-      } else {
-        await expect(seal, `${combo} 二次元判定页不应有朱印`).toBeHidden();
-      }
+      await expect(seal, `${combo} 判定页应有朱印`).toBeVisible();
+      await expect(page.locator('#app .verdict h3'), `${combo} 判定页不应再有文字判定语`).toHaveCount(0);
+      expect(await seal.innerText(), `${combo} 答对应盖「正」印`).toBe('正');
+      const style = await seal.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { bg: s.backgroundColor, color: s.color };
+      });
+      const want = COLORS[combo];
+      expect(style.bg, `${combo} 朱印底色期望 ${want.primary}，实际：${style.bg}`).toBe(want.primary);
+      expect(style.color, `${combo} 朱印字色期望 ${want.onPrimary}，实际：${style.color}`).toBe(want.onPrimary);
       await expect(page.locator('#app .mascot'), `${combo} 判定页不应出现吉祥物`).toHaveCount(0);
     });
   }
@@ -315,7 +312,7 @@ test.describe('判定与结算在四种宽度下无横向溢出且触控达标',
       test(`${combo} 在 ${width}px 下判定页无横向溢出且触控目标 ≥44px`, async ({ page }) => {
         await openVerdict(page, art, theme, scheme, width);
         expect(await overflowAt(page), `${combo} 判定页在 ${width}px 下横向溢出`).toEqual([]);
-        await expect(page.locator('#app .verdict h3').first(), `${combo} 判定页应有判定文案`).toBeVisible();
+        await expect(page.locator('#app .verdict .seal').first(), `${combo} 判定页应有朱印`).toBeVisible();
         for (const selector of ['#app .rd-list .icon', '#app .nav .btn.primary']) {
           const box = await page.locator(selector).first().boundingBox();
           expect(
@@ -338,19 +335,19 @@ test.describe('判定与结算在四种宽度下无横向溢出且触控达标',
 });
 
 test.describe('判定文案沿用语言切换语义', () => {
-  test('切到英文再切回中文，判定文案与朱印同步且不换主题组合', async ({ page }) => {
+  test('切到英文再切回中文，判定读屏文案与朱印同步且不换主题组合', async ({ page }) => {
     await openVerdict(page, 'paper', 'light', 'light');
-    await expect(page.locator('#app .verdict h3')).toHaveText('答对了');
+    await expect(page.locator('#app .verdict .seal')).toHaveAttribute('aria-label', '答对了');
     expect(await page.locator('#app .verdict .seal').innerText(), '中文应盖「正」印').toBe('正');
 
     await setLanguage(page, 'en');
-    await expect(page.locator('#app .verdict h3')).toHaveText('Correct');
+    await expect(page.locator('#app .verdict .seal')).toHaveAttribute('aria-label', 'Correct');
     expect(await page.locator('#app .verdict .seal').innerText(), '英文应盖「OK」印').toBe('OK');
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(bg, '切语言不应改变主题组合，底色仍为浅色纸墨').toBe(COLORS['paper-light'].bg);
 
     await setLanguage(page, 'zh');
-    await expect(page.locator('#app .verdict h3')).toHaveText('答对了');
+    await expect(page.locator('#app .verdict .seal')).toHaveAttribute('aria-label', '答对了');
     expect(await page.locator('#app .verdict .seal').innerText(), '切回中文应恢复「正」印').toBe('正');
   });
 });

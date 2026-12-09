@@ -258,7 +258,7 @@ test.describe('视觉风格开关的窄屏布局', () => {
 });
 
 test.describe('吉祥物已删净，判定页由朱印反馈结果', () => {
-  test('两种风格下设置页都不再出现吉祥物，判定反馈由纸墨朱印承担', async ({ page }) => {
+  test('两种风格下设置页都不再出现吉祥物，判定反馈由朱印承担', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
     await expect(page.locator('.mascot'), '二次元设置页不应有吉祥物').toHaveCount(0);

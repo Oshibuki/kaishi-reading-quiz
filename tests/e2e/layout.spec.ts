@@ -35,7 +35,7 @@ for (const width of WIDTHS) {
         const el = document.querySelector(`#app ${selector}`);
         if (el) el.textContent = text;
       }
-      const verdict = document.querySelector('#app .verdict h3');
+      const verdict = document.querySelector('#app .verdict-ans-v');
       if (verdict) verdict.textContent = text;
     }, longText);
     expect(await overflowAt(page), `超长英文在 ${width}px 下溢出`).toEqual([]);
