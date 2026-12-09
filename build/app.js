@@ -55,10 +55,19 @@ const I18N = {
     backHome:'返回设置（进度会保留）',
     verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
     sealOk:'正', sealBad:'误', sealSkip:'跳',
-    yourAnswer:'你的答案：{typed}',
+    yourAnswerLabel:'你的答案：',
     // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
     readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
     playReading:'播放读音', readSentence:'朗读例句',
+    // 判定页纠错反馈：罗马字三态与「错在哪」
+    romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
+    romaHint:'判定页是否显示罗马字读音。',
+    fixTitle:'错在哪', fixTyped:'你打的：', fixShould:'应为：',
+    fixRoma:'罗马字：{roma}',
+    errLong:'长音', errSokuon:'促音', errDaku:'浊音', errHandaku:'半浊音',
+    errYouon:'拗音', errSeion:'清音',
+    errExpect:'{type}：这里应该是 {kana}', errExtra:'{type}：这里多了一个 {kana}',
+    errMissing:'{type}：这里少了一个 {kana}',
     next:'下一题', seeResults:'查看结果',
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
     reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
@@ -144,9 +153,17 @@ const I18N = {
     backHome:'Back to settings (progress is kept)',
     verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
     sealOk:'OK', sealBad:'X', sealSkip:'–',
-    yourAnswer:'Your answer: {typed}',
+    yourAnswerLabel:'Your answer: ',
     readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
     playReading:'Play reading', readSentence:'Read the sentence',
+    romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
+    romaHint:'Whether the verdict page shows the romaji reading.',
+    fixTitle:'What went wrong', fixTyped:'You typed: ', fixShould:'Expected: ',
+    fixRoma:'Romaji: {roma}',
+    errLong:'Long vowel', errSokuon:'Geminate', errDaku:'Voiced', errHandaku:'Semi-voiced',
+    errYouon:'Contracted', errSeion:'Unvoiced',
+    errExpect:'{type}: should be {kana}', errExtra:'{type}: extra {kana}',
+    errMissing:'{type}: missing {kana}',
     next:'Next', seeResults:'See results',
     doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
@@ -334,7 +351,7 @@ function cycleLang(){
   setLang(LANG === 'zh' ? 'en' : 'zh');
 }
 
-let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true}, LS.g('kaishi-set', {}));
+let S = Object.assign({kanji:true, maxRead:true, maxLen:true, order:'freq', count:20, auto:true, roma:'wrong'}, LS.g('kaishi-set', {}));
 
 // ---- 统计与语言的解耦：键用规范词头，别名把已知异形词归并到同一词头
 // ALIASES 由构建从 build/merge.py 注入（唯一来源）；英文卡包原文放在 ew，这里再补一层数据驱动的别名
@@ -839,6 +856,9 @@ function homeHTML(){
     <div class="seg">${radio('count','10',fmt('countUnit',{n:10}))}${radio('count','20',fmt('countUnit',{n:20}))}${radio('count','50',fmt('countUnit',{n:50}))}${radio('count','0',msg('countAll'))}</div>
     <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
     ${noJaVoice() ? `<p class="hint" data-tts-hint>${msg('ttsVoiceHint')}</p>` : ''}
+    <p class="seg-label">${msg('romaLabel')}</p>
+    <div class="seg" role="radiogroup" aria-label="${msg('romaLabel')}">${radio('roma','off',msg('romaOff'))}${radio('roma','wrong',msg('romaWrong'))}${radio('roma','always',msg('romaAlways'))}</div>
+    <p class="hint">${msg('romaHint')}</p>
   </fieldset>
   ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
 </form>`;
@@ -945,12 +965,215 @@ function senseEn(d, k){
 const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
 const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
 
+// ---- 判定页纠错反馈：罗马字转写 + 输入与受容读音的字符级对比（只做展示，不参与判定）
+// 罗马字按 Hepburn；只用于判定页辅助，不是输入格式，也不改判定结果。
+const KANA_ROMA = {
+  'あ':'a','い':'i','う':'u','え':'e','お':'o',
+  'か':'ka','き':'ki','く':'ku','け':'ke','こ':'ko',
+  'さ':'sa','し':'shi','す':'su','せ':'se','そ':'so',
+  'た':'ta','ち':'chi','つ':'tsu','て':'te','と':'to',
+  'な':'na','に':'ni','ぬ':'nu','ね':'ne','の':'no',
+  'は':'ha','ひ':'hi','ふ':'fu','へ':'he','ほ':'ho',
+  'ま':'ma','み':'mi','む':'mu','め':'me','も':'mo',
+  'や':'ya','ゆ':'yu','よ':'yo',
+  'ら':'ra','り':'ri','る':'ru','れ':'re','ろ':'ro',
+  'わ':'wa','を':'o','ん':'n',
+  'が':'ga','ぎ':'gi','ぐ':'gu','げ':'ge','ご':'go',
+  'ざ':'za','じ':'ji','ず':'zu','ぜ':'ze','ぞ':'zo',
+  'だ':'da','ぢ':'ji','づ':'zu','で':'de','ど':'do',
+  'ば':'ba','び':'bi','ぶ':'bu','べ':'be','ぼ':'bo',
+  'ぱ':'pa','ぴ':'pi','ぷ':'pu','ぺ':'pe','ぽ':'po',
+  'ぁ':'a','ぃ':'i','ぅ':'u','ぇ':'e','ぉ':'o',
+  'ゃ':'ya','ゅ':'yu','ょ':'yo','ゎ':'wa','ゔ':'vu'
+};
+const KANA_ROMA2 = {
+  'きゃ':'kya','きゅ':'kyu','きょ':'kyo',
+  'しゃ':'sha','しゅ':'shu','しょ':'sho',
+  'ちゃ':'cha','ちゅ':'chu','ちょ':'cho',
+  'にゃ':'nya','にゅ':'nyu','にょ':'nyo',
+  'ひゃ':'hya','ひゅ':'hyu','ひょ':'hyo',
+  'みゃ':'mya','みゅ':'myu','みょ':'myo',
+  'りゃ':'rya','りゅ':'ryu','りょ':'ryo',
+  'ぎゃ':'gya','ぎゅ':'gyu','ぎょ':'gyo',
+  'じゃ':'ja','じゅ':'ju','じょ':'jo',
+  'びゃ':'bya','びゅ':'byu','びょ':'byo',
+  'ぴゃ':'pya','ぴゅ':'pyu','ぴょ':'pyo'
+};
+const romaAt = (s, i) => {
+  const two = s.slice(i, i + 2);
+  if (KANA_ROMA2[two]) return { r: KANA_ROMA2[two], n: 2 };
+  if (KANA_ROMA[s[i]]) return { r: KANA_ROMA[s[i]], n: 1 };
+  return { r: '', n: 1 };
+};
+function toRomaji(kana){
+  const s = hira(kana);
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (c === 'っ') {
+      const nx = romaAt(s, i + 1);
+      // 促音：双写下一辅音；Hepburn 里 ち 前的促音写 t（まっちゃ → matcha）
+      if (nx.r) out += (nx.r[0] === 'c' && nx.r[1] === 'h') ? 't' : nx.r[0];
+      i++;
+      continue;
+    }
+    if (c === 'ー') {
+      const mac = { a: 'ā', i: 'ī', u: 'ū', e: 'ē', o: 'ō' }[out.slice(-1)];
+      if (mac) out = out.slice(0, -1) + mac;
+      i++;
+      continue;
+    }
+    if (c === 'ん') {
+      // ん 后接元音或 y 时写 n'；其余写 n（Hepburn 不按后接 b/p/m 改成 m）
+      out += /[あいうえおやゆよ]/.test(s[i + 1] || '') ? "n'" : 'n';
+      i++;
+      continue;
+    }
+    const ch = romaAt(s, i);
+    out += ch.r;
+    i += ch.n;
+  }
+  // 长音：おう/おお→ō、えい/ええ→ē；いい 不并（おいしい → oishii）
+  return out.replace(/ou/g, 'ō').replace(/oo/g, 'ō').replace(/ei/g, 'ē').replace(/ee/g, 'ē');
+}
+
+// 编辑距离与 LCS：kana 串都很短，O(n*m) 足够；只用来挑最接近的受容读音与标差异
+function editDistance(a, b){
+  const m = b.length;
+  let prev = Array.from({ length: m + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= m; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[m];
+}
+function diffOps(a, b){
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { ops.push({ t: 'eq', a: a[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: 'del', a: a[i] }); i++; }
+    else { ops.push({ t: 'ins', b: b[j] }); j++; }
+  }
+  while (i < n) ops.push({ t: 'del', a: a[i++] });
+  while (j < m) ops.push({ t: 'ins', b: b[j++] });
+  return ops;
+}
+// 把连续的 del/ins 收成一个差异片段；before 记录正确侧前一个字，供长音判断
+function diffSegments(ops){
+  const segs = [];
+  let before = '', k = 0;
+  while (k < ops.length) {
+    if (ops[k].t === 'eq') { before = ops[k].a; k++; continue; }
+    const seg = { left: '', right: '', before };
+    while (k < ops.length && ops[k].t !== 'eq') {
+      if (ops[k].t === 'del') seg.left += ops[k].a; else seg.right += ops[k].b;
+      k++;
+    }
+    segs.push(seg);
+  }
+  return segs;
+}
+// 两侧都渲染成带 <mark> 的 HTML：你打的标删除/替换，应为标插入/替换
+function diffSides(ops){
+  let left = '', right = '';
+  for (const op of ops) {
+    if (op.t === 'eq') { left += esc(op.a); right += esc(op.a); }
+    else if (op.t === 'del') left += `<mark>${esc(op.a)}</mark>`;
+    else right += `<mark>${esc(op.b)}</mark>`;
+  }
+  return { left, right };
+}
+const kanaBase = c => c.normalize('NFD').replace(/[\u3099\u309a]/g, '');
+const kanaHandaku = c => /\u309a/.test(c.normalize('NFD'));
+const VOWEL = { 'あ': 'a', 'い': 'i', 'う': 'u', 'え': 'e', 'お': 'o' };
+const isVowelKana = c => !!VOWEL[c];
+const vowelOf = c => VOWEL[c] || (KANA_ROMA[c] || '').slice(-1);
+function errType(left, right, before){
+  if (left.includes('っ') || right.includes('っ')) return 'sokuon';
+  if (left.includes('ー') || right.includes('ー')) return 'long';
+  if (left.length === 1 && right.length === 1 && kanaBase(left) === kanaBase(right)) {
+    return kanaHandaku(left) !== kanaHandaku(right) ? 'handaku' : 'daku';
+  }
+  if (/[ゃゅょ]/.test(left) || /[ゃゅょ]/.test(right)) return 'youon';
+  if (left.length === 1 && right.length === 1) {
+    const lv = vowelOf(left), rv = vowelOf(right);
+    // 元音 vs 同元音的清音（如 しゅく 的 く 对 しゅう 的 う）：多半是长音混淆
+    if (lv && rv && lv === rv && (isVowelKana(left) !== isVowelKana(right))) return 'long';
+    // お/え 后接同元音的另一元音（おう/えい 之类）
+    if (isVowelKana(left) && isVowelKana(right) && /[おえ]/.test(before || '')) return 'long';
+    return 'seion';
+  }
+  return 'generic';
+}
+function typeSentence(type, seg){
+  const name = msg('err' + type[0].toUpperCase() + type.slice(1));
+  const kana = seg.right || seg.left;
+  const key = !seg.right ? 'errExtra' : !seg.left ? 'errMissing' : 'errExpect';
+  return fmt(key, { type: name, kana: `<span lang="ja">${esc(kana)}</span>` });
+}
+// 挑与输入编辑距离最近的受容读音；同距离取靠前的一条
+function closestReading(typed, d){
+  const t = hira(typed || '');
+  let best = d.a[0] || '', bestDist = Infinity;
+  for (const r of d.a) {
+    const dist = t ? editDistance(t, hira(r)) : 0;
+    if (dist < bestDist) { bestDist = dist; best = r; }
+  }
+  return { raw: best, h: hira(best), dist: bestDist };
+}
+// 罗马字行：① 只做轮次练习；off 一律不显示，wrong 只在答错时显示，always 都显示
+function romaLineHTML(){
+  if (view !== 'practice' || phase !== 'answer' || S.roma === 'off') return '';
+  const L = resultShown(), d = cardShown();
+  if (!L || !d) return '';
+  if (S.roma === 'wrong' && !(L.kind === 'ans' && !L.ok)) return '';
+  const best = closestReading(L.typed, d);
+  if (!best.raw) return '';
+  return `<p class="readline roma-line">${fmt('fixRoma', { roma: `<b>${esc(toRomaji(best.raw))}</b>` })}</p>`;
+}
+// 两行对照的图标：铅笔=你打的，对勾=应为；文字标签只给读屏
+const ICO_PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ICO_CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m20 6-11 11-5-5"/></svg>';
+// 「错在哪」块：只做轮次练习的答错判定；差异片段超过 2 处时不硬猜类型
+function fixHTML(){
+  if (view !== 'practice' || phase !== 'answer') return '';
+  const L = resultShown(), d = cardShown();
+  if (!L || L.kind !== 'ans' || L.ok || !d) return '';
+  const typed = hira(L.typed || '');
+  if (!typed) return '';
+  const best = closestReading(L.typed, d);
+  if (!best.raw || best.dist === 0) return '';
+  const ops = diffOps(typed, best.h);
+  const segs = diffSegments(ops);
+  const sides = diffSides(ops);
+  const types = [];
+  if (segs.length <= 2) {
+    for (const seg of segs) {
+      const t = errType(seg.left, seg.right, seg.before);
+      if (t !== 'generic' && !types.some(x => x.type === t)) types.push({ type: t, seg });
+      if (types.length >= 2) break;
+    }
+  }
+  const typeLine = types.map(x => typeSentence(x.type, x.seg)).join('；');
+  return `<section class="fix" aria-labelledby="fix-title">
+  <h4 id="fix-title">${msg('fixTitle')}</h4>
+  <p class="fix-line fix-typed"><span class="fix-ico" aria-hidden="true">${ICO_PENCIL}</span><span class="sr-only">${msg('fixTyped')}</span><span lang="ja">${sides.left}</span></p>
+  <p class="fix-line fix-should"><span class="fix-ico" aria-hidden="true">${ICO_CHECK}</span><span class="sr-only">${msg('fixShould')}</span><span lang="ja">${sides.right}</span></p>
+  ${typeLine ? `<p class="fix-type">${typeLine}</p>` : ''}
+</section>`;
+}
+
 function answerHTML(){
   const d = cardShown(), L = resultShown(), en = LANG === 'en';
   const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
   const seal = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
   const title = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
-  const you = L.kind === 'skip' ? '' : `<p class="readline">${fmt('yourAnswer', {typed: esc(L.typed)})}</p>`;
+  const you = L.kind === 'skip' ? '' : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${esc(L.typed)}</span></p>`;
   const rows = d.r.map((r, k) => {
     const e = en ? senseEn(d, k) : null;
     const mean = en ? ((e && e.meaning) || DASH) : r[1];
@@ -985,11 +1208,15 @@ function answerHTML(){
     : inRev
       ? `<div class="nav"><button class="btn primary" type="button" data-act="next">${revLast ? msg('reviewSeeResults') : msg('next')}<kbd>Enter</kbd></button><button class="btn" type="button" data-act="review-back">${msg('reviewBack')}</button></div>`
       : `<div class="nav"><button class="btn primary" type="button" data-act="next">${Q.length ? msg('next') : msg('seeResults')}<kbd>Enter</kbd></button></div>`;
-  return `<section>
-  ${inChallenge ? chTopHTML() : ''}
-  <div class="verdict ${cls}"><span class="seal" aria-hidden="true">${seal}</span><div><h3>${title}</h3>${you}${nextLine}</div></div>
-  <h2 class="head sm quiz-head" lang="ja">${headText(d)}</h2>
-  <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
+  return `<section class="answer">
+  ${inChallenge ? `<div class="answer-top">${chTopHTML()}</div>` : ''}
+  <div class="answer-side">
+    <div class="verdict ${cls}"><span class="seal" role="img" aria-label="${esc(title)}">${seal}</span><div>${you}${nextLine}</div></div>
+    <h2 class="head sm quiz-head" lang="ja">${headText(d)}</h2>
+    <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
+    ${romaLineHTML()}
+    ${fixHTML()}
+  </div>
   <ol class="rd-list">${rows}</ol>
   ${nav}
 </section>`;
@@ -1423,7 +1650,7 @@ document.addEventListener('change', e => {
   }
   if (f.id !== 'opts') return;
   S = {kanji: f.kanji.checked, maxRead: f.maxRead.checked, maxLen: f.maxLen.checked,
-       order: f.order.value, count: +f.count.value, auto: f.auto.checked};
+       order: f.order.value, count: +f.count.value, auto: f.auto.checked, roma: f.roma.value};
   LS.s('kaishi-set', S);
   draw();
 });

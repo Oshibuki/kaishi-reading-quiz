@@ -119,7 +119,7 @@ export async function answerCorrectly(page: Page): Promise<string> {
 export async function verdict(page: Page): Promise<Verdict> {
   const box = page.locator('#app .verdict');
   await expect(box).toBeVisible();
-  const title = (await box.locator('h3').innerText()).trim();
+  const title = ((await box.locator('.seal').getAttribute('aria-label')) ?? '').trim();
   const kind = VERDICT_TITLES[title];
   expect(kind, `未知的判定文案：${title}`).toBeDefined();
 

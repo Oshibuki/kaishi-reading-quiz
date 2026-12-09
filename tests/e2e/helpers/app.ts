@@ -112,6 +112,7 @@ export type Settings = {
   order: 'freq' | 'rand';
   count: number;
   auto: boolean;
+  roma: 'off' | 'wrong' | 'always';
 };
 
 /**
@@ -127,6 +128,7 @@ export const BASE_SETTINGS: Settings = {
   order: 'freq',
   count: 10,
   auto: false,
+  roma: 'wrong',
 };
 
 /** 在基线设置上覆盖若干项。 */

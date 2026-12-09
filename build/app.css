@@ -128,6 +128,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--primary);width:18px;he
 #ch-opts legend{color:var(--primary)}
 #ch-opts input[type=checkbox]{accent-color:var(--primary)}
 .seg{display:flex;flex-wrap:wrap;gap:4px 24px;padding:4px 0}
+.seg-label{font-weight:700;margin:12px 0 0;color:var(--on-surface)}
 .hint{margin:8px 0 0}
 /* M3 按钮：胶囊圆角 + 状态层（用 currentColor 叠加，填充按钮自动取 on-primary） */
 .btn{font:inherit;font-size:var(--type-label);font-weight:500;line-height:20px;color:var(--primary);background:transparent;border:1px solid var(--outline);border-radius:var(--shape-full);min-height:44px;padding:0 24px;display:inline-flex;align-items:center;justify-content:center;gap:8px;position:relative;overflow:hidden;cursor:pointer}
@@ -152,9 +153,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .head.sm{font-size:var(--type-headline);line-height:1.2;margin:0 0 8px}
 /* 四主题答题题面（工单 04）：四组合共用布局，只换配色与题面呈现（D1/D6）。
    明朝体词头沿用 [lang=ja].head，不在主题里另立字体。 */
-.quiz-head{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:clamp(180px,24vw,300px);margin:16px 0 24px;padding:24px 16px;text-align:center;border-radius:var(--shape-xs);word-break:keep-all;overflow-wrap:anywhere}
+.quiz-head{display:flex;flex-direction:column;align-items:center;justify-content:center;margin:16px 0 24px;padding:24px 16px;text-align:center;border-radius:var(--shape-xs);word-break:keep-all;overflow-wrap:anywhere}
 /* D1（判定小号词头）：与答题页同一套色块/短横线，只收起大画板的高度与留白。 */
-.quiz-head.sm{min-height:auto;padding:12px 16px;margin:8px 0 16px}
+.quiz-head.sm{padding:12px 16px;margin:8px 0 16px}
 [data-ui-theme^=anime] .quiz-head{background:var(--head-block);color:var(--on-primary);border-radius:var(--shape-sm)}
 [data-ui-theme^=paper] .quiz-head{background:transparent;color:var(--on-surface)}
 [data-ui-theme^=paper] .quiz-head::after{content:"";display:block;width:220px;height:2px;margin:20px 0 0;background:var(--primary)}
@@ -172,14 +173,26 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
 /* 四主题判定区（工单 05）：旧变量迁到角色令牌，四组合下随 data-ui-theme 一起换色。 */
-.verdict{display:flex;gap:16px;align-items:center;padding:4px 0 16px;border-bottom:1px solid var(--outline-variant);margin-bottom:12px}
-.verdict h3{margin:0;font-size:var(--type-subtitle);line-height:28px;font-weight:700}
-.seal{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
+.verdict{display:flex;gap:20px;align-items:center;padding:8px 0 20px;border-bottom:1px solid var(--outline-variant);margin-bottom:12px}
+.seal{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
 .bad .seal{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
 .skip .seal{background:transparent;color:var(--on-surface-variant);box-shadow:inset 0 0 0 2px var(--on-surface-variant)}
-/* D2：朱印只在纸墨判定页出现；二次元两组合不出朱印 */
-body[data-ui-theme^=anime] .verdict .seal{display:none}
 .readline{margin:0;font-size:var(--type-body);line-height:1.6}
+/* 判定页「你的答案」：标签退为次要说明，内容放大到副标题级，让判定结论区有分量 */
+.verdict-ans{margin:6px 0 0}
+.verdict-ans-l{font-size:var(--type-label);line-height:20px;color:var(--on-surface-variant)}
+.verdict-ans-v{font-family:var(--font-ja);font-size:var(--type-subtitle);line-height:1.4;color:var(--on-surface)}
+/* 判定页纠错反馈：罗马字行 +「错在哪」块；mark 只作视觉强调，类型句承担可读描述 */
+.roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:6px}
+.roma-line b{font-size:var(--type-subtitle);font-weight:700;letter-spacing:.02em}
+.fix{margin:12px 0 16px;padding:12px 16px;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card)}
+.fix h4{margin:0 0 8px;font-size:var(--type-label);line-height:20px;font-weight:700;color:var(--primary)}
+.fix p{margin:4px 0;font-size:var(--type-body);line-height:1.6}
+.fix-line{display:flex;align-items:center;gap:8px}
+.fix-ico{display:inline-flex;flex:none;color:var(--on-surface-variant)}
+.fix-should .fix-ico{color:var(--primary)}
+.fix mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
+.fix .fix-type{color:var(--on-surface-variant)}
 @keyframes stamp{from{transform:rotate(-5deg) scale(1.5);opacity:0}to{transform:rotate(-5deg);opacity:1}}
 @media (prefers-reduced-motion:reduce){.seal{animation:none}.bar i{transition:none}}
 .rd-list{list-style:none;margin:0;padding:0}
@@ -267,7 +280,7 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 .srch input:focus-visible,input.num:focus-visible,.chal select:focus-visible{outline:none;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
 .ch-time{font-variant-numeric:tabular-nums}
 /* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
-.lede,.how,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.verdict h3,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,.nav-item,.brand,#app{overflow-wrap:anywhere}
+.lede,.how,.mean,.note,.sent-zh,.sent,.hint,.readline,.meta,.sum-h,.missed li,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,.nav-item,.brand,#app{overflow-wrap:anywhere}
 /* 正文行长上限：68ch 约等于 34 个汉字，英文也不会超过 80 字符 */
 .lede,.hint,.note,.mean,.readline,.sent-zh,.prompt{max-width:68ch}
 /* 读屏专用实时区：只播报判定与进度，不再把整个 main 当 live region */
@@ -282,6 +295,16 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
   body:has(#opts) .wrap{max-width:960px}
   #opts{display:grid;grid-template-columns:1fr 1fr;gap:0 32px;align-items:start}
   #opts>.nav,#opts>button.btn.big{grid-column:1/-1;justify-self:start}
+}
+
+/* ≥1100：判定页双栏——左侧判定/词头/读音/罗马字/错在哪/下一题，右侧义项；窄屏按 DOM 顺序堆叠 */
+@media (min-width:1100px){
+  .wrap:has(.answer){max-width:1280px}
+  .answer{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);grid-template-areas:"top top" "side senses" "nav senses";gap:0 40px;align-items:start}
+  .answer-top{grid-area:top}
+  .answer-side{grid-area:side;min-width:0}
+  .answer .rd-list{grid-area:senses;min-width:0}
+  .answer > .nav{grid-area:nav;align-self:start;margin-top:24px}
 }
 
 /* 窄屏统计：表格改成堆叠列表，从 data-label 取列名，避免 6 列横向滚动 */
