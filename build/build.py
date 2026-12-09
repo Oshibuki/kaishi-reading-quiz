@@ -151,14 +151,12 @@ CSS_PLACEHOLDER = re.compile(r'<style>\s*/\*__CSS__\*/\s*</style>')
 APP_PLACEHOLDER = re.compile(r'<script>\s*/\*__APP__\*/\s*</script>')
 CSS_LINK = '<link rel="stylesheet" href="assets/app.css">'
 APP_SCRIPT = '<script type="module" src="assets/app.js"></script>'
-# app.js 里数据占位符的位置改放导入语句：DECK/ALIASES 来自 deck.js，录音按需从 assets/audio/ 取
-DATA_IMPORT = "import {DECK, ALIASES} from './deck.js';"
 # 调度器是提交进 build/vendor/ 的 ESM 产物：原样复制进 assets/vendor/，页面按相对路径取
 FSRS_SOURCE = HERE / 'vendor' / 'fsrs.esm.js'
-FSRS_PLACEHOLDER = '/*__FSRS__*/'
-# app.js 里调度器占位符的位置改放导入语句：评分只用到建参数、建卡、两档评分与状态枚举
-FSRS_IMPORT = ("import {fsrs, generatorParameters, createEmptyCard, Rating, State} "
-               "from './vendor/fsrs.esm.js';")
+# 应用拆成原生 ES 模块：入口 app.js 之外，通用工具与假名/罗马字纯函数放在 modules/ 里。
+# 构建整目录复制到 assets/modules/；入口直接 import，不再有数据/调度器占位符。
+MODULES_SOURCE = HERE / 'modules'
+MODULES_TARGET = 'assets/modules'
 
 
 def site_page(shell):
@@ -179,16 +177,19 @@ def deck_js(deck):
 def site_outputs(data_dir):
     """把全部输入读齐，算出「产物相对路径 -> 字节」清单。
 
-    读输入放在动输出目录之前：缺文件、占位符不对等错误不会留下半成品。
+    读输入放在动输出目录之前：缺文件、入口残留占位符、模块目录为空等错误
+    都不会留下半成品。
     """
     data = Path(data_dir)
     shell = (HERE / 'index.html').read_text(encoding='utf-8')
     css = (HERE / 'app.css').read_text(encoding='utf-8')
     app = (HERE / 'app.js').read_text(encoding='utf-8')
-    if app.count('/*__DATA__*/') != 1:
-        raise ValueError('脚本中缺少 /*__DATA__*/ 占位符')
-    if app.count(FSRS_PLACEHOLDER) != 1:
-        raise ValueError(f'脚本中缺少 {FSRS_PLACEHOLDER} 占位符')
+    for placeholder in ('/*__DATA__*/', '/*__FSRS__*/'):
+        if placeholder in app:
+            raise ValueError(f'入口脚本中残留 {placeholder}：应直接 import 对应模块')
+    modules = sorted(MODULES_SOURCE.glob('*.js'))
+    if not modules:
+        raise ValueError(f'缺少模块目录：{MODULES_SOURCE}')
     page = site_page(shell)
     deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
@@ -197,11 +198,12 @@ def site_outputs(data_dir):
     files = {
         'index.html': page.encode('utf-8'),
         'assets/app.css': css.encode('utf-8'),
-        'assets/app.js': app.replace(FSRS_PLACEHOLDER, FSRS_IMPORT)
-                            .replace('/*__DATA__*/', DATA_IMPORT).encode('utf-8'),
+        'assets/app.js': app.encode('utf-8'),
         'assets/deck.js': deck_js(deck).encode('utf-8'),
         f'assets/vendor/{FSRS_SOURCE.name}': fsrs,
     }
+    for module in modules:
+        files[f'{MODULES_TARGET}/{module.name}'] = module.read_bytes()
     # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
     for name in audio:
         files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
