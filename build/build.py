@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import apkg
+import manifest as deck_manifest
 from apkg import find_collection, read_notes_from_db
 from merge import ALIASES, attach_english, group_english
 from text import clean, js_json, read_page_data
@@ -116,6 +117,19 @@ def load_zh_apkg(apkg_path, bitrate):
 
 
 AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
+
+
+def load_from_manifest(manifest_path, subdeck=None):
+    """按练习集清单读取卡包并生成词条；音频路径暂不改动（后续 ticket）。"""
+    spec = deck_manifest.load_manifest(manifest_path)
+    source = spec['source']['apkg']
+    apkg_path = Path(source)
+    if not apkg_path.is_absolute():
+        apkg_path = spec['_dir'] / apkg_path
+    notes = deck_manifest.read_notes_with_subdeck(
+        apkg_path, spec['fields'], spec['subdeck']['rule'],
+        spec['subdeck'].get('tagPrefix', ''))
+    return deck_manifest.build_deck(notes, spec, subdeck)
 
 
 def decode_audio(key, url):
@@ -496,20 +510,29 @@ def run_data(argv):
     source = ap.add_mutually_exclusive_group()
     source.add_argument('--from-html', help='已生成的旧版单文件页面（一次性迁移用）')
     source.add_argument('--zh-apkg', help='中文牌组文件路径（.apkg）')
+    source.add_argument('--manifest', help='练习集清单（manifest.json）；声明来源、字段影射、子卡组与能力')
+    ap.add_argument('--subdeck', help='从卡包中只导入指定子卡组（配合 --manifest）')
     ap.add_argument('--en-apkg', help='英文牌组文件路径（.apkg），用于附加英文义项')
     ap.add_argument('--bitrate', default='24k', help='从卡包转码录音时的码率，默认 24k')
     ap.add_argument('--out', default='data', help='输出目录，默认 data')
     args = ap.parse_args(argv)
 
-    if not (args.from_html or args.zh_apkg):
-        ap.error('需要中文数据来源：--from-html 或 --zh-apkg')
+    if not (args.from_html or args.zh_apkg or args.manifest):
+        ap.error('需要中文数据来源：--from-html、--zh-apkg 或 --manifest')
+    if args.subdeck and not args.manifest:
+        ap.error('--subdeck 需要配合 --manifest 使用')
 
     try:
-        if args.zh_apkg:
+        if args.manifest:
+            # 清单路径是展开阶段的新入口：按影射读取字段、筛子卡组、产出结构化义项。
+            # 这一步不转码音频（后续 ticket 处理命名空间），audio 为空。
+            deck = load_from_manifest(args.manifest, args.subdeck)
+            audio = {}
+        elif args.zh_apkg:
             deck, audio = load_zh_apkg(args.zh_apkg, args.bitrate)
         else:
             deck, audio = read_page_data(Path(args.from_html).read_text(encoding='utf-8'))
-        # 两条来源都把录音以 data URL 交出，落盘前统一还原成 mp3 字节
+        # 两条旧来源都把录音以 data URL 交出，落盘前统一还原成 mp3 字节
         audio = {key: decode_audio(key, url) for key, url in audio.items()}
 
         if args.en_apkg:
@@ -517,7 +540,7 @@ def run_data(argv):
             deck, unmatched = attach_english(deck, group_english(notes))
             for word in unmatched:
                 print(f'警告：英文词条「{word}」在中文数据中没有对应词头，已跳过')
-    except (apkg.ApkgError, ValueError, OSError) as e:
+    except (apkg.ApkgError, deck_manifest.ManifestError, ValueError, OSError) as e:
         sys.exit(str(e))
 
     write_data(deck, audio, args.out)
