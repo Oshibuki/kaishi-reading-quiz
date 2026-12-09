@@ -1,0 +1,285 @@
+// 界面文案与语言：I18N 双语文案表、查表与占位符替换、语言相关的词条文本选择
+// （英文义项对齐），以及语言切换时外壳文案的应用。只依赖工具层与状态层的 LANG；
+// 不碰主题属性、调度卡、音频与视图 HTML。
+import {$, esc} from './util.js';
+import {LANG, view, write} from './state.js';
+
+// ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
+export const I18N = {
+  zh: {
+    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', artLabel:'视觉风格开关', artName:'二次元风格',
+    // 导航条三个图标开关的可读名称与提示；主题名随三态变化
+    themeSystem:'主题：跟随系统', themeLight:'主题：浅色', themeDark:'主题：深色',
+    themeNextSystem:'点击切换到跟随系统', themeNextLight:'点击切换到浅色', themeNextDark:'点击切换到深色',
+    artTitle:'切换视觉风格',
+    // 语言单按钮：可读名称说当前界面语言，提示说下一次点击切到哪种语言
+    langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
+    langZhTitle:'点击切换到中文', langEnTitle:'点击切换到英文',
+    // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
+    navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
+    tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
+    howTitle:'怎么练',
+    howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
+    howStep2:'回车提交；这个词的任一读音答对就算通过。',
+    howStep3:'答完会列出全部读音、释义和例句；再按一次回车进入下一题。',
+    howTip:'输入 {s} 跳过、{d} 本轮不再出现；进度会自动保存，刷新后可继续。',
+    githubLink:'在 GitHub 上查看源码',
+    githubLabel:'在 GitHub 上查看源码（在新标签页打开）',
+    scopeLegend:'词条范围',
+    scopeKanji:'只含汉字的词（去掉纯假名词条）',
+    scopeRead:'读音不超过 3 个',
+    scopeLen:'词长不超过 4 个字',
+    scopeHint:'符合条件 {n} 个词。前三项与 JPDB_大辞林_1000 测试的筛选一致。',
+    setupLegend:'出题方式',
+    orderFreq:'优先未答对过的词，再按频率', orderRand:'随机',
+    countUnit:'{n} 题', countAll:'全部',
+    autoLabel:'答完自动朗读读音和例句',
+    ttsVoiceHint:'自动朗读需要设备装有日语语音；缺少时会按默认语音朗读，发音可能不准。',
+    resume:'继续上一轮 · 已完成 {done} / {total}',
+    restartNew:'放弃进度，开始新一轮 · {n} 题',
+    start:'开始 · {n} 题',
+    progress:'已完成 {done} / {total}，剩余 {left}',
+    quizPrompt:'打出读音（平假名或片假名），回车提交',
+    readingLabel:'读音',
+    readingPlaceholder:'平假名或片假名',
+    submit:'提交',
+    skip:'跳过（输入 s）',
+    drop:'不再出现（输入 d）',
+    backHome:'返回设置（进度会保留）',
+    verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
+    sealOk:'正', sealBad:'误', sealSkip:'跳',
+    yourAnswerLabel:'你的答案：',
+    // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
+    readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
+    playReading:'播放读音', readSentence:'朗读例句',
+    // 判定页纠错反馈：罗马字三态与「错在哪」
+    romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
+    romaHint:'判定页是否显示罗马字读音。',
+    // Nadeshiko 深链：把词头送到日语例句库，只在练习与复习的判定页、以及练习结算的错词里出现
+    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句',
+    nadeHint:'想知道这个词在动画里怎么用？',
+    nadeNote:'每次会在新标签打开，建议用完关闭。',
+    nadeLabel:'在 Nadeshiko 查看「{word}」的例句（在新标签页打开）',
+    fixTitle:'错在哪', fixTyped:'你打的：', fixShould:'应为：',
+    fixRoma:'罗马字：{roma}',
+    errLong:'长音', errSokuon:'促音', errDaku:'浊音', errHandaku:'半浊音',
+    errYouon:'拗音', errSeion:'清音',
+    errExpect:'{type}：这里应该是 {kana}', errExtra:'{type}：这里多了一个 {kana}',
+    errMissing:'{type}：这里少了一个 {kana}',
+    next:'下一题', seeResults:'查看结果',
+    doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
+    reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
+    // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
+    reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
+    reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
+    // 读屏播报（#live）：待复习数量的变化、复习开始与复习结束，页面上不显示
+    // reviewDueJoin 把判定文案与数量变化拼成一次播报（「答对了：…。待复习 0 个」）
+    reviewDueChanged:'待复习 {n} 个', reviewStartAnnounce:'开始复习',
+    reviewBackAnnounce:'复习结束，待复习 {n} 个', reviewDueJoin:'。',
+    // 复习答题页：统计视图内的模式，进度标成「复习 N/M」，只允许作答。
+    // 差异文案按出稿契约 §2.5：判定写「下次再见约 N 天」、末条按钮「查看本次结果」，
+    // 结算标题「复习完成」且摘要只报本次答对/答错条数。
+    reviewProgress:'复习 {done}/{total}', reviewNext:'下次再见约 {n} 天',
+    reviewDoneTitle:'复习完成', reviewDoneSummary:'答对 {k} 条，答错 {b} 条。',
+    reviewBack:'返回统计', reviewSeeResults:'查看本次结果',
+    // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
+    reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
+    reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
+    // 清单每行的到期标记：过去的天数向下取整，不足一天只说「已到期」
+    reviewOverdueDays:'已到期 {n} 天', reviewDueNow:'已到期',
+    reviewPlay:'播放读音',
+    practiceAgain:'再练一轮', backToSettings:'返回设置',
+    statsTitle:'统计', statsAllTime:'累计', statsRound:'本轮',
+    statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
+    statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
+    statsRoundRedo:'错词重做次数',
+    statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
+    statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
+    masteryOk:'答对', masteryBad:'答错',
+    statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
+    statsPrev:'上一页', statsNext:'下一页', statsPage:'第 {i} / {n} 页',
+    statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
+    statsClearConfirm:'确认清空', statsClearCancel:'取消',
+    chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
+    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'结束',
+    chAccOn:'正确率达到', chAccEnd:'结束', chMinutes:'{n} 分钟',
+    chNeed:'至少设置一项结束条件。', chStart:'开始自由挑战', chEnd:'结束挑战',
+    chProgress:'已答 {n} 题 · 答对 {k} 题', chRemaining:'剩余',
+    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{t}', chCondAcc:'正确率 {p}%',
+    chDoneTitle:'挑战结束',
+    chReasonCount:'已答满 {n} 题，本次挑战结束。', chReasonTime:'时间到，本次挑战结束。',
+    chReasonAcc:'正确率达到 {p}%，本次挑战结束。', chReasonManual:'已手动结束本次挑战。',
+    chDoneTotal:'本次题数', chDoneOk:'答对', chDoneBad:'答错', chDoneSkip:'跳过',
+    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
+  },
+  en: {
+    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', artLabel:'Visual style', artName:'Anime style',
+    themeSystem:'Theme: System', themeLight:'Theme: Light', themeDark:'Theme: Dark',
+    themeNextSystem:'Click to switch to System', themeNextLight:'Click to switch to Light', themeNextDark:'Click to switch to Dark',
+    artTitle:'Switch visual style',
+    langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
+    langZhTitle:'Click to switch to Chinese', langEnTitle:'Click to switch to English',
+    navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
+    tallyNone:'Not started', tally:'{n} answered · {p}% correct',
+    howTitle:'How it works',
+    howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
+    howStep2:'Press Enter. Any accepted reading of the word counts as correct.',
+    howStep3:'After each answer, every reading, meaning and example sentence is listed. Press Enter again for the next word.',
+    howTip:'Type {s} to skip, or {d} to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
+    githubLink:'View source on GitHub',
+    githubLabel:'View source on GitHub (opens in a new tab)',
+    scopeLegend:'Deck scope',
+    scopeKanji:'Only words that contain kanji (drop kana-only entries)',
+    scopeRead:'At most 3 readings',
+    scopeLen:'Of at most 4 characters',
+    scopeHint:'{n} words match. The first three filters mirror the JPDB Daijirin 1000 test.',
+    setupLegend:'Question set',
+    orderFreq:'Least-answered words first, then by frequency', orderRand:'Random',
+    countUnit:'{n} questions', countAll:'All',
+    autoLabel:'Read the readings and example sentences aloud after answering',
+    ttsVoiceHint:'Automatic reading needs a Japanese voice installed; without one, sentences are read by the default voice and may sound off.',
+    resume:'Resume last round · {done} of {total} done',
+    restartNew:'Discard progress and start a new round · {n} questions',
+    start:'Start · {n} questions',
+    progress:'{done} of {total} done, {left} left',
+    quizPrompt:'Type the reading (hiragana or katakana), then press Enter',
+    readingLabel:'Reading',
+    readingPlaceholder:'Hiragana or katakana',
+    submit:'Submit',
+    skip:'Skip (type s)',
+    drop:'Skip for this round (type d)',
+    backHome:'Back to settings (progress is kept)',
+    verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
+    sealOk:'OK', sealBad:'X', sealSkip:'–',
+    yourAnswerLabel:'Your answer: ',
+    readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
+    playReading:'Play reading', readSentence:'Read the sentence',
+    romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
+    romaHint:'Whether the verdict page shows the romaji reading.',
+    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More',
+    nadeHint:'Want to see how this word is used in anime?',
+    nadeNote:'Opens in a new tab each time — close it when you are done.',
+    nadeLabel:'See example sentences for "{word}" on Nadeshiko (opens in a new tab)',
+    fixTitle:'What went wrong', fixTyped:'You typed: ', fixShould:'Expected: ',
+    fixRoma:'Romaji: {roma}',
+    errLong:'Long vowel', errSokuon:'Geminate', errDaku:'Voiced', errHandaku:'Semi-voiced',
+    errYouon:'Contracted', errSeion:'Unvoiced',
+    errExpect:'{type}: should be {kana}', errExtra:'{type}: extra {kana}',
+    errMissing:'{type}: missing {kana}',
+    next:'Next', seeResults:'See results',
+    doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
+    reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
+    reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
+    reviewEmpty:'Practice a round first — words you get wrong show up here.',
+    // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
+    reviewDueChanged:'{n} due', reviewStartAnnounce:'Review started',
+    reviewBackAnnounce:'Review finished, {n} due', reviewDueJoin:'. ',
+    // 复习答题页：1 天用单数，其余用复数；英文文案与中文 §2.5 对齐，已确认定稿。
+    reviewProgress:'Review {done}/{total}',
+    reviewNextOne:'See you again in about {n} day', reviewNext:'See you again in about {n} days',
+    reviewDoneTitle:'Review complete',
+    reviewDoneSummary:'{k} correct, {b} wrong.',
+    reviewBack:'Back to stats', reviewSeeResults:'See these results',
+    reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
+    reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
+    reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
+    reviewPlay:'Play reading',
+    practiceAgain:'Practice again', backToSettings:'Back to settings',
+    statsTitle:'Statistics', statsAllTime:'All time', statsRound:'This round',
+    statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
+    statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
+    statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
+    statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
+    statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
+    masteryOk:'Correct', masteryBad:'Wrong',
+    statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
+    statsPrev:'Previous', statsNext:'Next', statsPage:'Page {i} of {n}',
+    statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
+    statsClearConfirm:'Clear everything', statsClearCancel:'Cancel',
+    chLegend:'Free challenge', chLede:'Questions keep coming; there is no fixed length. Set at least one way to finish, and you can end the challenge whenever you like. Results count towards your all-time stats and word mastery, but progress is not saved.',
+    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'',
+    chAccOn:'Stop at', chAccEnd:'accuracy', chMinuteOne:'{n} minute', chMinutes:'{n} minutes',
+    chNeed:'Set at least one way to finish.', chStart:'Start free challenge', chEnd:'End challenge',
+    chProgress:'Answered {n} · correct {k}', chRemaining:'Left',
+    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{t}', chCondAcc:'{p}% accuracy',
+    chDoneTitle:'Challenge complete',
+    chReasonCount:'Reached {n} questions.', chReasonTime:'Time is up.',
+    chReasonAcc:'Reached {p}% accuracy.', chReasonManual:'You ended the challenge.',
+    chDoneTotal:'Questions', chDoneOk:'Correct', chDoneBad:'Wrong', chDoneSkip:'Skipped',
+    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again'
+  }
+};
+
+// ---- 英文义项对齐：英文牌组的义项按读音对齐到中文义项，对不上时退回同下标
+export const DASH = '—';
+const normReading = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/\s/g, '');
+export function senseEn(d, k){
+  const list = d.e || [];
+  if (!list.length) return null;
+  const key = normReading(d.r[k] && d.r[k][0]);
+  const byReading = key && list.find(s => normReading(s.reading) === key);
+  return byReading || list[k] || null;
+}
+// 词头与例句的来源按界面语言选择：英文模式优先英文牌组的 ew / e.sentence，缺失时留空不回退中文
+export const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
+export const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
+
+// ---- 文案查表：msg 取一条，fmt 再替换 {name} 占位符
+export const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
+export const fmt = (k, vars) => {
+  let s = msg(k);
+  for (const name in (vars || {})) s = s.split('{' + name + '}').join(String(vars[name]));
+  return s;
+};
+// 单复数文案：中文没有单复数，表里只留复数键；有单数键的语言（英文）按 n 选择
+export const countText = (oneKey, manyKey, n) =>
+  fmt(n === 1 && I18N[LANG][oneKey] !== undefined ? oneKey : manyKey, {n});
+
+// 导航项的文案键与视图名的对应关系（与界面语言无关）
+const NAV_KEY = {practice: 'navPractice', stats: 'navStats', challenge: 'navChallenge'};
+
+// 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，
+// 所以点当前项既不会重绘、也不会把滚动位置带回顶部
+export function renderNav(){
+  const nav = $('#nav');
+  if (!nav) return;
+  nav.setAttribute('aria-label', msg('navLabel'));
+  for (const b of nav.querySelectorAll('[data-view]')) {
+    b.textContent = msg(NAV_KEY[b.dataset.view]);
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+}
+
+// 语言切换时外壳文案的应用：document 标题、页首、页脚与语言按钮。
+// 视觉风格按钮的同步由调用方在之后applyArt（主题模块），避免文案层依赖主题层。
+export function applyLang(){
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+  document.title = msg('title');
+  $('#title').textContent = msg('h1');
+  $('#sub').textContent = msg('sub');
+  // 单枚语言按钮：可见字形、可读名称与提示都描述当前界面语言，提示兼说下一次点击的动作
+  const langBtn = $('#lang-btn');
+  if (langBtn) {
+    const zh = LANG === 'zh';
+    langBtn.textContent = zh ? '中' : 'A';
+    langBtn.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
+    langBtn.setAttribute('title', msg(zh ? 'langEnTitle' : 'langZhTitle'));
+  }
+  // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
+  const gh = $('#gh-link'), ghText = $('#gh-text');
+  gh.setAttribute('aria-label', msg('githubLabel'));
+  ghText.textContent = msg('githubLink');
+  renderNav();
+}
+
+// 切换语言：只动语言偏好与外壳文案；重绘当前视图由调用方（流程层）随后执行
+export function setLang(lang){
+  if (lang !== 'zh' && lang !== 'en') return;
+  if (lang !== LANG) write.lang(lang);
+  applyLang();
+}
+// 语言开关是循环按钮：点一次按当前界面语言取反，与主题/风格开关的循环钩子同名同形
+export function cycleLang(){
+  setLang(LANG === 'zh' ? 'en' : 'zh');
+}
