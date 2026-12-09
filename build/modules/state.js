@@ -105,6 +105,8 @@ export let announcedKey = null;
 export let announcedDue = null;
 // 这一次绘制要强制播报的文案（复习开始/结束）：由动作在 draw() 之前设置，draw() 用完即清
 export let liveOverride = null;
+// 全量词表加载失败（判定页/结算页要等它）：保留当前页并给出可重试提示，成功后清空
+export let dataError = null;
 
 // ---- 状态派生查询：只读，不改变任何状态
 // 某个词头的掌握度记录（按规范词头归并）
@@ -152,7 +154,13 @@ export function resetStats(){
 }
 
 // ---- 会话保存与恢复：只记词头与计数，调度卡本身仍在 kaishi-fsrs 里，不在会话里重复存。
+// 启动（boot）走到异步数据等待前先关掉保存：那一小段窗口里外部可能已经清掉存储
+// （测试的清空+刷新），晚到的保存会把旧进度又写回去。同步启动与启动后的照常保存。
+let savingEnabled = true;
+export const pauseSaving = () => { savingEnabled = false; };
+export const resumeSaving = () => { savingEnabled = true; };
 export function saveSession(){
+  if (!savingEnabled) return;
   LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
     Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult,
     rev: rev && {keys: rev.keys.slice(), i: rev.i, ok: rev.ok, bad: rev.bad, total: rev.total, last: rev.last, lr: rev.lr},
@@ -250,5 +258,6 @@ export const write = {
     if ('announcedKey' in patch) announcedKey = patch.announcedKey;
     if ('announcedDue' in patch) announcedDue = patch.announcedDue;
     if ('liveOverride' in patch) liveOverride = patch.liveOverride;
+    if ('dataError' in patch) dataError = patch.dataError;
   }
 };

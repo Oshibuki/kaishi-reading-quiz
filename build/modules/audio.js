@@ -9,21 +9,28 @@ let seq = 0, curAudio = null;
 export const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // 录音地址：按义项的 key 拼出 assets/audio/<key>.mp3，答题揭晓时才按需请求
-const audioUrl = r => 'assets/audio/' + r[6] + '.mp3';
+const audioUrl = key => 'assets/audio/' + key + '.mp3';
+// 播放一段录音：传义项数组（判定页）或索引里的首义项录音键（待复习清单）
 export function playWord(r){
   return new Promise(res => {
     if (r[6] == null) return res(false);
-    const a = new Audio(audioUrl(r)); curAudio = a;
+    playKey(r[6]).then(res);
+  });
+}
+export function playKey(key){
+  return new Promise(res => {
+    if (key == null) return res(false);
+    const a = new Audio(audioUrl(key)); curAudio = a;
     a.onended = () => res(true); a.onerror = () => res(false);
     a.play().catch(() => res(false));
   });
 }
-// 预取：新题出现时先把首段录音拉进缓存，揭晓时再播就不用等网络
+// 预取：新题出现时先把首段录音拉进缓存，揭晓时再播就不用等网络。
+// 首义项录音键来自轻量索引（deck.key），首屏不需要下载全量词表
 const prefetched = new Set();
 export function prefetchWord(d){
-  const r = d && d.r && d.r[0];
-  if (!r || r[6] == null) return;
-  const src = audioUrl(r);
+  if (!d || d.key == null) return;
+  const src = audioUrl(d.key);
   if (prefetched.has(src)) return;
   prefetched.add(src);
   // 只是预热缓存：失败不影响揭晓时的播放（那时会再取一次）

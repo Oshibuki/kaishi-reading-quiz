@@ -162,9 +162,10 @@ test.describe('语言开关', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     await startRound(page);
     const word = await currentHeadword(page);
-    // 用一个既不等于中文词形、也不像日语的标记，区分「读了 ew」与「读了 w」
+    // 用一个既不等于中文词形、也不像日语的标记，区分「读了 ew」与「读了 w」。
+    // 答题页读的是轻量索引词条（modules/deck.js 的 DECK），变异就落在这里。
     await page.evaluate(async (w) => {
-      const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
+      const { DECK } = (await import(new URL('assets/modules/deck.js', document.baseURI).href)) as {
         DECK: { w: string; ew?: string }[];
       };
       DECK.find((d) => d.w === w)!.ew = 'EW-MARKER';

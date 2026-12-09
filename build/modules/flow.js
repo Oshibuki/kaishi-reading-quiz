@@ -1,14 +1,15 @@
 // 流程控制：练习、复习、自由挑战三个状态机与视图切换，以及渲染调用关系。
 // 依赖方向：只调用渲染层（draw）与状态层写入口；不碰视图 HTML。
 import {$, hira, mmss, plain} from './util.js';
-import {BY_WORD, pool, ordered} from './deck.js';
-import {view, phase, chPhase, Q, cur, rev, chal, chTimer, total, firstOk, roundSkip,
+import {BY_WORD, pool, ordered, ensureWord, ensureWords} from './deck.js';
+import {view, phase, chPhase, Q, cur, rev, revPhase, chal, chTimer, total, firstOk, roundSkip,
   roundRedo, missed, inReview, write, S, CH, asCur, addMissed, recordAnswer, cardShown,
   practiceSubView, isView, atAnswer, wordRec, chDue, chExpired, resetStats,
-  statsPage} from './state.js';
-import {msg, fmt, senseSentence} from './i18n.js';
+  statsPage, restoreSession, lastCard, pauseSaving, resumeSaving} from './state.js';
+import {msg, fmt, senseSentence, applyLang} from './i18n.js';
 import {dueKeys, dueCount as dueCountNow, cardOf, rememberWrong, revJudge} from './fsrs.js';
-import {stop, playWord, say} from './audio.js';
+import {stop, playWord, playKey, say} from './audio.js';
+import {applyArt} from './theme.js';
 import {draw, renderStatsList} from './render.js';
 
 // ---- 错词复习：统计视图内的模式
@@ -42,7 +43,7 @@ export function revBack(){
   draw();
 }
 
-export function start(){
+export async function start(){
   let p = ordered(pool(S), S, wordRec);
   if (!p.length) return;
   if (S.count) p = p.slice(0, S.count);
@@ -52,9 +53,51 @@ export function start(){
   write.nav({phase: 'quiz'}); draw();
 }
 
+// ---- 事件与数据就绪的互斥：词条补全期间（判定页要等全量词表）不再受理新的作答
+let loading = false;
+const busy = () => loading;
+const release = () => { loading = false; };
+
+// 判定页与结算页要显示义项：切子页与渲染之前先等词条补全（异步边界只在这一层）
+async function readyForAnswer(){
+  if (busy()) return false;
+  loading = true;
+  try {
+    await ensureWord(cur.d.w);
+    write.ui({dataError: null});
+    return true;
+  } catch (e) {
+    // 全量词表取不到：保留当前答题页，标记失败供渲染层给出可重试提示
+    write.ui({dataError: String(e && e.message || e)});
+    return false;
+  } finally {
+    release();
+  }
+}
+
+async function readyForDone(words){
+  if (busy()) return false;
+  loading = true;
+  try {
+    await ensureWords(words);
+    write.ui({dataError: null});
+    return true;
+  } catch (e) {
+    write.ui({dataError: String(e && e.message || e)});
+    return false;
+  } finally {
+    release();
+  }
+}
+
 export async function judge(ok, typed){
-  if (inReview()) { await revJudge(ok, typed); return draw(true); }
+  if (inReview()) {
+    if (!(await readyForAnswer())) return draw();
+    await revJudge(ok, typed);
+    return draw(true);
+  }
   if (view === 'challenge') return chJudge(ok, typed);
+  if (!(await readyForAnswer())) return draw();
   write.round({lastCard: cur.d, lastResult: {kind:'ans', ok, typed}});
   recordAnswer(cur.d, ok);
   if (ok && !cur.miss) write.round({firstOk: firstOk + 1});
@@ -68,17 +111,25 @@ export async function judge(ok, typed){
   write.nav({phase: 'answer'}); draw(true);
 }
 
-export function resolve(kind){
+export async function resolve(kind){
   if (view === 'challenge') return chResolve();
   stop();
-  if (kind === 'drop') { Q.shift(); if (!Q.length) write.nav({phase: 'done'}); else write.round({cur: Q[0]}); return draw(); }
+  if (kind === 'drop') {
+    Q.shift();
+    if (!Q.length) {
+      if (!(await readyForDone(missed.map(d => d.w)))) return draw();
+      write.nav({phase: 'done'});
+    } else write.round({cur: Q[0]});
+    return draw();
+  }
+  if (!(await readyForAnswer())) return draw();
   write.round({lastCard: cur.d, lastResult: {kind:'skip'}, roundSkip: roundSkip + 1});
   Q.shift(); addMissed(cur.d); write.nav({phase: 'answer'}); draw(true);
 }
 
 export function answer(){
   const raw = $('#in').value.trim();
-  if (!raw) return;
+  if (!raw || busy()) return;
   const v = hira(raw);
   if (!inReview()) {
     if (v === 's' || v === '。') return resolve('skip');
@@ -87,11 +138,14 @@ export function answer(){
   judge(cur.d.a.some(x => hira(x) === v), raw);
 }
 
-export function next(){
+export async function next(){
   if (inReview()) return revNext();
   if (view === 'challenge') return chNext();
   stop();
-  if (!Q.length) write.nav({phase: 'done'}); else { write.nav({phase: 'quiz'}); write.round({cur: Q[0]}); }
+  if (!Q.length) {
+    if (!(await readyForDone(missed.map(d => d.w)))) return draw();
+    write.nav({phase: 'done'});
+  } else { write.nav({phase: 'quiz'}); write.round({cur: Q[0]}); }
   draw();
 }
 
@@ -121,11 +175,13 @@ function chTick(){
   const el = document.getElementById('ch-time');
   if (el) el.textContent = mmss(chal.deadline - Date.now());
 }
-export function chEnd(reason){
+export async function chEnd(reason){
   if (!chal) return;
   if (!chal.reason) { chal.reason = reason; chal.elapsed = Date.now() - chal.startedAt; }
   chClearTimer();
   if (view === 'challenge') stop();
+  // 结算页要显示错词释义：数据就绪后再切子页与渲染（与练习结算页同一异步边界）
+  if (!(await readyForDone(chal.missed.map(d => d.w)))) return draw();
   write.nav({chPhase: 'done'});
   if (view === 'challenge') draw();
 }
@@ -138,9 +194,10 @@ async function chJudge(ok, typed){
   recordAnswer(d, ok);
   const due = chDue();
   if (due) return chEnd(due);
+  if (!(await readyForAnswer())) return draw();
   write.nav({chPhase: 'answer'}); draw(true);
 }
-function chResolve(){
+async function chResolve(){
   stop();
   const d = cur.d;
   chal.card = d; chal.res = {kind:'skip'};
@@ -148,6 +205,7 @@ function chResolve(){
   if (!chal.missed.includes(d)) chal.missed.push(d);
   const due = chDue();
   if (due) return chEnd(due);
+  if (!(await readyForAnswer())) return draw();
   write.nav({chPhase: 'answer'}); draw(true);
 }
 export function chNext(){
@@ -171,8 +229,10 @@ export function clearStatsNow(){
   draw();
 }
 
-// 切到某个顶级视图：离开旧视图时停止朗读与录音，换 view、把内容区滚回顶部，然后重绘
-export function gotoView(target){
+// 切到某个顶级视图：离开旧视图时停止朗读与录音，换 view、把内容区滚回顶部，然后重绘。
+// 目标视图若会渲染判定页/结算页（练习 answer/done、挑战 answer/done、复习 answer/done），
+// 先等全量词表就绪再渲染——与判定/结算同一异步边界。
+export async function gotoView(target){
   if (!isView(target) || target === view) return;
   stop();
   if (target === 'challenge') chEndIfExpired();
@@ -183,6 +243,53 @@ export function gotoView(target){
   }
   if (target === 'challenge' && chal && chal.cq.length) write.round({cur: chal.cq[0]});
   window.scrollTo(0, 0);
+  const needsFull = (target === 'practice' && (phase === 'answer' || phase === 'done')) ||
+    (target === 'challenge' && chal && (chPhase === 'answer' || chPhase === 'done')) ||
+    (target === 'stats' && (revPhase === 'answer' || revPhase === 'done'));
+  if (needsFull) {
+    const words = [];
+    if (target === 'practice') {
+      if (lastCard) words.push(lastCard.w);
+      for (const d of missed) words.push(d.w);
+    }
+    if (target === 'challenge' && chal) {
+      if (chal.card) words.push(chal.card.w);
+      for (const d of chal.missed) words.push(d.w);
+    }
+    if (target === 'stats' && rev && rev.last) words.push(rev.last);
+    if (!(await readyForDone(words))) return draw();
+  }
+  draw();
+}
+
+// ---- 启动：恢复会话 → 语言与风格 → 数据就绪 → 首帧渲染。
+// 恢复到判定页/结算页（练习与复习）时这些页要显示义项：先等全量词表再渲染，
+// 否则首帧会画在没数据的词条上。异步边界只在这一层，其余渲染仍同步。
+export async function boot(){
+  restoreSession();
+  applyLang();
+  applyArt();
+  const needsFull = (phase === 'answer' || phase === 'done') ||
+    (view === 'stats' && (revPhase === 'answer' || revPhase === 'done'));
+  if (needsFull) {
+    // 异步窗口内不写会话（外部可能已清存储）；绘制完成后才恢复保存入口
+    pauseSaving();
+    const words = [];
+    if (lastCard) words.push(lastCard.w);
+    for (const d of missed) words.push(d.w);
+    if (view === 'stats' && rev && rev.last) words.push(rev.last);
+    try {
+      await ensureWords(words);
+      write.ui({dataError: null});
+      draw();
+    } catch (e) {
+      write.ui({dataError: String(e && e.message || e)});
+      draw();
+    } finally {
+      resumeSaving();
+    }
+    return;
+  }
   draw();
 }
 
@@ -207,11 +314,11 @@ export function onAct(a, b){
   else if (a === 'review-start') startReview();
   else if (a === 'review-back') revBack();
   else if (a === 'rev-play') {
+    // 待复习清单只用索引字段：首义项录音键 d.key，无录音时退回朗读首个受容读音
     const d = BY_WORD.get(b.dataset.w);
     if (!d) return;
     stop();
-    const r = d.r[0];
-    playWord(r).then(ok => { if (!ok) say(plain(r[0])); });
+    playKey(d.key).then(ok => { if (!ok) say(plain(d.a[0])); });
   }
   else if (a === 'skip') resolve('skip');
   else if (a === 'drop') resolve('drop');

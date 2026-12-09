@@ -3,7 +3,7 @@
 // 只读状态层、文案层、视图层与调度卡只读查询；不反向依赖流程模块。
 import {$} from './util.js';
 import {view, phase, chPhase, inReview, revPhase, rev, chal, total, firstOk, ST, announcedKey,
-  announcedDue, liveOverride, cur, atQuiz, atAnswer, cardShown, resultShown, write, saveSession,
+  announcedDue, liveOverride, dataError, cur, atQuiz, atAnswer, cardShown, resultShown, write, saveSession,
   S, asCur} from './state.js';
 import {msg, fmt, NAV_KEY} from './i18n.js';
 import {dueCount} from './fsrs.js';
@@ -67,6 +67,14 @@ export function draw(play){
   syncReviewCur();
   const app = $('#app');
   app.innerHTML = pageHTML();
+  // 全量词表取不到时保留当前页并给出可重试提示（判定页还没切成答案页）
+  if (dataError) {
+    const notice = document.createElement('p');
+    notice.className = 'hint data-error';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = msg('dataErrorRetry');
+    app.insertBefore(notice, app.firstChild);
+  }
   $('#tally').textContent = ST.n ? fmt('tally', {n: ST.n, p: Math.round(ST.ok * 100 / ST.n)}) : msg('tallyNone');
   const key = view + ':' + (view === 'challenge' ? chPhase : inReview() ? 'review-' + revPhase : phase);
   const due = dueCount();

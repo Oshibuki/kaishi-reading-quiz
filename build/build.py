@@ -17,6 +17,8 @@
 import argparse
 import base64
 import collections
+import gzip
+import hashlib
 import json
 import posixpath
 import re
@@ -169,10 +171,52 @@ def site_page(shell):
     return CSS_PLACEHOLDER.sub(CSS_LINK, APP_PLACEHOLDER.sub(APP_SCRIPT, shell))
 
 
-def deck_js(deck):
-    """数据模块：DECK 与 ALIASES 用 export 暴露，不再有 AUDIO 映射。"""
-    return (f'export const DECK={js_json(deck)};\n'
+def data_version(data_dir):
+    """数据版本号：deck.json 内容哈希前 8 位。索引、全量词表与分片都带它，版本不一致即视为不可用。"""
+    raw = (Path(data_dir) / 'deck.json').read_bytes()
+    return hashlib.sha256(raw).hexdigest()[:8]
+
+
+def deck_js(deck, version):
+    """全量词表模块：DECK / ALIASES 与数据版本号。判定页与回退路径按需加载它。"""
+    return (f'export const DECK_VERSION={js_json(version)};\n'
+            f'export const DECK={js_json(deck)};\n'
             f'export const ALIASES={js_json(ALIASES)};\n')
+
+
+def deck_index_rows(deck):
+    """索引行：[词头, 受容读音, 词频, 英文词形或空, 首义项录音键]，不含义项与英文义项。
+
+    英文词形与词头相同时留空（实测 1476 条里只有 1 条不同），进一步压缩体积。
+    """
+    rows = []
+    for d in deck:
+        ew = d.get('ew')
+        key = d['r'][0][6] if d.get('r') else None
+        rows.append([d['w'], d['a'], d['f'], ew if ew and ew != d['w'] else '', key])
+    return rows
+
+
+def deck_index_js(deck, version):
+    """轻量词表索引模块：首页、统计、待复习清单与开始一轮只依赖它，首屏不再下载全量词表。
+
+    ALIASES 一并放在索引里：规范词头归并只此一份，且只有一条别名，体积可忽略。
+    """
+    return (f'export const DECK_VERSION={js_json(version)};\n'
+            f'export const ALIASES={js_json(ALIASES)};\n'
+            f'export const DECK_INDEX={js_json(deck_index_rows(deck))};\n')
+
+
+def check_data_consistency(deck, index_rows):
+    """构建期校验：索引与全量词表条数一致、首词对齐。
+
+    三份数据（索引 / 分片 / 全量）由同一次构建从同一份 deck.json 生成，漂移应立刻失败。
+    """
+    if len(index_rows) != len(deck):
+        raise ValueError(f'索引 {len(index_rows)} 条与全量词表 {len(deck)} 条不一致')
+    if index_rows and (index_rows[0][0] != deck[0]['w'] or index_rows[0][1] != deck[0]['a']
+                       or index_rows[0][2] != deck[0]['f']):
+        raise ValueError('索引首词与全量词表不对齐')
 
 
 # 模块分层（spec #66）：工具 → 数据 → 状态 → 文案/主题/调度卡/音频 → 视图 → 渲染 → 流程 → 入口。
@@ -276,12 +320,14 @@ def site_outputs(data_dir):
     deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
     audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
     fsrs = FSRS_SOURCE.read_bytes()
+    version = data_version(data)
 
     files = {
         'index.html': page.encode('utf-8'),
         'assets/app.css': css.encode('utf-8'),
         'assets/app.js': app.encode('utf-8'),
-        'assets/deck.js': deck_js(deck).encode('utf-8'),
+        'assets/deck-index.js': deck_index_js(deck, version).encode('utf-8'),
+        'assets/deck.js': deck_js(deck, version).encode('utf-8'),
         f'assets/vendor/{FSRS_SOURCE.name}': fsrs,
     }
     for module in modules:
@@ -292,7 +338,17 @@ def site_outputs(data_dir):
 
     check_placeholders(files)
     check_module_layers(module_graph(files))
-    return files, len(deck), len(audio)
+    check_data_consistency(deck, deck_index_rows(deck))
+    check_gzip_budget(files)
+    return files, len(deck), len(audio), version
+
+
+def check_gzip_budget(files):
+    """体积预算：索引 < 25 KB gzip。首屏只下载索引，全量词表留给判定页按需加载。"""
+    index = files['assets/deck-index.js']
+    size = len(gzip.compress(index))
+    if size >= 25 * 1024:
+        raise ValueError(f'索引 gzip {size} 字节超出 25 KB 预算')
 
 
 def write_site(data_dir, out_dir):
@@ -302,7 +358,7 @@ def write_site(data_dir, out_dir):
     多余文件（包括数据里已删除的录音）才删除。1490 段录音不会因为重跑构建被
     批量删除再复制一遍，输出目录本身也保持不变。
     """
-    files, n_deck, n_audio = site_outputs(data_dir)
+    files, n_deck, n_audio, version = site_outputs(data_dir)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -323,7 +379,7 @@ def write_site(data_dir, out_dir):
                 path.unlink()
         elif path.is_dir() and rel not in expected_dirs and not any(path.iterdir()):
             path.rmdir()
-    return n_deck, n_audio
+    return n_deck, n_audio, version
 
 
 def run_site(argv):
@@ -334,10 +390,10 @@ def run_site(argv):
     args = ap.parse_args(argv)
 
     try:
-        n_deck, n_audio = write_site(args.data, args.out)
+        n_deck, n_audio, version = write_site(args.data, args.out)
     except (ValueError, OSError) as e:
         sys.exit(str(e))
-    print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音')
+    print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音，数据版本 {version}')
 
 
 def run_data(argv):

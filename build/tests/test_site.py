@@ -3,6 +3,8 @@
 只通过命令行调用 build/build.py site，断言磁盘上的产物（dist/ 里的页面与静态资源），
 不导入构建模块，也不断言 build.py 的内部实现细节。
 """
+import collections
+import gzip
 import json
 import os
 import posixpath
@@ -73,6 +75,7 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/app.js',
                 'assets/audio/1.mp3',
                 'assets/audio/2.mp3',
+                'assets/deck-index.js',
                 'assets/deck.js',
                 'assets/modules/audio.js',
                 'assets/modules/challenge.js',
@@ -103,7 +106,8 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(art, [], f'产物里不应有立绘资源，实际：{art}')
 
     def test_shipped_script_is_a_module_that_imports_deck_and_fetches_audio_by_key(self):
-        """脚本变成 ES Module：词表访问经 modules/deck.js 读取 deck.js，录音地址按义项的 key 拼成 assets/audio/<key>.mp3。
+        """脚本变成 ES Module：首屏经 modules/deck.js 读取轻量索引（deck-index.js），
+        判定页按需再加载全量词表（deck.js），录音地址按义项的 key 拼成 assets/audio/<key>.mp3。
 
         入口瘦身（ticket 05）后入口不再直接导入词表模块——数据访问由流程/渲染层的
         模块经 modules/deck.js 完成，入口只做路由。
@@ -115,27 +119,54 @@ class SiteCommandTest(unittest.TestCase):
             app = (out / 'assets' / 'app.js').read_text(encoding='utf-8')
             deck_mod = (out / 'assets' / 'modules' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertIn("import {DECK, ALIASES} from '../deck.js';", deck_mod)
+            self.assertIn("from '../deck-index.js'", deck_mod,
+                          '词表访问模块应静态依赖轻量索引，全量词表按需加载')
             self.assertIn("from './deck.js'", (out / 'assets' / 'modules' / 'flow.js').read_text(encoding='utf-8'),
                           '词表访问应由流程层模块完成，入口不再直接导入词表')
             self.assertNotIn("from './modules/deck.js'", app,
                              '入口应只做路由：不再直接导入词表模块')
             self.assertNotIn('/*__DATA__*/', app, '数据占位符应被导入语句替换')
-            self.assertNotIn('const DECK=', app, 'DECK 应由词表访问模块导入，不再内联')
             self.assertNotIn('AUDIO', app, '脚本里不应残留 AUDIO 映射（单文件构建已删除）')
             self.assertNotIn('data:audio', app, '脚本里不应出现 base64 录音')
             audio_mod = (out / 'assets' / 'modules' / 'audio.js').read_text(encoding='utf-8')
             self.assertIn("'assets/audio/'", audio_mod, '录音应按需从 assets/audio/ 取')
 
+    def test_deck_index_module_carries_the_light_index(self):
+        """轻量索引（ticket 06）：DECK_INDEX 每条只带 [词头, 受容读音, 词频, 英文词形或空, 首义项录音键]，
+        与全量词表同版本号；首屏只下载它，判定页才按需加载全量词表。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+
+            self.assertTrue(index_js.startswith('export const DECK_VERSION='),
+                            '索引应以 ES Module 导出并带数据版本号')
+            self.assertIn('export const DECK_INDEX=', index_js)
+            self.assertIn('export const ALIASES=', index_js)
+
+            body = index_js.split('export const DECK_INDEX=', 1)[1].split(';\n', 1)[0]
+            rows = json.loads(body)
+            source = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual(len(rows), len(source), '索引条数应与源数据一致')
+            for row, entry in zip(rows, source):
+                self.assertEqual(row[0], entry['w'], '索引词头应与源数据一致')
+                self.assertEqual(row[1], entry['a'], '索引受容读音应与源数据一致')
+                self.assertEqual(row[2], entry['f'], '索引词频应与源数据一致')
+                self.assertEqual(row[4], (entry['r'][0][6] if entry.get('r') else None),
+                                 '索引首义项录音键应与源数据一致')
+
     def test_deck_module_exports_the_deck_and_the_alias_table(self):
-        """deck.js 是数据的唯一出口：DECK 与源数据一致，ALIASES 来自构建里的别名表，且没有 AUDIO。"""
+        """全量词表模块：DECK 与源数据一致，ALIASES 来自构建里的别名表，且没有 AUDIO。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
             deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
 
-            self.assertTrue(deck_js.startswith('export const DECK='), 'DECK 应以 ES Module 导出')
+            self.assertTrue(deck_js.startswith('export const DECK_VERSION='),
+                            '全量词表应带数据版本号，供索引比对')
+            self.assertIn('export const DECK=', deck_js)
             self.assertIn('export const ALIASES=', deck_js)
             self.assertNotIn('AUDIO', deck_js, '录音不再内联成映射表')
 
@@ -143,6 +174,30 @@ class SiteCommandTest(unittest.TestCase):
             self.assertEqual(json.loads(exported),
                              json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8')),
                              'DECK 应与源数据逐字段一致')
+
+    def test_index_and_full_deck_share_one_data_version(self):
+        """索引与全量词表带同一版本号：版本不一致即视为不可用，构建期先对齐。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            index_js = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            deck_js = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+
+            index_version = json.loads(index_js.split('export const DECK_VERSION=', 1)[1].split(';\n', 1)[0])
+            full_version = json.loads(deck_js.split('export const DECK_VERSION=', 1)[1].split(';\n', 1)[0])
+            self.assertEqual(index_version, full_version, '索引与全量词表应带同一数据版本号')
+            self.assertEqual(len(index_version), 8, '数据版本号应为 deck.json 内容哈希前 8 位')
+
+    def test_index_gzip_stays_under_the_budget(self):
+        """体积预算：索引 gzip < 25 KB。首屏只下载索引，全量词表留给判定页按需加载。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', DATA, '--out', out).returncode, 0)
+            blob = (out / 'assets' / 'deck-index.js').read_bytes()
+            size = len(gzip.compress(blob))
+            self.assertLess(size, 25 * 1024, f'索引 gzip {size} 字节超出 25 KB 预算')
 
     def test_recordings_are_copied_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as td:
@@ -421,8 +476,8 @@ class ModuleGraphTest(unittest.TestCase):
         """读 dist 产物里的模块依赖图（相对导入解析成产物内路径）。"""
         import re
         graph = {}
-        # 入口 + 模块 + 被导入的数据模块与 vendor 产物（后两者无出边，是图里的叶子）
-        roots = ['assets/app.js', 'assets/deck.js'] + sorted(
+        # 入口 + 模块 + 被导入的数据模块（索引与全量词表）与 vendor 产物（后两者无出边，是图里的叶子）
+        roots = ['assets/app.js', 'assets/deck-index.js', 'assets/deck.js'] + sorted(
             p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js'))
         roots += sorted(p.relative_to(out).as_posix()
                         for p in (out / 'assets' / 'vendor').glob('*.js'))

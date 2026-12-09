@@ -47,7 +47,7 @@ tests/e2e/helpers/review.ts     错词复习：统计视图入口卡、待复习
 tests/e2e/helpers/review-list.ts  待复习清单：四组状态、组计数与词条、折叠、到期标记、清单里的播放按钮
 tests/e2e/helpers/layout.ts     横向溢出检查（layout、challenge 与 nav 共用）
 tests/e2e/helpers/four-theme.ts 四主题验收共用口径：组合矩阵、契约 §3.2 修正后色值、WCAG 对比工具
-tests/e2e/*.spec.ts         用例：smoke / dist / home / footer / nav / quiz / answers /
+tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / home / footer / nav / quiz / answers /
                             round / language / language-default / layout / stats / challenge /
                             review / visual-style / theme-tokens / nav-controls /
                             answer-four-theme / verdict-done-four-theme /

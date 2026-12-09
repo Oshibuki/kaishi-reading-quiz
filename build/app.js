@@ -1,12 +1,12 @@
-// 入口：启动（初始渲染）、事件委托与三个开关（语言/风格/主题）的编排。
+// 入口：事件委托与三个开关（语言/风格/主题）的编排。
 // 渲染在 modules/render.js，流程控制在 modules/flow.js；入口只做路由，不含视图、状态机或数据加载逻辑。
 import {$} from './modules/util.js';
-import {view, restoreSession, ART} from './modules/state.js';
-import {applyLang, cycleLang as cycleLangText} from './modules/i18n.js';
+import {view, ART} from './modules/state.js';
+import {cycleLang as cycleLangText} from './modules/i18n.js';
 import {applyArt, setArt, cycleTheme} from './modules/theme.js';
 import {draw, liveText} from './modules/render.js';
 import {onAct, onSubmitQuiz, onStatsSearch, onChallengeForm, onSettingsForm,
-  onKeydown, onVisible, gotoView, chEndIfExpired} from './modules/flow.js';
+  onKeydown, onVisible, gotoView, chEndIfExpired, boot} from './modules/flow.js';
 
 // ---- events：委托到流程模块；挑战过期守卫在委托最前面统一拦下
 document.addEventListener('click', e => {
@@ -54,8 +54,5 @@ document.addEventListener('change', e => {
 document.addEventListener('keydown', onKeydown);
 document.addEventListener('visibilitychange', onVisible);
 
-// ---- 启动：恢复会话 → 应用语言与视觉风格 → 首帧渲染
-restoreSession();
-applyLang();
-applyArt();
-draw();
+// ---- 启动：恢复会话、语言与风格、数据就绪、首帧渲染都在流程层的 boot() 里
+boot();
