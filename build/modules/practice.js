@@ -53,12 +53,24 @@ function markedTypedHTML(typed, d){
   const chars = [...typed];
   const flat = hira(typed);
   if (!best.raw || best.dist === 0 || flat.length !== chars.length) return esc(typed);
-  let out = '', i = 0;
+  // 先按 diff 收集片段，再决定标哪个字：少打（ins）时你打的那一侧没有字可标，
+  // 就标它该插入位置上的那个字，指向「这里少了一个」。
+  const parts = [];
+  let i = 0;
   for (const op of diffOps(flat, best.h)) {
-    if (op.t === 'eq') { out += esc(chars[i]); i++; }
-    // del = 你打多/打错的字；ins = 正确读音多出的字，不出现在「你的答案」里
-    else if (op.t === 'del') { out += `<mark>${esc(chars[i])}</mark>`; i++; }
+    if (op.t === 'del') { parts.push({ mark: true, ch: chars[i] }); i++; }
+    else if (op.t === 'ins') { parts.push({ mark: true, gap: true }); }
+    else { parts.push({ mark: false, ch: chars[i] }); i++; }
   }
+  // 纯插入（少打）：把标记挪到紧随其后的那个字上；插在末尾则标最后一个字
+  for (let k = 0; k < parts.length; k++) {
+    if (!parts[k].gap) continue;
+    let j = k + 1;
+    while (j < parts.length && parts[j].gap) j++;
+    if (j < parts.length) { parts[j].mark = true; }
+    else if (k > 0) { parts[k - 1].mark = true; }
+  }
+  const out = parts.filter(p => !p.gap).map(p => p.mark ? `<mark>${esc(p.ch)}</mark>` : esc(p.ch)).join('');
   return out;
 }
 

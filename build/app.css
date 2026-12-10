@@ -204,7 +204,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 四主题判定区（工单 05，判定页改版 #91 收口）：旧变量迁到角色令牌，四组合下随
    data-ui-theme 一起换色。判定结论改由题头右侧的 .verdict-tag 承担（文字+图标+填充），
    朱印随之删除：同一件事（对/错/跳过）不再用两套视觉语言表达。 */
-.verdict{padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface-card);margin-bottom:16px}
+.verdict{padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:16px}
 .verdict-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 /* 判定页的题头嵌在判定卡里：收掉大画板的留白，色块/短横线仍沿用 .quiz-head 契约 */
 .verdict-head .quiz-head{margin:0;padding:0}
@@ -393,6 +393,8 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 /* 窄容器：底部还有固定的视图标签栏，操作栏抬到它上面，避免被底栏盖住点不到 */
 @container (max-width:719px){
   .action-bar{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+  /* 判定页的吸附主操作同样要抬到底栏之上，否则 z-index 5 会被底栏的 20 盖住 */
+  .answer>.nav{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   body:has(#opts) .wrap{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
 }
 /* 强调卡片：2px 主色边框，用于未完成一轮等需要优先注意的区块 */

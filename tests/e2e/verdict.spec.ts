@@ -182,6 +182,23 @@ test.describe('判定页「你的答案」', () => {
     expect(entry.a.length, '该词应有读音').toBeGreaterThan(0);
   });
 
+  test('少打一个假名时也在该位置标出（设计稿的「差一个促音」情形）', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const [word] = await deckWords(page, 1);
+    const entry = await deckEntry(page, word);
+    const reading = entry.a[0];
+    // 删掉中间一个假名：diffOps 只产生 ins（正确读音多一个字），旧的 mark 逻辑会漏标
+    expect(reading.length, '需要至少三个假名才能从中间删一个').toBeGreaterThanOrEqual(3);
+    const shorter = reading.slice(0, 1) + reading.slice(2);
+    expect(entry.a, '少打的输入不应恰好命中受容读音').not.toContain(shorter);
+    await openVerdictFor(page, word, shorter);
+
+    const ans = page.locator('#app .verdict-ans-v');
+    expect((await ans.innerText()).replace(/\s/g, ''), '标记不应改动原输入文字').toBe(shorter);
+    const marks = ans.locator('mark');
+    expect(await marks.count(), '少打假名时也应有 mark，不能一个都不标').toBeGreaterThan(0);
+  });
+
   test('整串都对不上时整串标出，且不显示任何正确读音的字', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);

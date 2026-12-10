@@ -211,6 +211,25 @@ test.describe('判定页四组合取修正后色值且关键色对过 AA', () =>
       expect(soft, `${combo} 次要文字期望 ${want.soft}，实际：${soft}`).toBe(want.soft);
     });
 
+    test(`${combo}：判定标签文字在其真实背景上的对比达到 AA 4.5:1`, async ({ page }) => {
+      await openVerdict(page, art, theme, scheme);
+      const pair = await page.evaluate(() => {
+        const tag = document.querySelector('#app .verdict-tag.bad') || document.querySelector('#app .verdict-tag');
+        if (!tag) return null;
+        const own = getComputedStyle(tag).backgroundColor;
+        const transparent = own === 'rgba(0, 0, 0, 0)' || own === 'transparent';
+        const bgEl = transparent ? (tag.closest('.verdict') || tag.parentElement!) : tag;
+        return {
+          fg: getComputedStyle(tag).color,
+          bg: getComputedStyle(bgEl).backgroundColor,
+        };
+      });
+      expect(pair, `${combo} 应有可见的判定标签`).not.toBeNull();
+      const ratio = contrast(pair!.fg, pair!.bg);
+      expect(ratio, `${combo} 判定标签 ${pair!.fg} 在 ${pair!.bg} 上应 ≥4.5:1，实际 ${ratio.toFixed(2)}:1`)
+        .toBeGreaterThanOrEqual(4.5);
+    });
+
     test(`${combo}：次要文字、强调色、反色与正文的对比达到 AA 4.5:1`, async ({ page }) => {
       await openVerdict(page, art, theme, scheme);
       const want = COLORS[combo];
@@ -330,6 +349,23 @@ test.describe('判定与结算在四种宽度下无横向溢出且触控达标',
       });
     }
   }
+
+  test('手机宽度下吸附的「下一题」不被底部标签栏盖住', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openVerdict(page, 'anime', 'light', 'light', 390);
+    const boxes = await page.evaluate(() => {
+      const btn = document.querySelector('#app .answer > .nav .btn.primary')?.getBoundingClientRect();
+      const bar = document.querySelector('.nav-bar')?.getBoundingClientRect();
+      return {
+        btn: btn ? { top: Math.round(btn.top), bottom: Math.round(btn.bottom) } : null,
+        bar: bar ? { top: Math.round(bar.top), bottom: Math.round(bar.bottom) } : null,
+      };
+    });
+    expect(boxes.btn, '判定页应有吸附的下一题按钮').not.toBeNull();
+    expect(boxes.bar, '手机应有底部标签栏').not.toBeNull();
+    expect(boxes.btn!.bottom, '下一题按钮应抬到底栏之上，不能被盖住')
+      .toBeLessThanOrEqual(boxes.bar!.top);
+  });
 
   for (const width of [320, 1440]) {
     for (const { combo, art, theme, scheme } of CASES) {
