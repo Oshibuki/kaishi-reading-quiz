@@ -9,7 +9,8 @@
     "test": "playwright test",
     "serve": "node tests/e2e/static-server.js --root dist",
     "check": "python3 -m unittest discover -s build/tests -v && npm test",
-    "check:ci": "python3 build/tests/run_without_external_tools.py && npm test"
+    "check:ci": "python3 build/tests/run_without_external_tools.py && npm test",
+    "check:counts": "python3 build/tests/check_test_counts.py"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"

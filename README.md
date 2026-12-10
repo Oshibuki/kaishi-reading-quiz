@@ -106,8 +106,11 @@ npm run check:ci
 ```bash
 python3 -m unittest discover -s build/tests -v   # 构建脚本测试
 npm test                                          # pretest 先跑 site，再用 Playwright 测 dist/
+npm run check:counts                              # 用例数是否低于 tests/test-baseline.json 的基线
 npm run serve                                     # 手动预览 dist/，http://127.0.0.1:4173/
 ```
+
+`npm run check:counts` 守「用例数不减」：现场收集两套用例（构建测试用 unittest 收集、浏览器测试用 `playwright test --list`，都不实际执行），低于 `tests/test-baseline.json` 的 `build` / `browser` 即失败，高于或持平通过。正当新增用例后把基线改成实测值。细节见 `tests/e2e/README.md` 的「用例数不减」。
 
 浏览器测试首次需要安装依赖和 Chromium：
 
