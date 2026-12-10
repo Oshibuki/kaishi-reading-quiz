@@ -127,6 +127,7 @@ test.describe('答错、跳过与不再出现', () => {
 
     await expectDone(page);
     expect(await missedWords(page)).toEqual([]);
-    await expect(page.locator('#app .lede').last()).toHaveText('全部首次答对。');
+    await expect(page.locator('#app [data-done="all-ok"]'), '全部首次答对时显示既有文案').toHaveText('全部首次答对。');
+    await expect(page.locator('#app .done-missed'), '全部首次答对时整块隐藏需要再看的词').toHaveCount(0);
   });
 });
