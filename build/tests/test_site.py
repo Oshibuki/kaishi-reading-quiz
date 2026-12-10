@@ -1169,6 +1169,22 @@ class PerSetSiteTest(unittest.TestCase):
         self.assertIn('background:transparent', bad.group(1), '答错应描边不填充，与答对可区分')
         self.assertNotEqual(bad.group(1), skip.group(1), '答错与跳过不能只有类名不同')
 
+    def test_interactive_controls_meet_the_44px_touch_target(self):
+        """可点击元素最小高度 44px（DESIGN §9 / spec #87 验收条款）。
+
+        只查样式表里直接声明的高度下限：原生 checkbox/radio 在视觉上被 label 包裹、
+        实际点击区由 label 撑起，不在此列的判定范围内（浏览器用例覆盖真实点击区）。
+        """
+        css = strip_css_comments((ROOT / 'build' / 'app.css').read_text(encoding='utf-8'))
+        for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+            if not re.search(r'min-height:\s*(\d+)px', body):
+                continue
+            sel = selector.strip()
+            if not any(token in sel for token in ('.deck-pick select', '.content-pick select')):
+                continue
+            height = int(re.search(r'min-height:\s*(\d+)px', body).group(1))
+            self.assertGreaterEqual(height, 44, f'{sel} 的可点击高度 {height}px 低于 44px 下限')
+
     def test_paper_themes_shrink_capsules_to_the_small_radius(self):
         """纸墨组合的胶囊要收成小圆角（spec #87 §2「不要写死 999px」）。
         做法是用组件令牌 --shape-pill，只影响这些新组件，不动共享的 --shape-full。"""
