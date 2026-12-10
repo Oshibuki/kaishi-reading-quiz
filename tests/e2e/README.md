@@ -54,9 +54,10 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
                             answer-four-theme / verdict-done-four-theme /
                             stats-challenge-four-theme / review-four-theme /
                             speech / verdict-feedback / nadeshiko /
-                            verdict（判定页改版：题头 ruby、判定标签、你的答案标错、例句独立区、
-                                   关系词卡片、Nadeshiko 入口、底部吸附主操作）/
-                            verdict-refine（#104 复审：朱印回归与标签并存、误答标签、ruby 提亮到 AA 对比）/
+                            verdict（判定页改版：题头 ruby、朱印独占判定结论、差异对比两行标错、
+                                   例句独立区、关系词卡片、Nadeshiko 入口、底部吸附主操作）/
+                            verdict-refine（#106 复审：朱印独占、文字标签与誤答标签删除、
+                                            差异对比为主信息、ruby 保持 AA 对比）/
                             multi-deck-storage（按练习集隔离的存储与一次性迁移）/
                             multi-deck-switch（练习集选择器与 eggrolls 端到端可练）/
                             setup（练习设置页改版：标题、胶囊分段控件、续玩卡、底部操作栏、空态）/
@@ -131,14 +132,17 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
 `answer-four-theme.spec.ts`、`verdict-done-four-theme.spec.ts`、`stats-challenge-four-theme.spec.ts`、
 `review-four-theme.spec.ts` 分别覆盖答题、判定/结算、统计/自由挑战、复习流程在四组合与
 320 / 390 / 720 / 1440 宽度下的色值、对比度、布局与触控目标。
-`verdict.spec.ts` 验证判定页改版（spec #87 Stories 11–17 / ticket #91）：题头 ruby 的假名字号
-与颜色、判定标签的文字 + 图标 + 填充方式、「你的答案」用 `<mark>` 标错假名、例句独立区默认
-3 条与「展开另外 N 条」折叠、关联词/反义词卡片与空态、Nadeshiko 描边按钮与深链、底部吸附的
-「下一题 · Enter」与末题「查看结果」。例句折叠阈值在真实词表上触发不到（每词最多 2 条例句），
-用例用 `mutateWordData` 造一个 5 条例句的词条来验证折叠本身。
-`verdict-refine.spec.ts` 验证 #104 复审补丁（spec #87）：四主题下朱印与文字判定标签并存且朱印
-`aria-hidden` 不重复播报、答错才出现「誤答」小标签而答对/跳过没有、ruby 约 40% 字号且计算色在
-题头真实背景上过 AA 4.5:1；中文界面断言正/誤/跳，英文界面断言 OK/X/–。
+`verdict.spec.ts` 验证判定页改版（spec #87 Stories 11–17 / ticket #91、#106 复审）：题头 ruby
+的假名字号与颜色、朱印独占右上角（字形正/誤/跳 + `role="img"` 的 `aria-label` + 答对实心/
+答错描边）、答错时 `.diff-compare` 并排两行「你的答案 / 正确读音」且两侧都用 `<mark>` 标出差异、
+答对与跳过不摆空的对比列、例句独立区默认 3 条与「展开另外 N 条」折叠、关联词/反义词卡片与空态、
+Nadeshiko 描边按钮与深链、底部吸附的「下一题 · Enter」与末题「查看结果」。例句折叠阈值在真实
+词表上触发不到（每词最多 2 条例句），用例用 `mutateWordData` 造一个 5 条例句的词条来验证折叠本身。
+`verdict-refine.spec.ts` 验证 #106 复审补丁（spec #87）：四主题下朱印可见并独占判定结论
+（文字标签 `.verdict-tag` 与「誤答」`.wrong-tag` 都已删除）、朱印的填充方式区分对错、
+差异对比块是答错页的主信息（两行、两侧 `<mark>`、不再重复旧的整行读音）、ruby 约 40% 字号且
+计算色在题头真实背景上过 AA 4.5:1；中文界面断言正/誤/跳与无障碍名称答对了/不对/已跳过，
+英文界面断言 OK/X/– 与 Correct/Not quite/Skipped。
 `speech.spec.ts` 用替身语音接口验证例句朗读按内容语言选语音、语音表晚到时等待就绪。
 
 ## 可复用的辅助函数
@@ -158,7 +162,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
 | `expectHome` / `expectQuiz` / `expectDone` | 三个界面状态的断言 |
 | `startRound` / `resumeRound` / `goHome` / `reloadApp` | 导航 |
 | `submitAnswer(text)` / `answerCorrectly()` / `dropCurrent()` / `nextCard()` | 答题动作 |
-| `verdict(page)` | 判定结果（判定标签文字、你的答案、读音列表） |
+| `verdict(page)` | 判定结果（朱印的无障碍名称与字形、你的答案、读音列表） |
 | `verdictHeadword(page)` | 判定页题头的词头文字（去掉 ruby 的假名与退化括号） |
 | `progress(page)` / `missedWords(page)` | 本轮进度 / 结算页错词 |
 | `deckWords(page, n)` / `acceptedReadings(page, word)` | 词表夹具 |

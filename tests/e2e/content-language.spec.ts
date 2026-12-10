@@ -60,7 +60,13 @@ test.describe('内容语言能力声明', () => {
     await submitAnswer(page, WRONG_READING);
     // 界面文案是英文，释义是中文内容：两个维度各自独立
     await expect(page.getByRole('heading', { name: 'Reading Practice' })).toBeVisible();
-    await expect(page.locator('#app .verdict-tag'), '英文界面的判定标签').toHaveText('Not quite');
+    // 判定结论由朱印承担（#106）：可见字形是 X，读屏名称是英文判定文案
+    const seal = page.locator('#app .verdict-head .seal');
+    await expect(seal, '英文界面的朱印字形').toHaveText('X');
+    await expect(seal, '英文界面的朱印无障碍名称').toHaveAttribute('aria-label', 'Not quite');
+    // 差异对比的标签也跟随界面语言（内容语言仍是中文）
+    await expect(page.locator('#app .diff-right .verdict-ans-l'), '英文界面的正确读音标签')
+      .toHaveText('Correct reading:');
     const headword = await currentHeadword(page);
     const entry = await page.evaluate(async (w) => {
       const url = new URL('assets/deck.js', document.baseURI).href;

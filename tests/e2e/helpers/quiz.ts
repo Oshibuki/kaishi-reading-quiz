@@ -9,7 +9,15 @@ export type Progress = { done: number; total: number; remaining: number };
 export const WRONG_READING = 'ちがうよみ';
 
 export type VerdictKind = 'ok' | 'bad' | 'skip';
-export type Verdict = { kind: VerdictKind; title: string; typed: string | null; readings: string[] };
+export type Verdict = {
+  kind: VerdictKind;
+  /** 朱印的无障碍名称（答对了 / 不对 / 已跳过），判定语义的唯一可访问来源。 */
+  title: string;
+  /** 朱印上可见的字（正 / 誤 / 跳）。 */
+  seal: string;
+  typed: string | null;
+  readings: string[];
+};
 
 const VERDICT_TITLES: Record<string, VerdictKind> = {
   答对了: 'ok',
@@ -139,13 +147,15 @@ export async function answerCorrectly(page: Page): Promise<string> {
 /**
  * 读取答案视图的判定结果。
  *
- * 判定结论由题头右侧的 `.verdict-tag` 承担：文字标签本身就是要读的文案，
- * 图标是装饰（`aria-hidden`），所以这里读可见文字而不是无障碍名称。
+ * 判定结论由题头右上角的朱印独占（#106 复审删掉了文字标签）：印章的可见字是
+ * 正/誤/跳，语义写在 `role="img"` 的 `aria-label` 上，所以这里读无障碍名称。
  */
 export async function verdict(page: Page): Promise<Verdict> {
   const box = page.locator('#app .verdict');
   await expect(box).toBeVisible();
-  const title = ((await box.locator('.verdict-tag').innerText()) ?? '').trim();
+  const seal = box.locator('.verdict-head .seal');
+  await expect(seal, '判定页应有朱印').toHaveCount(1);
+  const title = ((await seal.getAttribute('aria-label')) ?? '').trim();
   const kind = VERDICT_TITLES[title];
   expect(kind, `未知的判定文案：${title}`).toBeDefined();
 
@@ -154,7 +164,8 @@ export async function verdict(page: Page): Promise<Verdict> {
     ? (await typedLine.innerText()).replace(/^(你的答案：|Your answer:)\s*/, '').trim()
     : null;
   const readings = await page.locator('#app .kana').allInnerTexts();
-  return { kind, title, typed, readings: readings.map((r) => r.trim()) };
+  const sealText = ((await seal.innerText()) ?? '').trim();
+  return { kind, title, seal: sealText, typed, readings: readings.map((r) => r.trim()) };
 }
 
 /** 答案视图里「正确读音」那一行的全文（中英文界面通用）。 */

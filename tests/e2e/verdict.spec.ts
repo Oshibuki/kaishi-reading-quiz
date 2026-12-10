@@ -65,7 +65,7 @@ async function seedFiveSentences(page: Page, word: string): Promise<void> {
   );
 }
 
-test.describe('判定页题头与判定标签', () => {
+test.describe('判定页题头与朱印', () => {
   test('题头把假名标在汉字上方，rt 取该词的首个受容读音', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
@@ -99,69 +99,81 @@ test.describe('判定页题头与判定标签', () => {
     expect(cr, `假名 ${box.color} 在 ${box.bg} 上应 ≥4.5:1，实际 ${cr.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
   });
 
-  test('答对的标签在题头右侧：实心主色 + ✓ + 文字', async ({ page }) => {
+  test('答对的朱印在题头右上角：实心主色 + 正 + 无障碍名称「答对了」', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
     const entry = await deckEntry(page, word);
     await openVerdictFor(page, word, entry.a[0]);
 
     const head = page.locator('#app h2.head').first();
-    const tag = page.locator('#app .verdict-tag');
-    await expect(tag, '判定页应有一个判定标签').toHaveCount(1);
-    await expect(tag, '答对标签应带 .ok').toHaveClass(/verdict-tag ok/);
-    await expect(tag, '标签必须写出判定文字，不能只靠颜色').toContainText('答对了');
-    await expect(tag.locator('svg'), '答对标签应有 ✓ 图标').toHaveCount(1);
-    await expect(tag.locator('svg'), '图标是装饰，读屏只读文字').toHaveAttribute('aria-hidden', 'true');
+    const seal = page.locator('#app .verdict-head .seal');
+    await expect(seal, '判定页应有一个朱印').toHaveCount(1);
+    await expect(seal, '答对朱印应带 .ok').toHaveClass(/seal ok/);
+    await expect(seal, '朱印的可见字是「正」').toHaveText('正');
+    // #106 复审：文字标签已删除，朱印的 aria-label 是判定语义唯一的可访问来源
+    await expect(seal, '朱印应对读屏播报「答对了」').toHaveAttribute('aria-label', '答对了');
+    await expect(seal, '朱印是带语义的图形而不是装饰').toHaveAttribute('role', 'img');
+    await expect(page.locator('#app .verdict-tag'), '文字判定标签已删除').toHaveCount(0);
 
     const headBox = (await head.boundingBox())!;
-    const tagBox = (await tag.boundingBox())!;
+    const sealBox = (await seal.boundingBox())!;
     expect(
-      tagBox.x,
-      `标签应在题头右侧，题头 x=${headBox.x} 宽=${headBox.width}、标签 x=${tagBox.x}`,
+      sealBox.x,
+      `朱印应在题头右侧，题头 x=${headBox.x} 宽=${headBox.width}、朱印 x=${sealBox.x}`,
     ).toBeGreaterThanOrEqual(headBox.x + headBox.width - 1);
     expect(
-      Math.abs(tagBox.y + tagBox.height / 2 - (headBox.y + headBox.height / 2)),
-      '标签应与题头同一行居中对齐',
+      Math.abs(sealBox.y + sealBox.height / 2 - (headBox.y + headBox.height / 2)),
+      '朱印应与题头同一行居中对齐',
     ).toBeLessThan(24);
 
-    const style = await tag.evaluate((el) => {
+    const style = await seal.evaluate((el) => {
       const s = getComputedStyle(el);
       return { bg: s.backgroundColor, color: s.color };
     });
-    expect(style.bg, `答对标签应实心主色 ${COLORS['anime-light'].primary}，实际：${style.bg}`)
+    expect(style.bg, `答对朱印应实心主色 ${COLORS['anime-light'].primary}，实际：${style.bg}`)
       .toBe(COLORS['anime-light'].primary);
-    expect(style.color, `答对标签文字应为反色 ${COLORS['anime-light'].onPrimary}，实际：${style.color}`)
+    expect(style.color, `答对朱印文字应为反色 ${COLORS['anime-light'].onPrimary}，实际：${style.color}`)
       .toBe(COLORS['anime-light'].onPrimary);
   });
 
-  test('答错与跳过的标签靠描边、图标与文字区分，不只靠颜色', async ({ page }) => {
+  test('答错与跳过的朱印靠描边、字形与无障碍名称区分，不只靠颜色', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
     await openVerdictFor(page, word, WRONG_READING);
 
-    const bad = page.locator('#app .verdict-tag');
-    await expect(bad, '答错标签应带 .bad').toHaveClass(/verdict-tag bad/);
-    await expect(bad, '标签必须写出判定文字').toContainText('不对');
-    await expect(bad.locator('svg'), '答错标签应有 ✗ 图标').toHaveCount(1);
+    const bad = page.locator('#app .verdict-head .seal');
+    await expect(bad, '答错朱印应带 .bad').toHaveClass(/seal bad/);
+    await expect(bad, '答错朱印的可见字是「誤」').toHaveText('誤');
+    await expect(bad, '答错朱印应对读屏播报「不对」').toHaveAttribute('aria-label', '不对');
     const badStyle = await bad.evaluate((el) => {
       const s = getComputedStyle(el);
-      return { bg: s.backgroundColor, color: s.color };
+      return { bg: s.backgroundColor, color: s.color, inset: s.boxShadow };
     });
-    // --error 在四主题里与 --primary 同色：填充方式与图标才是可区分通道
-    expect(badStyle.bg, `答错标签应描边不填充，实际底色：${badStyle.bg}`).toBe('rgba(0, 0, 0, 0)');
-    expect(badStyle.color, `答错标签文字应取错误色，实际：${badStyle.color}`)
+    // --error 在四主题里与 --primary 同色：填充方式与字形才是可区分通道
+    expect(badStyle.bg, `答错朱印应描边不填充，实际底色：${badStyle.bg}`).toBe('rgba(0, 0, 0, 0)');
+    expect(badStyle.inset, `答错朱印应有内描边，实际：${badStyle.inset}`).toContain('inset');
+    expect(badStyle.color, `答错朱印文字应取主色，实际：${badStyle.color}`)
       .toBe(COLORS['anime-light'].primary);
 
     await nextCard(page);
     await page.locator('[data-act="skip"]').click();
-    const skip = page.locator('#app .verdict-tag');
-    await expect(skip, '跳过标签应带 .skip').toHaveClass(/verdict-tag skip/);
-    await expect(skip, '跳过要写出「已跳过」').toContainText('已跳过');
-    await expect(skip.locator('svg'), '跳过标签也应有图标').toHaveCount(1);
+    const skip = page.locator('#app .verdict-head .seal');
+    await expect(skip, '跳过朱印应带 .skip').toHaveClass(/seal skip/);
+    await expect(skip, '跳过朱印的可见字是「跳」').toHaveText('跳');
+    await expect(skip, '跳过朱印应对读屏播报「已跳过」').toHaveAttribute('aria-label', '已跳过');
+    const skipStyle = await skip.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, color: s.color, inset: s.boxShadow };
+    });
+    expect(skipStyle.bg, `跳过朱印应描边不填充，实际底色：${skipStyle.bg}`).toBe('rgba(0, 0, 0, 0)');
+    expect(skipStyle.inset, `跳过朱印应有内描边，实际：${skipStyle.inset}`).toContain('inset');
+    // 跳过不是答错：字色走弱化前景而不是主色
+    expect(skipStyle.color, `跳过朱印字色应取弱化前景，实际：${skipStyle.color}`)
+      .not.toBe(COLORS['anime-light'].primary);
   });
 });
 
-test.describe('判定页「你的答案」', () => {
+test.describe('判定页差异对比（你的答案 vs 正确读音）', () => {
   test('答错时只把打错的那个假名用 <mark> 标出，其余原样显示', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
@@ -172,7 +184,7 @@ test.describe('判定页「你的答案」', () => {
     expect(entry.a, '近错输入不应恰好命中受容读音').not.toContain(nearMiss);
     await openVerdictFor(page, word, nearMiss);
 
-    const ans = page.locator('#app .verdict-ans-v');
+    const ans = page.locator('#app .diff-compare .diff-mine .verdict-ans-v');
     await expect(ans, '「你的答案」应把打错的假名标出来').toContainText(nearMiss);
     const marks = ans.locator('mark');
     expect(await marks.count(), '只差一个假名时只标一个').toBeGreaterThan(0);
@@ -196,32 +208,115 @@ test.describe('判定页「你的答案」', () => {
     expect(entry.a, '少打的输入不应恰好命中受容读音').not.toContain(shorter);
     await openVerdictFor(page, word, shorter);
 
-    const ans = page.locator('#app .verdict-ans-v');
+    const ans = page.locator('#app .diff-compare .diff-mine .verdict-ans-v');
     expect((await ans.innerText()).replace(/\s/g, ''), '标记不应改动原输入文字').toBe(shorter);
     const marks = ans.locator('mark');
     expect(await marks.count(), '少打假名时也应有 mark，不能一个都不标').toBeGreaterThan(0);
   });
 
-  test('整串都对不上时整串标出，且不显示任何正确读音的字', async ({ page }) => {
+  test('整串都对不上时「你的答案」整串标出', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
     await openVerdictFor(page, word, WRONG_READING);
 
-    const ans = page.locator('#app .verdict-ans-v');
+    const ans = page.locator('#app .diff-compare .diff-mine .verdict-ans-v');
     const marked = (await ans.locator('mark').allInnerTexts()).join('');
     expect(marked, '与正确读音毫无共同字时应整串标出').toBe(WRONG_READING);
     expect((await ans.innerText()).replace(/\s/g, ''), '标记不应改动原输入文字').toBe(WRONG_READING);
   });
 
-  test('答对时「你的答案」不标任何假名', async ({ page }) => {
+  test('答对时「你的答案」不标任何假名，也不摆空的对比列', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
     const entry = await deckEntry(page, word);
     await openVerdictFor(page, word, entry.a[0]);
 
-    const ans = page.locator('#app .verdict-ans-v');
+    const ans = page.locator('#app .verdict-body .verdict-ans-v');
+    await expect(ans, '答对时只有一行「你的答案」').toHaveCount(1);
     await expect(ans).toContainText(entry.a[0]);
     await expect(ans.locator('mark'), '答对时没有差异可标').toHaveCount(0);
+    await expect(page.locator('#app .diff-compare'), '答对时不该有差异对比块').toHaveCount(0);
+    await expect(page.locator('#app .verdict-body .verdict-ans'), '答对时仍是「你的答案」单行').toHaveCount(1);
+  });
+
+  test('答错时并排两行：你的答案与正确读音，两侧都把差异标出来', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const [word] = await deckWords(page, 1);
+    const entry = await deckEntry(page, word);
+    const reading = entry.a[0];
+    // 近错一字：正确读音一侧只有那一个字是差异，可以精确断言
+    const nearMiss = `${reading.slice(0, -1)}ぽ`;
+    expect(entry.a, '近错输入不应恰好命中受容读音').not.toContain(nearMiss);
+    await openVerdictFor(page, word, nearMiss);
+
+    const block = page.locator('#app .diff-compare');
+    await expect(block, '答错时应有差异对比块').toBeVisible();
+    const rows = block.locator('.diff-row');
+    await expect(rows, '对比块正好两行').toHaveCount(2);
+
+    const mine = rows.nth(0);
+    const right = rows.nth(1);
+    await expect(mine, '第一行是「你的答案」').toHaveClass(/diff-mine/);
+    await expect(right, '第二行是「正确读音」').toHaveClass(/diff-right/);
+    await expect(mine.locator('.verdict-ans-l'), '第一行的标签').toHaveText('你的答案：');
+    await expect(right.locator('.verdict-ans-l'), '第二行的标签取 correctAnswerLabel').toHaveText('正确读音：');
+    await expect(mine.locator('.verdict-ans-v'), '第一行是用户输入原文').toHaveText(nearMiss);
+    await expect(right.locator('.verdict-ans-v'), '第二行是最近受容读音原文').toHaveText(reading);
+    await expect(mine.locator('.verdict-ans-v'), '两行内容都标成日语').toHaveAttribute('lang', 'ja');
+    await expect(right.locator('.verdict-ans-v'), '两行内容都标成日语').toHaveAttribute('lang', 'ja');
+
+    // 两侧各自标出差异：你打错的那个字、正确读音的那个字
+    expect(
+      (await mine.locator('mark').allInnerTexts()).join(''),
+      '「你的答案」一侧应标出打错的假名',
+    ).toBe('ぽ');
+    const rightMarked = (await right.locator('mark').allInnerTexts()).join('');
+    expect(rightMarked.length, '正确读音一侧也应标出对应的差异字').toBeGreaterThan(0);
+    expect(rightMarked, '正确读音一侧标出的字应来自正确读音').not.toBe('ぽ');
+    expect(reading.includes(rightMarked), `标出的「${rightMarked}」应来自正确读音 ${reading}`).toBe(true);
+
+    // 两行对齐成两行文字，不是挤在一行里
+    const mineBox = (await mine.boundingBox())!;
+    const rightBox = (await right.boundingBox())!;
+    expect(rightBox.y, '正确读音应在你的答案下方另起一行').toBeGreaterThanOrEqual(mineBox.y + mineBox.height - 1);
+  });
+
+  test('答错时不再重复渲染旧的「正确读音：」整行，只留义项数', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const [word] = await deckWords(page, 1);
+    const entry = await deckEntry(page, word);
+    await openVerdictFor(page, word, WRONG_READING);
+
+    // 旧行形如 `<p class="readline">正确读音：<span lang="ja">…</span>　共 N 个义项</p>`；
+    // 现在正确读音只在对比块里，义项数单独一行，没有重复的整行读音
+    await expect(
+      page.locator('#app .answer-side > .readline').filter({ hasText: /正确读音|Readings/ }),
+      '答错时旧的「正确读音：」行不应再出现',
+    ).toHaveCount(0);
+    const senseLine = page.locator('#app .answer-side > .readline .meta').first();
+    await expect(senseLine, '义项数仍应报出来').toHaveText(/共\s*\d+\s*个义项/);
+    // 正确读音仍可见（在对比块的第二行里），不是丢了信息
+    const rightText = (await page.locator('#app .diff-right .verdict-ans-v').innerText()).replace(/\s/g, '');
+    expect(entry.a.includes(rightText), `对比块里的正确读音应是受容读音之一，实际：${rightText}`).toBe(true);
+  });
+
+  test('答对与跳过时仍保留旧的「正确读音：」整行', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await startRound(page);
+    const word = await currentHeadword(page);
+    const entry = await deckEntry(page, word);
+    await submitAnswer(page, entry.a[0]);
+    const line = page.locator('#app .answer-side > .readline').filter({ hasText: /正确读音|Readings/ });
+    await expect(line, '答对时正确读音整行仍在').toHaveCount(1);
+    await expect(line, '答对时应列出受容读音').toContainText(entry.a[0]);
+
+    await nextCard(page);
+    await page.locator('[data-act="skip"]').click();
+    await expect(page.locator('#app .verdict'), '跳过也应进入判定页').toBeVisible();
+    await expect(
+      page.locator('#app .answer-side > .readline').filter({ hasText: /正确读音|Readings/ }),
+      '跳过时正确读音整行仍在',
+    ).toHaveCount(1);
   });
 });
 

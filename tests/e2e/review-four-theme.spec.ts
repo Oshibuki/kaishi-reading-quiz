@@ -76,8 +76,11 @@ async function verdictLook(page: Page): Promise<Record<string, unknown>> {
   return {
     body: await bodyStyle(page),
     verdict: await styleOf(page, '.verdict', ['borderBottomColor']),
-    // 判定结论由题头右侧的 .verdict-tag 承担（#91），复习与练习共用同一份判定页
-    tag: await styleOf(page, '.verdict-tag', ['backgroundColor', 'color']),
+    // 判定结论由题头右上角的朱印独占（#106），复习与练习共用同一份判定页
+    seal: await styleOf(page, '.verdict-head .seal', ['backgroundColor', 'color', 'boxShadow']),
+    // 答错时差异对比是主信息：两侧文字与标错的字都要跟练习页一致
+    diff: await styleOf(page, '.diff-compare .diff-right .verdict-ans-v', ['color', 'fontSize']),
+    diffMark: await styleOf(page, '.diff-compare .diff-right mark', ['color', 'borderBottomColor']),
     head: await styleOf(page, '.verdict-head h2.head.sm', ['color', 'fontFamily', 'fontSize']),
     item: await styleOf(page, '.rd-list>li', ['borderTopColor']),
     icon: await styleOf(page, '.rd-list .icon', ['backgroundColor', 'color', 'borderTopColor', 'borderRadius', 'width', 'height']),

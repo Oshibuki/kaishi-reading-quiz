@@ -292,8 +292,8 @@ test.describe('外观菜单的窄屏布局', () => {
   }
 });
 
-test.describe('吉祥物已删净，判定页由朱印与判定标签共同反馈结果', () => {
-  test('两种风格下设置页都不再出现吉祥物，判定反馈由判定标签承担', async ({ page }) => {
+test.describe('吉祥物已删净，判定页由朱印独占反馈结果', () => {
+  test('两种风格下设置页都不再出现吉祥物，判定反馈由朱印承担', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
     await expect(page.locator('.mascot'), '二次元设置页不应有吉祥物').toHaveCount(0);
@@ -307,29 +307,33 @@ test.describe('吉祥物已删净，判定页由朱印与判定标签共同反�
     const word = await currentHeadword(page);
     await submitAnswer(page, (await deckEntry(page, word)).a[0]);
     await expect(page.locator('.mascot'), '判定页不应有吉祥物').toHaveCount(0);
-    const tag = page.locator('.verdict-tag');
-    await expect(tag, '纸墨判定页答对应写「答对了」').toHaveText('答对了');
-    await expect(tag.locator('svg'), '判定标签应有 ✓ 图标').toHaveCount(1);
-    // #104：朱印回归与标签并存；语义仍由标签承担，朱印 aria-hidden 不重复播报。
-    await expect(page.locator('.verdict .seal'), '纸墨判定页应有朱印').toBeVisible();
-    await expect(page.locator('.verdict .seal'), '朱印应对读屏隐藏').toHaveAttribute('aria-hidden', 'true');
+    // #106 复审：文字标签删除，朱印既是视觉结论也是唯一的可访问结论
+    const seal = page.locator('.verdict-head .seal');
+    await expect(seal, '纸墨判定页应有朱印').toBeVisible();
+    await expect(seal, '答对时朱印可见字是「正」').toHaveText('正');
+    await expect(seal, '朱印的读屏名称是判定文案').toHaveAttribute('aria-label', '答对了');
+    await expect(seal, '朱印是带语义的图形').toHaveAttribute('role', 'img');
+    await expect(page.locator('.verdict-tag'), '文字判定标签已删除').toHaveCount(0);
   });
 
-  test('纸墨判定页答错与跳过分别写「不对」「已跳过」并换图标', async ({ page }) => {
+  test('纸墨判定页答错与跳过分别写「誤」「跳」并换无障碍名称', async ({ page }) => {
     await openApp(page, {
       storage: { [STORAGE.settings]: settings({ count: 3 }), [STORAGE.art]: 'paper' },
     });
     await startRound(page);
 
     await submitAnswer(page, '間違い答案');
-    const badTag = page.locator('.verdict-tag');
-    await expect(badTag, '答错应写「不对」').toHaveText('不对');
-    await expect(badTag, '答错标签应带 .bad').toHaveClass(/verdict-tag bad/);
+    const badSeal = page.locator('.verdict-head .seal');
+    await expect(badSeal, '答错朱印应带 .bad').toHaveClass(/seal bad/);
+    await expect(badSeal, '答错朱印可见字是「誤」').toHaveText('誤');
+    await expect(badSeal, '答错朱印的读屏名称是「不对」').toHaveAttribute('aria-label', '不对');
 
     await nextCard(page);
     await page.locator('[data-act="skip"]').click();
-    const skipTag = page.locator('.verdict-tag');
-    await expect(skipTag, '跳过应写「已跳过」').toHaveText('已跳过');
-    await expect(skipTag, '跳过标签应带 .skip').toHaveClass(/verdict-tag skip/);
+    const skipSeal = page.locator('.verdict-head .seal');
+    await expect(skipSeal, '跳过朱印应带 .skip').toHaveClass(/seal skip/);
+    await expect(skipSeal, '跳过朱印可见字是「跳」').toHaveText('跳');
+    await expect(skipSeal, '跳过朱印的读屏名称是「已跳过」').toHaveAttribute('aria-label', '已跳过');
+    await expect(page.locator('.wrong-tag'), '誤答标签已删除').toHaveCount(0);
   });
 });

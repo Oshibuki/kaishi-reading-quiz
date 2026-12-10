@@ -201,6 +201,8 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
+.verdict{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:16px}
+.verdict-body{flex:1 1 220px;min-width:0}
 /* 四主题判定区（工单 05，判定页改版 #91，补强 #104、#106）：旧变量迁到角色令牌，
    四组合下随 data-ui-theme 一起换色。判定结论由题头右上角的朱印独占。
    朱印沿用旧版形状与 stamp 动画，颜色全部取角色层令牌。 */
