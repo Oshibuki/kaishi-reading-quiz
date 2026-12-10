@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { deckKey, openApp, seedV2Part, settings, STORAGE } from './helpers/app';
 import { trackRequests, settled } from './helpers/request-tracking';
-import { act, startRound, submitAnswer, WRONG_READING } from './helpers/quiz';
+import { act, currentHeadword, startRound, submitAnswer, WRONG_READING } from './helpers/quiz';
 import { gotoView } from './helpers/nav';
 
 /** 产物里的轻量索引（数据夹具：断言首页数字与可用词数用，与页面共用同一模块实例）。 */
@@ -107,7 +107,7 @@ test.describe('首屏只加载轻量词表索引', () => {
       .toBe(true);
     await settled(page);
 
-    const headword = (await page.locator('#app h2.head').first().innerText()).trim();
+    const headword = await currentHeadword(page);
     const index = await deckIndex(page);
     const row = index.DECK_INDEX.find(([w]) => w === headword);
     expect(row, '索引里应能找到判定页的词').toBeDefined();

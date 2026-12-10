@@ -25,10 +25,14 @@ import { CASES, COLORS, type Art, type Theme, type Scheme } from './helpers/four
 
 /**
  * 关系词（关联词 / 反义词）判定页附件的浏览器验收（spec #79 / ticket #84）：
- * eggrolls 样本在判定页义项下方展示关系词附件；关系词只是展示——不进入出题队列、
+ * eggrolls 样本在判定页展示关系词附件；关系词只是展示——不进入出题队列、
  * 不影响读音判定、不进待复习清单与调度卡；中英文界面与四主题下都不破坏布局。
  * 默认练习集没有关系词，页面与既有判定用例逐项一致。
  * 所有断言只走页面可见行为、存储对外形状与浏览器算出的真实色值。
+ *
+ * 判定页改版（#91）把内嵌的 `.rels` 列表换成独立卡片 `.rel-card`：关联词与反义词
+ * 分组列出、每个关系词是一枚带 ruby 的胶囊标签，没有反义词时给一句话。附件仍然
+ * 只展示，所以下面关于队列 / 判定 / 调度的断言逐条保持不变。
  */
 
 /** 预置主题与风格后切到 eggrolls 样本并答到「高校」的判定页。
@@ -52,31 +56,27 @@ async function openSampleVerdict(
 }
 
 test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () => {
-  test('样本集判定页在义项下方展示关系词：类型标签、词头、释义', async ({ page }) => {
+  test('样本集判定页展示关系词卡片：分组标题、词头、释义', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     await selectDeck(page, SECOND_DECK_ID);
     await startRound(page);
     expect(await currentHeadword(page), '样本集默认筛选下应只出「高校」').toBe('高校');
     await submitAnswer(page, WRONG_READING);
 
-    const senses = page.locator('#app .answer-senses .rd-list');
-    const rels = page.locator('#app .rels');
-    await expect(rels, '判定页应显示关系词附件').toBeVisible();
-    // 附件在义项列表之下：与例句并列的附加信息，不是义项本身
-    const s = await senses.boundingBox();
-    const r = await rels.boundingBox();
-    expect(
-      s && r && r.y >= s.y + s.height - 1,
-      '关系词附件应在义项列表下方，实际：义项盒 y=0 高=0，附件盒 y=0 高=0',
-    ).toBe(true);
-    await expect(page.locator('#app .rels > p.meta'), '附件标题应为「关系词」').toHaveText('关系词');
-    const li = rels.locator('li').first();
-    await expect(li, '关系词条目应标注关联类型').toContainText('关联词');
-    await expect(li, '关联词应显示「高等学校」').toContainText('高等学校');
-    await expect(li, '关联词应显示释义').toContainText('高级中学');
+    const card = page.locator('#app .rel-card');
+    await expect(card, '判定页应显示关系词卡片').toBeVisible();
+    await expect(card, '卡片的读屏名称应为「关系词」').toHaveAttribute('aria-label', '关系词');
+    await expect(
+      page.locator('#app .rels'),
+      '不应再保留旧的内嵌关系词块',
+    ).toHaveCount(0);
+    await expect(card.locator('.rel-h').first(), '关联词分组应有标题').toHaveText('关联词');
+    const tag = card.locator('.rel-tag').first();
+    await expect(tag, '关联词应显示「高等学校」').toContainText('高等学校');
+    await expect(tag, '关联词应显示释义').toContainText('高级中学');
   });
 
-  test('反义关系词同样按类型标注（样本切片变异，浏览器验收两种类型都可区分）', async ({ page }) => {
+  test('反义关系词进「反义词」分组，两种类型可区分（样本切片变异）', async ({ page }) => {
     // 样本数据只有关联词；判定页加载分片前把首义项的关系词换成反义，
     // 验证类型标签跟着 kind 走（同一文档内页面与测试拿的是同一份分片模块实例）
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
@@ -91,17 +91,23 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     });
     await startRound(page);
     await submitAnswer(page, WRONG_READING);
-    const li = page.locator('#app .rels li').first();
-    await expect(li, '反义关系词应标注「反义词」').toContainText('反义词');
-    await expect(li, '反义关系词应显示词头').toContainText('〜にくい');
-    await expect(li, '反义关系词应显示释义').toContainText('不容易');
+    const card = page.locator('#app .rel-card');
+    // 只剩反义词时，关联词分组没有内容就不出现；反义词分组标题必须在，空态消失
+    await expect(card.locator('.rel-h'), '只应有反义词分组标题').toHaveText(['反义词']);
+    await expect(card.locator('.rel-empty'), '有反义词时不该显示空态').toHaveCount(0);
+    const tag = card.locator('.rel-tag').first();
+    await expect(tag, '反义关系词应显示词头').toContainText('〜にくい');
+    await expect(tag, '反义关系词应显示释义').toContainText('不容易');
   });
 
-  test('默认练习集判定页没有关系词附件，页面与既有判定用例一致', async ({ page }) => {
+  test('默认练习集判定页没有关系词，卡片只显示反义词空态', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 1 }) } });
     await startRound(page);
     await submitAnswer(page, WRONG_READING);
-    await expect(page.locator('#app .rels'), '默认集义项没有关系词，不应渲染附件').toHaveCount(0);
+    // 卡片本身常驻（空态也要有话说），但不应有任何关系词标签
+    await expect(page.locator('#app .rel-tag'), '默认集义项没有关系词，不应渲染标签').toHaveCount(0);
+    await expect(page.locator('#app .rel-empty'), '没有反义词时应给一句话')
+      .toHaveText('这个词暂无反义词。');
     await expect(page.locator('#app .rd-list li .mean').first()).toBeVisible();
   });
 
@@ -112,7 +118,7 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     expect(await currentHeadword(page), '样本集默认筛选下应只出「高校」').toBe('高校');
     await submitAnswer(page, WRONG_READING);
     // 展示路径照常，随后验证它没有漏进任何判题 / 调度数据
-    await expect(page.locator('#app .rels')).toBeVisible();
+    await expect(page.locator('#app .rel-tag').first()).toBeVisible();
 
     await openStats(page);
     // 答错建的卡落在哪个分组由调度状态决定：四组都扫一遍，清单里只应有「高校」
@@ -158,19 +164,23 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     await selectDeck(page, SECOND_DECK_ID);
     await startRound(page);
     await submitAnswer(page, WRONG_READING);
-    await expect(page.locator('#app .rels > p.meta'), '中文界面附件标题应为「关系词」')
-      .toHaveText('关系词');
+    await expect(page.locator('#app .rel-card'), '中文界面卡片的读屏名称应为「关系词」')
+      .toHaveAttribute('aria-label', '关系词');
+    await expect(page.locator('#app .rel-card .rel-h').first(), '中文界面关联词分组标题')
+      .toHaveText('关联词');
 
     await setLanguage(page, 'en');
-    await expect(page.locator('#app .rels'), '切到英文后附件应仍在').toBeVisible();
-    await expect(page.locator('#app .rels > p.meta'), '英文界面附件标题应为 Related')
-      .toHaveText('Related');
-    await expect(page.locator('#app .rels li').first(), '英文界面仍应显示关系词内容')
+    await expect(page.locator('#app .rel-card'), '切到英文后卡片应仍在').toBeVisible();
+    await expect(page.locator('#app .rel-card'), '英文界面卡片的读屏名称应为 Related')
+      .toHaveAttribute('aria-label', 'Related');
+    await expect(page.locator('#app .rel-card .rel-tag').first(), '英文界面仍应显示关系词内容')
       .toContainText('高等学校');
 
     await setLanguage(page, 'zh');
-    await expect(page.locator('#app .rels > p.meta'), '切回中文应恢复「关系词」')
-      .toHaveText('关系词');
+    await expect(page.locator('#app .rel-card'), '切回中文应恢复「关系词」')
+      .toHaveAttribute('aria-label', '关系词');
+    await expect(page.locator('#app .rel-card .rel-h').first(), '切回中文的关联词分组标题')
+      .toHaveText('关联词');
   });
 });
 
@@ -179,12 +189,12 @@ test.describe('四主题下关系词附件不破坏布局', () => {
     for (const width of [320, 390]) {
       test(`${combo} 在 ${width}px：附件可见、取角色层描边色、无横向溢出`, async ({ page }) => {
         await openSampleVerdict(page, art, theme, scheme, width);
-        const rels = page.locator('#app .rels');
-        await expect(rels, `${combo} 判定页应显示关系词附件`).toBeVisible();
+        const rels = page.locator('#app .rel-card');
+        await expect(rels, `${combo} 判定页应显示关系词卡片`).toBeVisible();
         await expect(
-          rels.locator('li').first(),
-          `${combo} 关系词条目应标注关联类型`,
-        ).toContainText('关联词');
+          rels.locator('.rel-tag').first(),
+          `${combo} 关系词应作为胶囊标签展示`,
+        ).toContainText('高等学校');
         const border = await rels.evaluate((el) => getComputedStyle(el).borderTopColor);
         expect(border, `${combo} 附件分隔线应取角色层弱描边，实际：${border}`).toBe(
           COLORS[combo].outline,

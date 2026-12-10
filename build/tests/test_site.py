@@ -1117,15 +1117,27 @@ class PerSetSiteTest(unittest.TestCase):
                                                  '我是安。', '1', 19],
                              '默认集义项保持旧 8 元组，没有关系词')
 
-    def test_relations_attachment_css_uses_role_layer_tokens_only(self):
-        """关系词附件样式只引用角色层令牌（ADR-0006 基线）：不碰 --ai / --rule 旧变量。"""
-        css = (ROOT / 'build' / 'app.css').read_text(encoding='utf-8')
-        rel_rules = [(sel, body) for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)
-                     if '.rels' in sel]
-        self.assertTrue(rel_rules, '样式表里应存在 .rels 附件规则')
-        for sel, body in rel_rules:
-            self.assertNotIn('--ai', body, f'.rels 规则引用旧变量 --ai：{sel}')
-            self.assertNotIn('--rule', body, f'.rels 规则引用旧变量 --rule：{sel}')
+    def test_verdict_page_components_use_role_layer_tokens_only(self):
+        """判定页改版（#91）的样式只引用角色层令牌（ADR-0006 基线）：不碰 --ai / --rule。
+
+        覆盖关系词卡片 .rel-card、例句区 .examples、题头 ruby 的 rt 与判定标签；
+        旧的内嵌 .rels 块已随改版删除，这里改查新选择器。
+        """
+        css = strip_css_comments((ROOT / 'build' / 'app.css').read_text(encoding='utf-8'))
+        wanted = ('.rel-card', '.examples', '.verdict-head rt', '.verdict-tag')
+        rules = [(sel, body) for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)]
+        for prefix in wanted:
+            self.assertTrue(any(sel.strip().startswith(prefix) for sel, _ in rules),
+                            f'样式表里应存在 {prefix} 的规则')
+        for sel, body in rules:
+            if not any(sel.strip().startswith(p) for p in wanted):
+                continue
+            self.assertNotIn('--ai', body, f'{sel} 引用旧变量 --ai')
+            self.assertNotIn('--rule', body, f'{sel} 引用旧变量 --rule')
+            self.assertIsNone(re.search(r'#[0-9a-fA-F]{3,8}\b', body),
+                             f'{sel} 写死了十六进制色值，应改用角色层令牌')
+            self.assertIsNone(re.search(r'\brgba?\(', body),
+                             f'{sel} 写死了 rgb 色值，应改用角色层令牌')
 
     def test_ui_baseline_components_use_role_layer_tokens_only(self):
         """UI 改版样式地基（#88）：分段控件、底部操作栏、强调卡片、危险按钮、对错标签

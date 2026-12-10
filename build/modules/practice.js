@@ -26,11 +26,66 @@ function nadeHTML(d, short){
   const label = fmt('nadeLabel', { word: d.w });
   // 「在新标签页打开」不靠 title 悬停提示：判定页已有整页可见的 .nade-note 说明，
   // 回顾页错词一多 title 会重复弹窗；aria-label 保留，读屏用户仍能听到完整说明
-  return `<a class="link nade" href="${esc(nadeUrl(d.w))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(label)}">${msg(short ? 'nadeLinkShort' : 'nadeLink')}</a>`;
+  // 判定页的入口是描边按钮（#91 要求「说明文案 + 描边按钮」）；结算错词行仍用短文字链接
+  const cls = short ? 'link nade' : 'btn nade-cta nade';
+  return `<a class="${cls}" href="${esc(nadeUrl(d.w))}" target="_blank" rel="noopener noreferrer" aria-label="${esc(label)}">${msg(short ? 'nadeLinkShort' : 'nadeLink')}</a>`;
 }
 function nadeBlockHTML(d){
   if (!(view === 'practice' || inReview())) return '';
   return `<div class="nade-block"><p class="nade-hint">${msg('nadeHint')}</p>${nadeHTML(d)}<p class="nade-note">${msg('nadeNote')}</p></div>`;
+}
+
+// ---- 判定页题头的 ruby 假名标注（#91）：假名标在汉字上方，<rp> 给不支持的环
+// 境留退化括号。只对含汉字的词头加 ruby：纯假名词头再加一遍假名只是重复。
+const KANJI_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+function headRubyHTML(d){
+  const base = headText(d);
+  const reading = d.a && d.a[0] ? d.a[0] : '';
+  if (!KANJI_RE.test(base) || !reading || reading === base) return esc(base);
+  return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+}
+
+// ---- 判定页「你的答案」：沿用纠错反馈的 diff 定位差异假名（kana.js 的 diffOps），
+// 但「你打的」一侧要保留用户的原字符（片假名不转平假名），所以只在归一化串上
+// 求对齐，再按位置回填原字符。归一化是逐字映射，长度变了就退回整串原文。
+function markedTypedHTML(typed, d){
+  const best = closestReading(typed, d);
+  const chars = [...typed];
+  const flat = hira(typed);
+  if (!best.raw || best.dist === 0 || flat.length !== chars.length) return esc(typed);
+  // 先按 diff 收集片段，再决定标哪个字：少打（ins）时你打的那一侧没有字可标，
+  // 就标它该插入位置上的那个字，指向「这里少了一个」。
+  const parts = [];
+  let i = 0;
+  for (const op of diffOps(flat, best.h)) {
+    if (op.t === 'del') { parts.push({ mark: true, ch: chars[i] }); i++; }
+    else if (op.t === 'ins') { parts.push({ mark: true, gap: true }); }
+    else { parts.push({ mark: false, ch: chars[i] }); i++; }
+  }
+  // 纯插入（少打）：把标记挪到紧随其后的那个字上；插在末尾则标最后一个字
+  for (let k = 0; k < parts.length; k++) {
+    if (!parts[k].gap) continue;
+    let j = k + 1;
+    while (j < parts.length && parts[j].gap) j++;
+    if (j < parts.length) { parts[j].mark = true; }
+    else if (k > 0) { parts[k - 1].mark = true; }
+  }
+  const out = parts.filter(p => !p.gap).map(p => p.mark ? `<mark>${esc(p.ch)}</mark>` : esc(p.ch)).join('');
+  return out;
+}
+
+// 判定标签的图标：形状本身承担一部分语义，色觉差异与同色主题下仍可区分
+const TAG_ICO_OK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m20 6-11 11-5-5"/></svg>';
+const TAG_ICO_BAD = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const TAG_ICO_SKIP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg>';
+
+// 关系词胶囊标签里的 ruby：假名标在汉字上方。数据里的 reading 有时是词头本身的
+// 重复（不是假名），这时加 ruby 只是把同一个词写两遍，退回纯文本。
+function relRubyHTML(rel){
+  const base = rel.headword || '';
+  const reading = rel.reading || '';
+  if (!KANJI_RE.test(base) || !reading || reading === base) return esc(base);
+  return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
 }
 
 // ---- 「错在哪」句子构造：依赖界面文案，留在视图层；纯函数判定在 kana.js。
@@ -172,38 +227,56 @@ ${keys}`;
 // ---- 判定页：chTop 由渲染层注入（挑战顶部 HTML），练习与复习传空串
 export function answerHTML(chTop){
   const d = cardShown(), L = resultShown(), en = LANG === 'en';
-  const cls = L.kind === 'skip' ? 'skip' : L.ok ? '' : 'bad';
-  const seal = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
-  const title = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
-  const you = L.kind === 'skip' ? '' : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${esc(L.typed)}</span></p>`;
+  // 判定标签（#91）：文字 + 图标 + 填充方式三重通道。--error 在四主题里与 --primary
+  // 同色，所以对错不能只靠色相：答对实心主色配 ✓，答错描边配 ✗，跳过描边配短横。
+  const tagCls = L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad';
+  const tagIco = L.kind === 'skip' ? TAG_ICO_SKIP : L.ok ? TAG_ICO_OK : TAG_ICO_BAD;
+  const tagText = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
+  const you = L.kind === 'skip' ? '' : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${markedTypedHTML(L.typed, d)}</span></p>`;
+  // 义项区只留读音 / 词性 / 义项数 / 释义 / 注释；例句全部搬到独立区（#91）
   const rows = d.r.map((r, k) => {
     // 释义文本按内容语言选择（简/繁/英）；英文缺失显示 — 且不回退中文，
     // 简繁缺失时回退到简体释义（构建期已声明该集支持繁体，繁体字段缺失属数据缺项）
     const mean = CONTENT_LANG === 'en' ? (senseMeaning(d, k) || DASH) : senseMeaning(d, k);
     const pos = sensePos(d, k);
     const notes = CONTENT_LANG === 'en' ? (senseNotes(d, k) || DASH) : senseNotes(d, k);
-    const sentenceMeaning = CONTENT_LANG === 'en'
-      ? (senseSentenceMeaning(d, k) || DASH) : senseSentenceMeaning(d, k);
-    const hasSentence = CONTENT_LANG === 'en'
-      ? !!((senseEn(d, k) || {}).sentence || r[4]) : !!r[4];
-    const sentence = CONTENT_LANG === 'en' ? ((senseEn(d, k) || {}).sentence || DASH) : r[4];
     return `<li>
   <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="${msg('playReading')}">▶</button></div>
   <p class="mean">${mean}</p>
   ${pos ? `<p class="meta">${pos}</p>` : ''}
   ${notes ? `<p class="note">${notes}</p>` : ''}
-  ${hasSentence ? `<p class="sent" lang="ja">${sentence}</p><p class="sent-zh">${sentenceMeaning}</p><button class="link" type="button" data-act="say" data-k="${k}">${msg('readSentence')}</button>` : ''}
 </li>`;
   }).join('');
-  // 关系词（关联词 / 反义词）：只在判定页作附件展示，不参与出题、判题与复习调度
-  const relItems = (d.relations || []).flatMap((relsOfSense, k) => relsOfSense.map(rel => {
-    const kind = rel.kind === 'antonym' ? msg('relAntonym') : msg('relSynonym');
-    const reading = rel.reading && rel.reading !== rel.headword ? ` ${esc(rel.reading)}` : '';
-    return `<li><span class="meta">${esc(kind)}</span> <span lang="ja">${esc(rel.headword)}${reading}</span>${rel.meaning ? `<span class="sent-zh">${esc(rel.meaning)}</span>` : ''}</li>`;
-  }));
-  const relations = relItems.length
-    ? `<div class="rels"><p class="meta">${msg('relLabel')}</p><ul>${relItems.join('')}</ul></div>`
+  // 独立例句区（#91）：默认 3 条，其余折在「展开另外 N 条」里。每条 = 朗读按钮 + 原句 + 译文。
+  const exRows = d.r.flatMap((r, k) => {
+    const hasSentence = CONTENT_LANG === 'en'
+      ? !!((senseEn(d, k) || {}).sentence || r[4]) : !!r[4];
+    if (!hasSentence) return [];
+    const sentence = CONTENT_LANG === 'en' ? ((senseEn(d, k) || {}).sentence || DASH) : r[4];
+    const meaning = CONTENT_LANG === 'en'
+      ? (senseSentenceMeaning(d, k) || DASH) : senseSentenceMeaning(d, k);
+    return [`<li class="ex-item"><button class="icon" type="button" data-act="say" data-k="${k}" aria-label="${msg('readSentence')}">▶</button><div><p class="sent" lang="ja">${sentence}</p><p class="sent-zh">${meaning}</p></div></li>`];
+  });
+  const exShown = exRows.slice(0, 3), exRest = exRows.slice(3);
+  const examples = exRows.length
+    ? `<section class="examples" aria-labelledby="ex-title">
+  <h3 class="ex-title" id="ex-title">${fmt('examplesTitle', {n: exRows.length})}</h3>
+  <ol class="ex-list">${exShown.join('')}</ol>
+  ${exRest.length ? `<details class="ex-more"><summary>${fmt('examplesMore', {n: exRest.length})}</summary><ol class="ex-list">${exRest.join('')}</ol></details>` : ''}
+</section>`
     : '';
+  // 关系词独立卡片（#91）：关联词 / 反义词分组，每枚胶囊标签里假名标在汉字上方。
+  // 只作附件展示，不参与出题、判题与复习调度（#84 的既有契约不变）。
+  const relTag = rel => `<li class="rel-tag"><span lang="ja">${relRubyHTML(rel)}</span>${rel.meaning ? `<span class="rel-mean">${esc(rel.meaning)}</span>` : ''}</li>`;
+  const relSyn = [], relAnt = [];
+  (d.relations || []).forEach(relsOfSense => relsOfSense.forEach(rel => {
+    (rel.kind === 'antonym' ? relAnt : relSyn).push(relTag(rel));
+  }));
+  const relations = `<section class="rel-card" aria-label="${esc(msg('relLabel'))}">
+  ${relSyn.length ? `<h3 class="rel-h">${msg('relSynonym')}</h3><ul class="rel-tags">${relSyn.join('')}</ul>` : ''}
+  <h3 class="rel-h">${msg('relAntonym')}</h3>
+  ${relAnt.length ? `<ul class="rel-tags">${relAnt.join('')}</ul>` : `<p class="rel-empty">${msg('relAntonymEmpty')}</p>`}
+</section>`;
   const gap = en ? ' ' : '　';
   const inChallenge = view === 'challenge';
   const inRev = inReview();
@@ -224,16 +297,22 @@ export function answerHTML(chTop){
   return `<section class="answer">
   ${inChallenge && chTop ? `<div class="answer-top">${chTop}</div>` : ''}
   <div class="answer-side">
-    <div class="verdict ${cls}"><span class="seal" role="img" aria-label="${esc(title)}">${seal}</span><div>${you}${nextLine}</div></div>
-    <h2 class="head sm quiz-head" lang="ja">${headText(d)}</h2>
+    <div class="verdict ${tagCls}">
+      <div class="verdict-head">
+        <h2 class="head sm quiz-head" lang="ja">${headRubyHTML(d)}</h2>
+        <span class="verdict-tag ${tagCls}">${tagIco}${esc(tagText)}</span>
+      </div>
+      ${you}${nextLine}
+    </div>
     <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
     ${romaLineHTML()}
     ${fixHTML()}
+    ${examples}
   </div>
   <div class="answer-senses">
-    ${nadeBlockHTML(d)}
     <ol class="rd-list">${rows}</ol>
     ${relations}
+    ${nadeBlockHTML(d)}
   </div>
   ${nav}
 </section>`;

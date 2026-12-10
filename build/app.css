@@ -201,20 +201,59 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
-/* 四主题判定区（工单 05）：旧变量迁到角色令牌，四组合下随 data-ui-theme 一起换色。 */
-.verdict{display:flex;gap:20px;align-items:center;padding:8px 0 20px;border-bottom:1px solid var(--outline-variant);margin-bottom:12px}
-.seal{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
-.bad .seal{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
-.skip .seal{background:transparent;color:var(--on-surface-variant);box-shadow:inset 0 0 0 2px var(--on-surface-variant)}
+/* 四主题判定区（工单 05，判定页改版 #91 收口）：旧变量迁到角色令牌，四组合下随
+   data-ui-theme 一起换色。判定结论改由题头右侧的 .verdict-tag 承担（文字+图标+填充），
+   朱印随之删除：同一件事（对/错/跳过）不再用两套视觉语言表达。 */
+.verdict{padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:16px}
+.verdict-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+/* 判定页的题头嵌在判定卡里：收掉大画板的留白，色块/短横线仍沿用 .quiz-head 契约 */
+.verdict-head .quiz-head{margin:0;padding:0}
+[data-ui-theme^=anime] .verdict-head .quiz-head{padding:4px 12px}
+[data-ui-theme^=paper] .verdict-head .quiz-head::after{margin:6px 0 0}
+/* 假名约汉字的 1/3 字号，取弱化前景；ruby 让汉字与假名各自成行，行高收一点免得撑高题头 */
+.verdict-head ruby{ruby-position:over;line-height:1.1}
+.verdict-head rt{font-size:.34em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
 .readline{margin:0;font-size:var(--type-body);line-height:1.6}
 /* 判定页「你的答案」：标签退为次要说明，内容放大到副标题级，让判定结论区有分量 */
 .verdict-ans{margin:6px 0 0}
 .verdict-ans-l{font-size:var(--type-label);line-height:20px;color:var(--on-surface-variant)}
 .verdict-ans-v{font-family:var(--font-ja);font-size:var(--type-subtitle);line-height:1.4;color:var(--on-surface)}
+/* 「你的答案」标出的错误假名：与「错在哪」的 mark 同一套表达，不引入新色值 */
+.verdict-ans-v mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
+/* 独立例句区（#91）：默认 3 条 + 「展开另外 N 条」。每条 = 朗读按钮 + 原句 + 译文。 */
+.examples{margin-top:16px;padding-top:16px;border-top:1px solid var(--outline-variant)}
+.ex-title{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px}
+.ex-list{list-style:none;margin:0;padding:0}
+.ex-item{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--outline-variant)}
+.ex-list .ex-item:first-child{border-top:0}
+/* 折叠态显式隐藏：.ex-item 自己的 display:flex 会盖过 UA「closed details 子元素
+   display:none」那条规则（类选择器优先级更高），所以展开态由这里显式表达。 */
+.ex-more:not([open]) .ex-list{display:none}
+.ex-more[open] .ex-list{display:block}
+.ex-item>div{min-width:0}
+.ex-item .sent{margin:0}
+.ex-item .sent-zh{margin:2px 0 0}
+/* 折叠开关做成胶囊按钮：44px 触控，与设置页的次要按钮同一形态 */
+.ex-more{margin-top:8px}
+.ex-more>summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border:1px solid var(--outline);border-radius:var(--shape-pill);background:var(--surface-card);color:var(--on-surface);font-size:var(--type-label);line-height:20px;cursor:pointer;list-style:none}
+.ex-more>summary::-webkit-details-marker{display:none}
+.ex-more>summary::after{content:"▾";color:var(--on-surface-variant)}
+.ex-more[open]>summary::after{content:"▴"}
+/* 关联词/反义词卡片（#91）：分组标题 + 胶囊标签，假名标在汉字上方 */
+.rel-card{margin-top:16px;padding:20px 24px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface-card);display:flex;flex-direction:column;gap:12px}
+.rel-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0;color:var(--on-surface)}
+.rel-tags{list-style:none;margin:0;padding:0;display:flex;gap:8px;flex-wrap:wrap}
+.rel-tag{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--outline);border-radius:var(--shape-pill);background:var(--surface-card);color:var(--on-surface);font-size:var(--type-body)}
+.rel-tag ruby{ruby-position:over}
+.rel-tag rt{font-size:.72em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
+.rel-mean{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.rel-empty{margin:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
 /* Nadeshiko 深链：右栏义项上方的说明卡，与错词行的短链接共用 .link 的 44px 触控与配色 */
-.nade-block{margin:0 0 16px;padding:12px 16px;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card)}
-.nade-hint{margin:0 0 8px;font-size:var(--type-label);line-height:20px;color:var(--on-surface-variant)}
+.nade-block{margin-top:16px;padding:20px 24px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface-card)}
+.nade-hint{margin:0 0 8px;font-size:var(--type-body);line-height:24px;font-weight:700;color:var(--on-surface)}
 .nade-note{margin:4px 0 0;font-size:var(--type-caption);line-height:16px;color:var(--on-surface-variant)}
+/* 判定页的 Nadeshiko 入口是描边按钮（#91）：在 .btn 基础上只换描边与字重 */
+.btn.nade-cta{margin-top:8px;min-height:48px;padding:0 24px;border:2px solid var(--primary);color:var(--primary);font-size:var(--type-body);font-weight:700;text-decoration:none}
 /* 判定页纠错反馈：罗马字行 +「错在哪」块；mark 只作视觉强调，类型句承担可读描述 */
 .roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:6px}
 .roma-line b{font-size:var(--type-subtitle);font-weight:700;letter-spacing:.02em}
@@ -226,15 +265,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .fix-should .fix-ico{color:var(--primary)}
 .fix mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
 .fix .fix-type{color:var(--on-surface-variant)}
-@keyframes stamp{from{transform:rotate(-5deg) scale(1.5);opacity:0}to{transform:rotate(-5deg);opacity:1}}
-@media (prefers-reduced-motion:reduce){.seal{animation:none}.bar i{transition:none}}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 .rd-list{list-style:none;margin:0;padding:0}
 .rd-list>li{border-top:1px solid var(--outline-variant);padding:16px 0 24px}
-/* 关系词附件：判定页底部的小列表，节奏与义项列表一致 */
-.rels{margin-top:16px;padding-top:16px;border-top:1px solid var(--outline-variant)}
-.rels ul{list-style:none;margin:8px 0 0;padding:0}
-.rels li{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:6px 0}
-.rels li .sent-zh{margin-left:0}
 .row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .kana{font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.25;font-weight:400}
 .icon{width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--outline-variant);background:var(--surface-card);color:var(--primary);cursor:pointer;font-size:var(--type-label);flex:none;transition:background-color .15s}
@@ -246,6 +279,10 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .sent b{color:var(--primary);font-weight:700}
 .sent-zh{margin:4px 0 8px 16px}
 .nav{margin-top:24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+/* 判定页的底部主操作（#91）：sticky 贴视口底，内容短时停在文档流末尾，
+   内容长时滚动中始终可达。宽屏靠右对齐成单按钮，窄屏满宽。 */
+.answer>.nav{position:sticky;bottom:0;z-index:5;margin:16px 0 0;padding:12px 0 calc(12px + env(safe-area-inset-bottom,0px));background:var(--surface);justify-content:flex-end}
+.answer>.nav .btn.primary{box-shadow:var(--elev-2)}
 .missed{padding-left:24px}
 .missed li{margin:8px 0}
 .sum-h{font-size:var(--type-body);line-height:24px;font-weight:600;color:var(--on-surface);margin:32px 0 8px}
@@ -356,6 +393,8 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 /* 窄容器：底部还有固定的视图标签栏，操作栏抬到它上面，避免被底栏盖住点不到 */
 @container (max-width:719px){
   .action-bar{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+  /* 判定页的吸附主操作同样要抬到底栏之上，否则 z-index 5 会被底栏的 20 盖住 */
+  .answer>.nav{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
   body:has(#opts) .wrap{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
 }
 /* 强调卡片：2px 主色边框，用于未完成一轮等需要优先注意的区块 */
@@ -368,6 +407,9 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 .verdict-tag{display:inline-flex;align-items:center;gap:6px;font-size:var(--type-label);line-height:20px;font-weight:700;padding:6px 14px;border-radius:var(--shape-pill);border:1px solid var(--primary)}
 .verdict-tag.ok{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .verdict-tag.bad{background:transparent;border-color:var(--error);color:var(--error)}
+/* 跳过既不是对也不是错：用弱化前景描边，与答错的主色描边在明度上也能分开。 */
+.verdict-tag.skip{background:transparent;border-color:var(--on-surface-variant);color:var(--on-surface-variant)}
+.verdict-tag svg{flex:none}
 
 /* ---- 练习设置页改版（#90）：标题、续玩卡、选项卡胶囊、底部操作栏 ----
    全部引用角色层令牌；分段控件沿用 .seg-pill 契约，但选项是原生 radio 藏在

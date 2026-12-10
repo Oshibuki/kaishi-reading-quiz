@@ -76,8 +76,9 @@ async function verdictLook(page: Page): Promise<Record<string, unknown>> {
   return {
     body: await bodyStyle(page),
     verdict: await styleOf(page, '.verdict', ['borderBottomColor']),
-    seal: await styleOf(page, '.verdict .seal', ['display', 'backgroundColor', 'color', 'borderRadius']),
-    head: await styleOf(page, '.verdict + h2.head.sm', ['color', 'fontFamily', 'fontSize']),
+    // 判定结论由题头右侧的 .verdict-tag 承担（#91），复习与练习共用同一份判定页
+    tag: await styleOf(page, '.verdict-tag', ['backgroundColor', 'color']),
+    head: await styleOf(page, '.verdict-head h2.head.sm', ['color', 'fontFamily', 'fontSize']),
     item: await styleOf(page, '.rd-list>li', ['borderTopColor']),
     icon: await styleOf(page, '.rd-list .icon', ['backgroundColor', 'color', 'borderTopColor', 'borderRadius', 'width', 'height']),
     kana: await styleOf(page, '.kana', ['color', 'fontFamily']),
