@@ -44,6 +44,19 @@ test.describe('结算与继续上一轮', () => {
     expect(await missedWords(page)).toEqual([wrongWord]);
     await expect(page.getByRole('button', { name: '再练一轮' })).toBeVisible();
     await expect(page.getByRole('button', { name: '返回设置' })).toBeVisible();
+    // 结算页改版（#92）：首次答对率进度条带文字说明，四个数字块带 data-done 标名
+    const rate = page.locator('#app .done-rate[role="img"]');
+    await expect(rate, '应有首次答对率进度条').toBeVisible();
+    await expect(rate, '进度条应带文字说明，不只靠颜色').toHaveAttribute('aria-label', '首次答对率 67%');
+    await expect(page.locator('#app .done-rate-text')).toHaveText('首次答对率 67%');
+    await expect(page.locator('#app .done-num[data-done="total"] b')).toHaveText('3');
+    await expect(page.locator('#app .done-num[data-done="first-ok"] b')).toHaveText('2');
+    await expect(page.locator('#app .done-num[data-done="skip"] b')).toHaveText('0');
+    await expect(page.locator('#app .done-num[data-done="redo"] b')).toHaveText('1');
+    await expect(page.locator('#app .done-missed-title')).toHaveText('需要再看的词 · 1 个');
+    await expect(page.locator('#app .done-missed-note')).toHaveText('例句链接会在新标签页打开。');
+    await expect(page.locator('#app .done-row .nade').first()).toHaveText('更多例句 ↗');
+    await expect(page.locator('#app .done-row .done-typed').first()).toContainText('你打的：');
 
     await page.getByRole('button', { name: '再练一轮' }).click();
     await expectQuiz(page);

@@ -51,6 +51,9 @@ export let chPhase = 'form';   // 自由挑战视图内的子页：form / quiz /
 // ---- 本轮练习状态：total / firstOk 是本轮题数与首次答对；skip、redo 随本轮清零
 export let total = 0, Q = [], cur = null, lastCard = null, lastResult = null, missed = [], firstOk = 0;
 export let roundSkip = 0, roundRedo = 0;
+// 错词「你打的」最近一次原文：结算页错词行要显示用户打错的读音（#92 §4.5）。
+// 只记规范词头 → 用户输入原串；跳过与「不再出现」不记（没有打错内容可显示）。
+export let missedTyped = Object.create(null);
 
 // ---- 复习状态：复习不是第四个视图，view 仍是 stats，rev 非空表示正在复习，revPhase 是子页。
 export let rev = null;          // {keys, i, ok, bad, total, last, lr}；null 表示不在复习
@@ -119,7 +122,7 @@ export function switchDeckState(id, save = true){
   if (normalized.changed) { setPart({stats: ST}); persist(); }
   // 当前轮重置：切换练习集不把一集的题目带进另一集
   total = 0; Q = []; cur = null; lastCard = null; lastResult = null; missed = [];
-  firstOk = 0; roundSkip = 0; roundRedo = 0;
+  firstOk = 0; roundSkip = 0; roundRedo = 0; missedTyped = Object.create(null);
   phase = 'home'; view = 'practice';
   rev = null; revPhase = null;
   chal = null; chTimer = 0; chPhase = 'form';
@@ -166,6 +169,8 @@ export const chExpired = () => !!(chal && !chal.reason && chal.deadline && Date.
 // 复习的一题：题目对象与练习同形（d = 词条，miss = 本轮第几次作答）；复习没有重做，miss 恒为 0
 export const asCur = d => ({d, miss: 0});
 export function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
+// 答错时记录用户打的原串：结算页错词行的「你打的」；跳过不记（没有打错内容）
+export function setMissedTyped(w, typed){ if (typed) missedTyped[canon(w)] = typed; }
 
 // 一次作答计入累计统计与词条掌握度；轮次练习与自由挑战共用
 export function recordAnswer(d, ok){
@@ -193,7 +198,8 @@ export const resumeSaving = () => { savingEnabled = true; };
 export function saveSession(){
   if (!savingEnabled) return;
   setPart({session: {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
-    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult,
+    Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), typed: {...missedTyped},
+    last: lastCard ? lastCard.w : null, lr: lastResult,
     rev: rev && {keys: rev.keys.slice(), i: rev.i, ok: rev.ok, bad: rev.bad, total: rev.total, last: rev.last, lr: rev.lr},
     revPhase}});
   persist();
@@ -238,6 +244,7 @@ export function restoreSession(){
   missed = (s.missed || []).map(find).filter(Boolean);
   total = s.total || Q.length; firstOk = s.firstOk || 0;
   roundSkip = s.skip || 0; roundRedo = s.redo || 0;
+  missedTyped = Object.assign(Object.create(null), (s.typed && typeof s.typed === 'object') ? s.typed : {});
   lastCard = s.last ? (find(s.last) || null) : null; lastResult = s.lr || null;
   cur = Q[0] || null;
   const known = RESTORABLE_PHASES.includes(s.phase);
@@ -285,7 +292,8 @@ export const write = {
     const field = {
       total: v => total = v, Q: v => Q = v, cur: v => cur = v,
       lastCard: v => lastCard = v, lastResult: v => lastResult = v, missed: v => missed = v,
-      firstOk: v => firstOk = v, roundSkip: v => roundSkip = v, roundRedo: v => roundRedo = v
+      firstOk: v => firstOk = v, roundSkip: v => roundSkip = v, roundRedo: v => roundRedo = v,
+      missedTyped: v => missedTyped = v
     };
     for (const k in field) if (k in patch) field[k](patch[k]);
   },

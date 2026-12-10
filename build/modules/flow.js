@@ -4,7 +4,7 @@ import {$, hira, mmss, plain, LS} from './util.js';
 import {BY_WORD, pool, ordered, ensureWord, ensureWords, prefetchWords,
   activateDeck, allDecks, DECK_SET_ID} from './deck.js';
 import {view, phase, chPhase, Q, cur, rev, revPhase, chal, chTimer, total, firstOk, roundSkip,
-  roundRedo, missed, inReview, write, S, CH, asCur, addMissed, recordAnswer, cardShown,
+  roundRedo, missed, inReview, write, S, CH, asCur, addMissed, setMissedTyped, recordAnswer, cardShown,
   practiceSubView, isView, atAnswer, wordRec, chDue, chExpired, resetStats,
   statsPage, restoreSession, lastCard, pauseSaving, resumeSaving, switchDeckState} from './state.js';
 import {msg, fmt, senseSentence, applyLang} from './i18n.js';
@@ -55,7 +55,7 @@ export async function start(){
   if (S.count) p = p.slice(0, S.count);
   const queue = p.map(d => ({d, miss: 0}));
   write.round({Q: queue, total: queue.length, missed: [], firstOk: 0,
-    roundSkip: 0, roundRedo: 0, cur: queue[0]});
+    roundSkip: 0, roundRedo: 0, missedTyped: Object.create(null), cur: queue[0]});
   write.nav({phase: 'quiz'}); draw();
   // 后台预取当前题之后两三题的词条分片：判定页出现时不必现等
   prefetchWords(queue.slice(1, 4).map(x => x.d.w));
@@ -113,6 +113,7 @@ export async function judge(ok, typed){
   Q.shift();
   if (!ok) {
     addMissed(cur.d);
+    setMissedTyped(cur.d.w, typed);
     cur.miss++;
     if (cur.miss <= 3) { Q.splice(Math.min(3, Q.length), 0, cur); write.round({roundRedo: roundRedo + 1}); }
   }
@@ -361,6 +362,13 @@ export function onAct(a, b){
   else if (a === 'review-back') revBack();
   else if (a === 'rev-play') {
     // 待复习清单只用索引字段：首义项录音键 d.key，无录音时退回朗读首个受容读音
+    const d = BY_WORD.get(b.dataset.w);
+    if (!d) return;
+    stop();
+    playKey(d.key).then(ok => { if (!ok) say(plain(d.a[0])); });
+  }
+  else if (a === 'done-play') {
+    // 结算页错词行的播放按钮：读首义项录音键，无录音退回朗读首个受容读音（与 rev-play 同径）
     const d = BY_WORD.get(b.dataset.w);
     if (!d) return;
     stop();

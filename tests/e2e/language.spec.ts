@@ -226,9 +226,9 @@ test.describe('语言开关', () => {
 
     await expectDone(page);
     await expect(page.locator('#app .lede').first()).toHaveText('3 questions, 0 correct on the first try.');
-    await expect(page.locator('#app .sum-h')).toHaveText('Words to review');
+    await expect(page.locator('#app .done-missed-title')).toHaveText('Words to review · 1');
     expect(await missedWords(page)).toEqual([wrongWord]);
-    await expect(page.locator('#app .missed .meta').first(), '错词的释义应来自英文字段').toHaveText(
+    await expect(page.locator('#app .done-mean').first(), '错词的释义应来自英文字段').toHaveText(
       english.meaning,
     );
     await expect(page.getByRole('button', { name: 'Practice again' })).toBeVisible();

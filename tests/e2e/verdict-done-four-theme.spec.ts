@@ -304,6 +304,37 @@ async function openDone(
   await expectDone(page);
 }
 
+/** 走到带错词的练习结算页：答错一题后把剩下的题答完，进入「需要再看的词」非空结算页。 */
+async function openDoneMissed(
+  page: Page, art: Art, theme: Theme, scheme: Scheme, width = 390,
+): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.goto('/index.html', { waitUntil: 'load' });
+  const set = settings({ count: 2 });
+  await page.evaluate(
+    ({ art, theme, set, keys }) => {
+      localStorage.clear();
+      localStorage.setItem(keys.art, JSON.stringify(art));
+      localStorage.setItem(keys.theme, JSON.stringify(theme));
+      localStorage.setItem(keys.settings, JSON.stringify(set));
+    },
+    { art, theme, set, keys: { art: STORAGE.art, theme: STORAGE.theme, settings: STORAGE.settings } },
+  );
+  await reloadApp(page);
+  await startRound(page);
+  await submitAnswer(page, WRONG_READING);
+  await nextCard(page);
+  // 错词被插回队列；把剩下的题做完（有上限，避免死循环）
+  for (let guard = 0; guard < 10 && (await page.locator('#qf').count()) > 0; guard += 1) {
+    const word = await currentHeadword(page);
+    await submitAnswer(page, (await deckEntry(page, word)).a[0]);
+    await nextCard(page);
+  }
+  await expectDone(page);
+  await expect(page.locator('#app .done-missed'), '应进入带错词列表的结算页').toBeVisible();
+}
+
 test.describe('结算页四组合共用统计卡令牌', () => {
   for (const { combo, art, theme, scheme } of CASES) {
     test(`${combo}：练习结算摘要与错词列表取组合稿色值`, async ({ page }) => {
@@ -314,6 +345,32 @@ test.describe('结算页四组合共用统计卡令牌', () => {
       expect(bodyBg, `${combo} 结算页底色期望 ${want.bg}，实际：${bodyBg}`).toBe(want.bg);
       const summary = await page.locator('#app .lede').first().evaluate((el) => getComputedStyle(el).color);
       expect(summary, `${combo} 结算摘要文字期望 ${want.ink}，实际：${summary}`).toBe(want.ink);
+      // 结算页改版（#92）：首次答对率进度条的填充取主色、轨道取弱描边、文字说明取弱化前景
+      const rate = page.locator('#app .done-rate');
+      await expect(rate, `${combo} 应有首次答对率进度条`).toBeVisible();
+      await expect(rate, `${combo} 进度条应有 role="img"`).toHaveAttribute('role', 'img');
+      const rateFill = await page.locator('#app .done-rate-fill').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(rateFill, `${combo} 进度条填充期望 ${want.primary}，实际：${rateFill}`).toBe(want.primary);
+      const rateTrack = await page.locator('#app .done-rate-track').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(rateTrack, `${combo} 进度条轨道期望 ${want.outline}，实际：${rateTrack}`).toBe(want.outline);
+      const rateText = await page.locator('#app .done-rate-text').evaluate((el) => getComputedStyle(el).color);
+      expect(rateText, `${combo} 进度条文字期望 ${want.soft}，实际：${rateText}`).toBe(want.soft);
+    });
+
+    test(`${combo}：结算页需要再看的词卡片与深链取组合稿色值`, async ({ page }) => {
+      await openDoneMissed(page, art, theme, scheme);
+      const want = COLORS[combo];
+      const card = page.locator('#app .done-missed');
+      await expect(card, `${combo} 结算页应有需要再看的词卡片`).toBeVisible();
+      const cardBg = await card.evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(cardBg, `${combo} 需要再看的词卡片表面期望 ${want.card}，实际：${cardBg}`).toBe(want.card);
+      const head = page.locator('#app .done-head').first();
+      const headColor = await head.evaluate((el) => getComputedStyle(el).color);
+      expect(headColor, `${combo} 词头颜色期望 ${want.ink}，实际：${headColor}`).toBe(want.ink);
+      const nade = page.locator('#app .done-row .nade').first();
+      await expect(nade, `${combo} 错词行应有 Nadeshiko 深链`).toBeVisible();
+      const nadeColor = await nade.evaluate((el) => getComputedStyle(el).color);
+      expect(nadeColor, `${combo} 深链颜色期望 ${want.primary}，实际：${nadeColor}`).toBe(want.primary);
     });
 
     test(`${combo}：挑战结算统计卡背景与圆角按组合规整`, async ({ page }) => {
@@ -406,6 +463,20 @@ test.describe('判定与结算在四种宽度下无横向溢出且触控达标',
         expect(await overflowAt(page), `${combo} 结算页在 ${width}px 下横向溢出`).toEqual([]);
       });
     }
+  }
+
+  for (const width of [320, 390, 1440]) {
+    test(`二次元浅色在 ${width}px 下带错词的结算页无横向溢出且触控目标 ≥44px`, async ({ page }) => {
+      await openDoneMissed(page, 'anime', 'light', 'light', width);
+      expect(await overflowAt(page), `带错词结算页在 ${width}px 下横向溢出`).toEqual([]);
+      for (const selector of ['#app .done-row .icon', '#app .done-row .nade']) {
+        const box = await page.locator(selector).first().boundingBox();
+        expect(
+          box && box.height >= 44,
+          `带错词结算页 ${selector} 触控目标应 ≥44px，实际：${box?.height ?? '缺失'}`,
+        ).toBeTruthy();
+      }
+    });
   }
 });
 

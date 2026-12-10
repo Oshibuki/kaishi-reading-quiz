@@ -495,3 +495,45 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
   .tbl td::before{content:attr(data-label);color:var(--on-surface-variant);font-size:var(--type-caption);line-height:20px}
   .tbl td.num,.tbl td.last{text-align:right;width:auto}
 }
+
+/* ---- 练习结算页改版（#92 §4.5）：首次答对率进度条 + 四数字块 + 需要再看的词 + 底部操作 ----
+    只引用角色层令牌；响应式用容器查询（@container），不是媒体查询。 */
+/* 首次答对率进度条：role="img"，文字说明 .done-rate-text 与可见数字一起承担语义，
+   不把「答对率」只放在颜色上。轨道与填充沿用 .bar 的令牌。 */
+.done-rate{margin:12px 0 4px}
+.done-rate-track{height:10px;border-radius:var(--shape-full);background:var(--outline-variant);overflow:hidden}
+.done-rate-fill{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.done-rate-text{margin:8px 0 0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;font-variant-numeric:tabular-nums}
+/* 四个数字块沿用 .cards 网格；窄容器两列。.card 里的 b 已是大数字。 */
+.done-nums{margin:16px 0 0}
+/* 需要再看的词：卡片容器，标题报数量，列表行与错词深链沿用 .link/.icon 触控。 */
+.done-missed{margin:24px 0 0;padding:20px 24px}
+[data-ui-theme^=paper] .done-missed{border-radius:var(--shape-xs)}
+.done-missed-title{font-size:var(--type-subtitle);line-height:28px;font-weight:700;margin:0;color:var(--on-surface)}
+.done-missed-note{margin:4px 0 8px;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.done-missed-list{list-style:none;margin:0;padding:0}
+.done-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--outline-variant)}
+.done-missed-list .done-row:first-child{border-top:0}
+.done-body{flex:1 1 160px;min-width:0}
+.done-head{font-family:var(--font-ja);font-size:var(--type-reading);font-weight:700;line-height:1.3}
+.done-head ruby{ruby-position:over}
+.done-head rt{font-size:.4em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
+.done-mean{margin:2px 0 0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.done-typed{color:var(--on-surface)}
+.done-typed span{font-family:var(--font-ja)}
+/* 窄容器：四个数字块两列，需要再看的词行折行（播放键 + 正文 + 深链各自成段） */
+@container (max-width:719px){
+  .done-nums{grid-template-columns:1fr 1fr}
+  .done-missed{padding:16px}
+  .done-row{flex-wrap:wrap}
+}
+/* 操作：桌面在文档流内右对齐（次要「返回设置」在前、主操作「再练一轮」在后）；
+   窄容器固定在屏幕底部，抬到底部标签栏（64px）之上——与设置页 .action-bar 同一抬升口径。 */
+.done-bar{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:24px}
+@container (max-width:719px){
+  .done-bar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:9;
+    max-width:760px;margin:0 auto;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));
+    background:var(--surface-card);border-top:1px solid var(--outline-variant)}
+  .done-bar .btn{flex:1}
+  body:has(.done) .wrap{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
+}

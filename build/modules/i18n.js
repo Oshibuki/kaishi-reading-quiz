@@ -81,7 +81,7 @@ export const I18N = {
     romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
     romaHint:'判定页是否显示罗马字读音。',
     // Nadeshiko 深链：把词头送到日语例句库，只在练习与复习的判定页、以及练习结算的错词里出现
-    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句',
+    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句 ↗',
     nadeHint:'想知道这个词在动画里怎么用？',
     nadeNote:'每次会在新标签打开，建议用完关闭。',
     nadeLabel:'在 Nadeshiko 查看「{word}」的例句（在新标签页打开）',
@@ -94,6 +94,9 @@ export const I18N = {
     next:'下一题', seeResults:'查看结果',
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
     reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
+    // 结算页改版（#92 §4.5）：首次答对率进度条、需要再看的词列表、你打的原文
+    doneRate:'首次答对率 {p}%', doneMissedTitle:'需要再看的词 · {n} 个',
+    doneMissedNote:'例句链接会在新标签页打开。', doneTyped:'你打的：{t}',
     // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
     reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
     reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
@@ -197,7 +200,7 @@ export const I18N = {
     playReading:'Play reading', readSentence:'Read the sentence',
     romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
     romaHint:'Whether the verdict page shows the romaji reading.',
-    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More',
+    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More ↗',
     nadeHint:'Want to see how this word is used in anime?',
     nadeNote:'Opens in a new tab each time — close it when you are done.',
     nadeLabel:'See example sentences for "{word}" on Nadeshiko (opens in a new tab)',
@@ -210,6 +213,8 @@ export const I18N = {
     next:'Next', seeResults:'See results',
     doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
+    doneRate:'{p}% correct on the first try', doneMissedTitle:'Words to review · {n}',
+    doneMissedNote:'Example links open in a new tab.', doneTyped:'You typed: {t}',
     reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
     reviewEmpty:'Practice a round first — words you get wrong show up here.',
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
