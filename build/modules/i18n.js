@@ -5,6 +5,9 @@ import {$, esc} from './util.js';
 import {LANG, CONTENT_LANG, write} from './state.js';
 import {CONTENT_LANGS} from './deck.js';
 
+// 主题取值 → 文案键的唯一映射：界面文案与主题层都从这里取，避免两份手工副本（R1）
+export const THEME_LABEL_KEY = {system: 'themeOptSystem', light: 'themeOptLight', dark: 'themeOptDark'};
+
 // ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
 export const I18N = {
   zh: {
@@ -303,6 +306,9 @@ export function applyLang(){
   // 选项的选中态由主题层与流程层写入 aria-checked，这里只管文字。
   const appearanceBtn = $('#appearance-btn');
   if (appearanceBtn) appearanceBtn.textContent = msg('appearanceLabel');
+  // 菜单容器自身也是可读名称的来源：它不在按钮内部，光改按钮文字不会更新它
+  const appearanceMenu = $('#appearance-menu');
+  if (appearanceMenu) appearanceMenu.setAttribute('aria-label', msg('appearanceLabel'));
   const segLabels = {art: 'appearanceArt', theme: 'appearanceTheme', lang: 'appearanceLang'};
   for (const group in segLabels) {
     const el = $('#seg-' + group + '-label');
@@ -311,7 +317,7 @@ export function applyLang(){
   // 三组选项：视觉风格两态、主题三态、界面语言两态
   const segText = {
     'data-art-toggle': {anime: 'artAnime', paper: 'artPaper'},
-    'data-theme-toggle': {system: 'themeOptSystem', light: 'themeOptLight', dark: 'themeOptDark'},
+    'data-theme-toggle': THEME_LABEL_KEY,
     'data-lang-toggle': {zh: 'langZh', en: 'langEn'},
   };
   for (const attr in segText) {

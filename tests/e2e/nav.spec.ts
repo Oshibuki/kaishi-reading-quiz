@@ -793,15 +793,17 @@ test.describe('导航的布局与固定形制', () => {
     });
   }
 
-  test('容器窄到放不下英文标签时整项折行，不截断也不横向滚动', async ({ page }) => {
+  test('容器窄到 200px 时三个标签仍全在视口内且可点，不横向滚动', async ({ page }) => {
     await page.setViewportSize({ width: 200, height: 800 });
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     await setLanguage(page, 'en');
     await expectNavLabels(page, 'en');
 
-    // 底栏等分的标签在 200px 下放不下英文时整项折行，而不是把文字截掉
+    // 底栏是固定 64px，折行会把标签顶出视口、点不到（ADR-0014 的硬约束）：
+    // 这里守的是「三个标签的上下边都在视口内」，只查左右会漏掉纵向溢出。
     const bar = (await boxOf(navBar(page)))!;
-    expect(bar.height, '放不下时应折成多行，而不是把标签截掉').toBeGreaterThanOrEqual(64);
+    expect(bar.height, '底栏高度应固定 64px').toBeGreaterThanOrEqual(64);
+    expect(bar.bottom, '底栏应贴住视口底部').toBeLessThanOrEqual(800);
 
     for (const view of VIEWS) {
       expect(
@@ -809,8 +811,11 @@ test.describe('导航的布局与固定形制', () => {
         `导航项「${view}」的文字被截断了`,
       ).toBe(true);
       const box = await boxOf(navItem(page, view));
-      expect(box!.height, `折行后「${view}」的点击区域仍应不小于 44px`).toBeGreaterThanOrEqual(44);
+      expect(box!.height, `「${view}」的点击区域仍应不小于 44px`).toBeGreaterThanOrEqual(44);
       expect(box!.right, `导航项「${view}」不该伸出视口`).toBeLessThanOrEqual(200);
+      expect(box!.top, `「${view}」的顶边应在视口内`).toBeGreaterThanOrEqual(0);
+      expect(box!.bottom, `「${view}」的底边应在视口内`).toBeLessThanOrEqual(800);
+      await expect(navItem(page, view), `「${view}」应可点`).toBeInViewport();
     }
     expect(await documentOverflow(page), '窄容器下页面仍不该横向滚动').toBeLessThanOrEqual(1);
   });

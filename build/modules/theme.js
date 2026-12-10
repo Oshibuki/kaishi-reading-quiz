@@ -2,13 +2,12 @@
 // 主题色 meta、外观菜单里两组分段控件的选中态。只依赖状态层、文案层与工具层；不碰视图 HTML 与流程。
 import {$} from './util.js';
 import {ART, THEME, write} from './state.js';
-import {msg, fmt} from './i18n.js';
+import {msg, fmt, THEME_LABEL_KEY} from './i18n.js';
 
 // 主题组合挂在 body 上：documentElement 的旧 data-art 色值规则由清理工单再删，互不影响。
 const DARK_QUERY = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 const wantsDark = () => THEME === 'dark' || (THEME === 'system' && !!(DARK_QUERY && DARK_QUERY.matches));
-// 菜单按钮的可读名称带上当前主题态，读屏能听出现在是哪一态
-const THEME_NAME_KEY = {system:'themeOptSystem', light:'themeOptLight', dark:'themeOptDark'};
+// 菜单按钮的可读名称带上当前主题态，读屏能听出现在是哪一态；映射的唯一副本在 i18n.js
 
 // 外观菜单的两组分段控件：选项的选中态就是 aria-checked，与单选语义一致。
 // 委托入口留在选项自身（data-art-toggle / data-theme-toggle），值是目标取值而非「切到下一个」。
@@ -29,7 +28,7 @@ export function applyTheme(){
   // 菜单按钮的可读名称随当前主题变化，读屏能听出「现在是哪一态」
   const btn = $('#appearance-btn');
   if (btn) {
-    btn.setAttribute('aria-label', fmt('appearanceState', {theme: msg(THEME_NAME_KEY[THEME])}));
+    btn.setAttribute('aria-label', fmt('appearanceState', {theme: msg(THEME_LABEL_KEY[THEME])}));
   }
 }
 export function setTheme(theme){

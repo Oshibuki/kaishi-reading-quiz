@@ -333,6 +333,12 @@ test.describe('外观与语言菜单', () => {
       'aria-label',
       'Appearance and language, current theme: Dark',
     );
+    // 菜单容器自身也有可读名称：它不在按钮内部，光更新按钮文字不会带它一起换语言
+    await openAppearance(page);
+    await expect(appearanceMenu(page), '英文下菜单自身的可读名称也应是英文').toHaveAttribute(
+      'aria-label',
+      'Appearance and language',
+    );
   });
 
   test('点菜单外部收起菜单，且不误触其它控件', async ({ page }) => {

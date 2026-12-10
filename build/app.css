@@ -96,7 +96,12 @@ body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh
   /* 高度含 1px 上边框正好 64px（全局 box-sizing:border-box）；安全区再额外让出。 */
   .nav-bar{position:fixed;left:0;right:0;bottom:0;z-index:20;width:100%;height:calc(64px + env(safe-area-inset-bottom,0px));box-sizing:border-box;background:var(--surface);border-top:1px solid var(--outline-variant);padding-bottom:env(safe-area-inset-bottom,0px)}
   .nav-items{display:flex;flex:1;flex-wrap:nowrap}
-  .nav-item{flex:1;min-height:64px;padding:0 4px;border-bottom:0;border-top:3px solid transparent;justify-content:center;text-align:center}
+  /* 底栏 64px 是含 1px 上边框的 border-box，内容区 63px：标签按容器高度撑满，
+     写死 min-height:64px 会多出 1px、把底边顶出视口。63px 仍远超 44px 触控下限。 */
+  /* align-items 在基础规则里是 center，标签就不会撑满底栏、点击区只剩文字高度；
+     这里改成 stretch，让每个标签占满 63px 内容区（仍远超 44px 下限）。 */
+  .nav-items{height:100%;align-items:stretch}
+  .nav-item{flex:1;min-height:0;padding:0 4px;border-bottom:0;border-top:3px solid transparent;justify-content:center;text-align:center}
   .nav-item[aria-current=page]{border-top-color:var(--primary)}
   .nav-row{margin-bottom:18px}
   body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
@@ -118,12 +123,12 @@ body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh
   .nav-item{white-space:nowrap;padding:12px 2px 11px;min-height:44px}
   .deck-pick-row{flex:0 0 auto;margin-left:auto;padding-bottom:6px}
 }
-/* 极窄容器（小于任何真实手机宽度）：标签整项折行，收紧内边距避免横向滚动 */
+/* 极窄容器（小于任何真实手机宽度）：品牌与外观按钮折行，别让英文按钮名把页面撑宽。
+   底栏里的三个标签**不折行**：底栏是固定 64px，折行会把标签顶出视口、点不到；
+   放不下时靠缩小内边距与字号，仍保持三个都在视口内（ADR-0014 的硬约束）。 */
 @container (max-width:279px){
-  .nav-row .nav-items{flex-wrap:wrap}
-  .nav-row .nav-item{flex:1 1 100%}
-  /* 极窄容器：品牌与外观按钮允许折成两行，别让英文按钮名把页面撑宽 */
   .top-row{flex-wrap:wrap}
+  .nav-item{padding:0 2px;font-size:var(--type-label)}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;margin:0}
