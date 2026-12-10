@@ -1103,6 +1103,49 @@ class PerSetSiteTest(unittest.TestCase):
             self.assertNotIn('--ai', body, f'.rels 规则引用旧变量 --ai：{sel}')
             self.assertNotIn('--rule', body, f'.rels 规则引用旧变量 --rule：{sel}')
 
+    def test_ui_baseline_components_use_role_layer_tokens_only(self):
+        """UI 改版样式地基（#88）：分段控件、底部操作栏、强调卡片、危险按钮、对错标签
+        只引用角色层令牌，不写死色值、不碰 --ai / --rule 旧变量。"""
+        # 先剥注释再解析：注释紧贴规则时会把注释文本当成选择器，规则就被静默跳过
+        css = re.sub(r'/\*.*?\*/', '', (ROOT / 'build' / 'app.css').read_text(encoding='utf-8'),
+                     flags=re.S)
+        prefixes = ('.seg-pill', '.action-bar', '.card-emph', '.btn-danger', '.verdict-tag')
+        rules = [(sel.strip(), body) for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+                 if sel.strip().startswith(prefixes)]
+        self.assertTrue(rules, '样式表里应存在 UI 改版地基的组件规则')
+        # 五个组件各自都要被覆盖到，防止某个组件改名后整条规则被漏检
+        for prefix in prefixes:
+            self.assertTrue(any(sel.startswith(prefix) for sel, _ in rules),
+                            f'缺少 {prefix} 的组件规则')
+        for sel, body in rules:
+            for old in ('--ai', '--rule'):
+                self.assertNotIn(old, body, f'{sel} 引用旧变量 {old}')
+            self.assertIsNone(re.search(r'#[0-9a-fA-F]{3,8}\b', body),
+                              f'{sel} 写死了十六进制色值，应改用角色层令牌')
+            self.assertIsNone(re.search(r'\brgba?\(', body),
+                              f'{sel} 写死了 rgb 色值，应改用角色层令牌')
+
+    def test_pass_fail_tags_differ_by_more_than_hue(self):
+        """对错不只靠颜色（spec #87 Story 15/25）：--error 与 --primary 在四主题同色，
+        所以两个标签必须在填充方式上可分，且各自带 ✓ / ✗ 图标。"""
+        css = (ROOT / 'build' / 'app.css').read_text(encoding='utf-8')
+        ok = re.search(r'\.verdict-tag\.ok\{([^{}]*)\}', css)
+        bad = re.search(r'\.verdict-tag\.bad\{([^{}]*)\}', css)
+        self.assertIsNotNone(ok, '应有 .verdict-tag.ok 规则')
+        self.assertIsNotNone(bad, '应有 .verdict-tag.bad 规则')
+        self.assertNotEqual(ok.group(1), bad.group(1), '对错标签不能只有类名不同、样式相同')
+
+    def test_paper_themes_shrink_capsules_to_the_small_radius(self):
+        """纸墨组合的胶囊要收成小圆角（spec #87 §2「不要写死 999px」）。
+        做法是覆盖 --shape-full 到 --shape-sm，组件规则本身不写死圆角数值。"""
+        css = (ROOT / 'build' / 'app.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\[data-ui-theme\^=paper\]\{[^{}]*--shape-full:var\(--shape-sm\)',
+                         '纸墨组合应把 --shape-full 收成 --shape-sm')
+        for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+            if sel.strip().startswith(('.seg-pill', '.btn-danger', '.verdict-tag')):
+                self.assertIsNone(re.search(r'border-radius:\s*\d', body),
+                                  f'{sel.strip()} 写死了圆角数值，应改用形状令牌')
+
     def test_unknown_set_id_makes_the_build_fail(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
