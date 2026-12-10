@@ -82,11 +82,52 @@ function fixHTML(){
 </section>`;
 }
 
-// ---- 设置页
+// ---- 设置页：标题 + 续玩卡 + 两张选项卡（胶囊分段控件）+ 底部固定操作栏。
+// 选项仍是原生 input：表单读取（onSettingsForm）与键盘语义都不变，只在样式上把
+// 单选做成胶囊、选中项实心主色。复选框（词条范围、自动朗读）本来就是多选，保持原生。
 export function homeHTML(){
   const n = pool(S).length, n2 = Math.min(n, S.count || n);
-  const radio = (name, val, text) => `<label><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}>${text}</label>`;
-  return `<section class="card how" aria-labelledby="how-title">
+  const radio = (name, val, text) => `<label class="seg-opt"><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}><span>${text}</span></label>`;
+  const seg = (name, id, items) => `<p class="seg-name" id="seg-${id}-name">${msg(name)}</p>
+    <div class="seg-pill" role="radiogroup" aria-labelledby="seg-${id}-name">${items}</div>`;
+  // 摘要只报当前真正生效的项：题数（或「全部」）、顺序，自动朗读打开时才列出
+  const sum = [S.count ? fmt('countUnit', {n: n2}) : msg('countAll'),
+    msg(S.order === 'rand' ? 'orderRandShort' : 'orderFreqShort')];
+  if (S.auto) sum.push(msg('autoShort'));
+  return `<h2 class="setup-h" id="setup-title">${msg('setupTitle')}</h2>
+${Q.length ? `<section class="card-emph resume-card" aria-labelledby="resume-title">
+  <div>
+    <p class="resume-h" id="resume-title">${msg('resumeCardTitle')}</p>
+    <p class="resume-progress">${fmt('resumeProgress', {done: total - Q.length, total})}</p>
+  </div>
+  <div class="resume-actions">
+    <button class="btn" type="button" data-act="start"${n ? '' : ' disabled'}>${msg('restartShort')}</button>
+    <button class="btn primary" type="button" data-act="resume">${msg('resume')}</button>
+  </div>
+</section>` : ''}
+<form id="opts">
+  <fieldset class="opt-card">
+    <legend>${msg('scopeLegend')}</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
+    <p class="hint">${fmt('scopeHint', {n})}</p>
+  </fieldset>
+  <fieldset class="opt-card">
+    <legend>${msg('setupLegend')}</legend>
+    ${seg('orderLabel', 'order', radio('order','freq',msg('orderFreq')) + radio('order','rand',msg('orderRand')))}
+    ${seg('countLabel', 'count', radio('count','10',fmt('countUnit',{n:10})) + radio('count','20',fmt('countUnit',{n:20})) + radio('count','50',fmt('countUnit',{n:50})) + radio('count','0',msg('countAll')))}
+    <label class="opt-check"><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
+    ${noJaVoice() ? `<p class="hint" data-tts-hint>${msg('ttsVoiceHint')}</p>` : ''}
+    ${seg('romaLabel', 'roma', radio('roma','off',msg('romaOff')) + radio('roma','wrong',msg('romaWrong')) + radio('roma','always',msg('romaAlways')))}
+    <p class="hint">${msg('romaHint')}</p>
+  </fieldset>
+  <div class="action-bar">
+    <span class="bar-sum">${esc(sum.join(' · '))}</span>
+    <button class="btn primary" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>
+  </div>
+</form>
+<section class="card how" aria-labelledby="how-title">
   <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
   <ol class="how-steps">
     <li>${msg('howStep1')}</li>
@@ -94,27 +135,7 @@ export function homeHTML(){
     <li>${msg('howStep3')}</li>
   </ol>
   <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
-</section>
-<form id="opts">
-  <fieldset>
-    <legend>${msg('scopeLegend')}</legend>
-    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
-    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
-    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
-    <p class="hint">${fmt('scopeHint', {n})}</p>
-  </fieldset>
-  <fieldset>
-    <legend>${msg('setupLegend')}</legend>
-    <div class="seg">${radio('order','freq',msg('orderFreq'))}${radio('order','rand',msg('orderRand'))}</div>
-    <div class="seg">${radio('count','10',fmt('countUnit',{n:10}))}${radio('count','20',fmt('countUnit',{n:20}))}${radio('count','50',fmt('countUnit',{n:50}))}${radio('count','0',msg('countAll'))}</div>
-    <label><input type="checkbox" name="auto"${S.auto ? ' checked' : ''}>${msg('autoLabel')}</label>
-    ${noJaVoice() ? `<p class="hint" data-tts-hint>${msg('ttsVoiceHint')}</p>` : ''}
-    <p class="seg-label">${msg('romaLabel')}</p>
-    <div class="seg" role="radiogroup" aria-label="${msg('romaLabel')}">${radio('roma','off',msg('romaOff'))}${radio('roma','wrong',msg('romaWrong'))}${radio('roma','always',msg('romaAlways'))}</div>
-    <p class="hint">${msg('romaHint')}</p>
-  </fieldset>
-  ${Q.length ? `<div class="nav"><button class="btn primary big" type="button" data-act="resume">${fmt('resume', {done: total - Q.length, total})}</button><button class="btn big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('restartNew', {n: n2})}</button></div>` : `<button class="btn primary big" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>`}
-</form>`;
+</section>`;
 }
 
 // ---- 答题页

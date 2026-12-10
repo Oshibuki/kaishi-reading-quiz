@@ -56,13 +56,17 @@ export async function currentHeadword(page: Page): Promise<string> {
 
 /** 点击「开始/再练一轮」并等待进入答题状态。 */
 export async function startRound(page: Page): Promise<void> {
-  await page.locator(act('start')).first().click();
+  // 设置页里续玩卡也有一个 data-act="start"（放弃并重开），所以优先点操作栏里的开始按钮；
+  // 结算页的「再练一轮」不在 #opts 里，退回第一个 data-act="start"。
+  const bar = page.locator('#opts .action-bar [data-act="start"]');
+  if (await bar.count()) await bar.click();
+  else await page.locator('[data-act="start"]').first().click();
   await expectQuiz(page);
 }
 
-/** 首页上的「继续上一轮」按钮。 */
+/** 首页续玩卡上的「继续上一轮」按钮（续玩卡在 #opts 之外）。 */
 export function resumeLabel(page: Page): Locator {
-  return page.locator(`#opts ${act('resume')}`);
+  return page.locator(`#app ${act('resume')}`);
 }
 
 /** 点「继续上一轮」并等待回到答题状态。 */

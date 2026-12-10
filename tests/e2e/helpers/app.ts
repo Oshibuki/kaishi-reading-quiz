@@ -404,7 +404,8 @@ export async function readStored<T>(page: Page, key: string): Promise<T | null> 
 /** 首页（设置页）可见。 */
 export async function expectHome(page: Page): Promise<void> {
   await expect(page.locator('#opts'), '首页设置表单应可见').toBeVisible();
-  await expect(page.locator('[data-act="start"]'), '首页应有开始按钮').toBeVisible();
+  // 有未完成一轮时续玩卡里也有一个 data-act="start"（放弃并重开），所以开始按钮限定在操作栏里
+  await expect(page.locator('#opts .action-bar [data-act="start"]'), '首页应有开始按钮').toBeVisible();
 }
 
 /** 首页上的选项控件。 */

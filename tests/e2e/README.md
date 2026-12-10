@@ -56,6 +56,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
                             speech / verdict-feedback / nadeshiko /
                             multi-deck-storage（按练习集隔离的存储与一次性迁移）/
                             multi-deck-switch（练习集选择器与 eggrolls 端到端可练）/
+                            setup（练习设置页改版：标题、胶囊分段控件、续玩卡、底部操作栏、空态）/
+                            setup-four-theme（设置页四组合色值与对比度）/
                             multi-deck-relations（关系词判定页附件：展示、只展示、中英与四主题）/
                             content-language（内容语言能力声明与降级）/
 ```
