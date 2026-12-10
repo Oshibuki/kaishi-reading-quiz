@@ -108,6 +108,92 @@ test.describe('自由挑战：入口与结束条件设置', () => {
     await startChallenge(page);
     expect(await currentHeadword(page), '自由挑战应沿用首页的出题顺序').toBe(roundFirst);
   });
+
+  test('未勾选的结束条件输入框禁用且变灰，勾选后可用（#94）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countOn: true, timeOn: false, accOn: false }),
+      },
+    });
+    await gotoView(page, 'challenge');
+
+    // 题数已勾选：输入框可用
+    await expect(challengeForm(page, 'countN')).toBeEnabled();
+    // 时长与正确率未勾选：输入框禁用
+    await expect(challengeForm(page, 'timeMin'), '未勾选的时长输入框应禁用').toBeDisabled();
+    await expect(challengeForm(page, 'accPct'), '未勾选的正确率输入框应禁用').toBeDisabled();
+
+    // 禁用态变灰：文字取弱化前景，底色不再是卡片表面；启用项仍是卡片表面
+    const graying = await page.evaluate(() => {
+      const pick = (name: string) => {
+        const el = document.querySelector<HTMLInputElement>(`#ch-opts input[name="${name}"]`);
+        if (!el) throw new Error(`缺少输入框 ${name}`);
+        const cs = getComputedStyle(el);
+        return { color: cs.color, bg: cs.backgroundColor, disabled: el.disabled };
+      };
+      return { on: pick('countN'), off: [pick('timeMin'), pick('accPct')] };
+    });
+    expect(graying.on.disabled, '题数输入框不应禁用').toBe(false);
+    expect(graying.on.bg, '启用输入框应为卡片表面色').toBe('rgb(255, 255, 255)');
+    for (const off of graying.off) {
+      expect(off.disabled, '未勾选输入框应禁用').toBe(true);
+      expect(off.color, '禁用输入框文字应变灰（弱化前景）').toBe('rgb(121, 108, 115)');
+      expect(off.bg, '禁用输入框底色应离开卡片表面（灰底）').not.toBe('rgb(255, 255, 255)');
+    }
+
+    // 勾选后立刻可用、恢复常规配色
+    await challengeForm(page, 'timeOn').check();
+    await expect(challengeForm(page, 'timeMin')).toBeEnabled();
+  });
+
+  test('底部固定栏显示条件摘要与开始按钮；一项未勾时提示「至少设置一项」且开始禁用（#94）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countOn: true, countN: 30, timeOn: false, accOn: false }),
+      },
+    });
+    await gotoView(page, 'challenge');
+
+    const bar = page.locator('#ch-opts .action-bar');
+    await expect(bar, '条件表单应有底部固定操作栏').toBeVisible();
+    await expect(bar.locator('.bar-sum'), '摘要应列出题数条件').toContainText('30');
+    await expect(bar.locator('[data-act="ch-start"]'), '操作栏里应有开始按钮').toBeEnabled();
+
+    // 取消唯一勾选：摘要改为「至少设置一项」，开始按钮禁用
+    await challengeForm(page, 'countOn').uncheck();
+    await expect(bar.locator('.bar-sum'), '没有条件时摘要应提示至少设置一项').toContainText('至少设置一项');
+    await expect(challengeEntry(page)).toBeDisabled();
+
+    // 重新勾选一项：恢复
+    await challengeForm(page, 'accOn').check();
+    await expect(bar.locator('.bar-sum')).toContainText('正确率');
+    await expect(challengeEntry(page)).toBeEnabled();
+  });
+
+  test('词条范围与练习设置共用：挑战页改动写回练习设置（#94）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings({ kanji: true, maxRead: true, maxLen: true }),
+        [STORAGE.challenge]: challenge(),
+      },
+    });
+    await gotoView(page, 'challenge');
+
+    const scope = page.locator('#ch-opts [name="kanji"]');
+    await expect(scope, '挑战页应有词条范围筛选（与练习共用）').toBeChecked();
+    await scope.uncheck();
+
+    expect(
+      await readStored(page, STORAGE.settings),
+      '挑战页取消「只含汉字的词」应写回练习设置',
+    ).toMatchObject({ kanji: false, maxRead: true, maxLen: true });
+
+    await gotoView(page, 'practice');
+    await expectHome(page);
+    await expect(page.locator('#opts [name="kanji"]'), '练习设置应同步取消勾选').not.toBeChecked();
+  });
 });
 
 test.describe('自由挑战：结束条件', () => {
@@ -247,6 +333,122 @@ test.describe('自由挑战：结束条件', () => {
     await endChallenge(page);
     expect(await challengeNumbers(page)).toMatchObject({ total: '1', ok: '1', bad: '0' });
     expect(await challengeReason(page)).toMatch(/手动|ended/);
+  });
+
+  test('进行中：顶部统计+倒计时+剩余进度条+「结束条件…·剩余…」行（#94）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countN: 30, timeOn: true, timeSec: 300 }),
+      },
+    });
+    await startChallenge(page);
+
+    await expect(page.locator('#app [data-chal="progress"]')).toContainText('已答 0 题');
+    await expect(page.locator('#app [data-chal="remaining"]')).toBeVisible();
+
+    // 剩余进度条：按剩余题数推进
+    const bar = page.locator('#app [data-chal="bar"]');
+    await expect(bar, '进行中的剩余进度条').toBeVisible();
+    await expect(bar).toHaveAttribute('role', 'progressbar');
+    await expect(bar).toHaveAttribute('aria-valuenow', '30');
+    await expect(bar).toHaveAttribute('aria-valuemax', '30');
+
+    // 「结束条件:… · 剩余 …」行同时给出条件与剩余量
+    await expect(page.locator('#app [data-chal="conditions"]')).toContainText('结束条件');
+    await expect(page.locator('#app [data-chal="left"]')).toContainText('剩余 30 题');
+
+    // 答一题后剩余量跟着减
+    await challengeAnswerCorrectly(page);
+    await nextCard(page);
+    await expect(page.locator('#app [data-chal="bar"]')).toHaveAttribute('aria-valuenow', '29');
+    await expect(page.locator('#app [data-chal="left"]')).toContainText('剩余 29 题');
+  });
+
+  test('「结束挑战」是危险描边按钮，与「提交」明显区分（#94）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countN: 200 }),
+      },
+    });
+    await startChallenge(page);
+
+    const endBtn = page.locator('#ch-end-btn');
+    await expect(endBtn, '答题页应有独立的结束挑战按钮').toBeVisible();
+    await expect(endBtn).toHaveClass(/btn-danger/);
+    const compare = await page.evaluate(() => {
+      const end = document.querySelector<HTMLElement>('#ch-end-btn')!;
+      const submit = document.querySelector<HTMLElement>('#qf .btn.primary')!;
+      const ce = getComputedStyle(end);
+      const cs = getComputedStyle(submit);
+      return {
+        endBorder: ce.borderTopColor,
+        endFill: ce.backgroundColor,
+        submitFill: cs.backgroundColor,
+        endIsPrimary: end.classList.contains('primary'),
+        endHeight: end.getBoundingClientRect().height,
+      };
+    });
+    // 提交是实心主色填充；结束挑战是描边（表面色底），二者填充不同
+    expect(compare.endIsPrimary, '结束挑战不应是实心主按钮').toBe(false);
+    expect(compare.endFill, '结束挑战是描边按钮：底色不是提交的实心填充').not.toBe(compare.submitFill);
+    // 四主题 --error 与 --primary 同值：危险感由「描边 vs 实心 + 位置独立」表达，色值仍取错误角色令牌
+    expect(compare.endBorder, '结束挑战描边取 --error 角色令牌').toBe('rgb(204, 49, 103)');
+    expect(compare.endHeight, '结束挑战最小高度 44px').toBeGreaterThanOrEqual(44);
+
+    // 判定页（答案视图）里同样是危险描边样式
+    await challengeAnswerCorrectly(page);
+    const verdictEnd = page.locator('.answer .nav [data-act="ch-end"]');
+    await expect(verdictEnd, '判定页仍提供结束挑战').toBeVisible();
+    const vc = await verdictEnd.evaluate((el) => getComputedStyle(el).borderTopColor);
+    expect(vc, '判定页的结束挑战描边同样取 --error').toBe('rgb(204, 49, 103)');
+  });
+
+  test('结果页：六数字+结束原因+计入说明+再来一次/返回设置/查看统计（#94）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.challenge]: challenge({ countN: 200, accOn: false }),
+      },
+    });
+    await startChallenge(page);
+    await challengeAnswerCorrectly(page);
+    await nextCard(page);
+    await challengeAnswerWrong(page);
+    await nextCard(page);
+    await page.locator('#in').fill('s');
+    await page.locator('#in').press('Enter');
+    await endChallenge(page);
+
+    // 六数字：题数 3、答对 1、答错 1、跳过 1、正确率 33%、用时 mm:ss
+    const nums = await challengeNumbers(page);
+    expect(nums).toMatchObject({ total: '3', ok: '1', bad: '1', skip: '1', accuracy: '33%' });
+    expect(nums.elapsed, '用时应为 mm:ss 形态').toMatch(/\d+:\d{2}$/);
+    await expect(page.locator('#ch-done [data-chal="reason"]')).toBeVisible();
+
+    // 计入说明
+    await expect(page.locator('#ch-done .ch-note'), '结算页应说明结果计入与不保存进度').toContainText('不保存进度');
+
+    // 三个操作都在
+    await expect(page.locator('#ch-done [data-act="ch-start"]')).toBeVisible();
+    await expect(page.locator('#ch-done [data-act="ch-setup"]')).toBeVisible();
+    await expect(page.locator('#ch-done [data-act="ch-stats"]')).toBeVisible();
+
+    // 查看统计：切到统计视图；累计只计有作答的两题（跳过不进累计，既有契约）
+    await page.locator('#ch-done [data-act="ch-stats"]').click();
+    await expectCurrentView(page, 'stats');
+    await expect(tally(page)).toHaveText('累计 2 题 · 正确率 50%');
+
+    // 返回设置：回到挑战条件表单，挑战状态清空
+    await gotoView(page, 'challenge');
+    await page.locator('#ch-done [data-act="ch-setup"]').click();
+    await expect(page.locator('#ch-opts'), '返回设置应回到条件表单').toBeVisible();
+    await expect(page.locator('#ch-done')).toHaveCount(0);
+
+    // 再来一次：直接从表单开新的一局
+    await startChallenge(page);
+    expect(await challengeProgress(page)).toEqual({ answered: 0, correct: 0 });
   });
 
   test('跳过也计入本次统计，答案视图里同样可以结束', async ({ page }) => {
@@ -858,7 +1060,10 @@ test.describe('自由挑战：不影响轮次练习', () => {
     await challengeAnswerCorrectly(page);
     await expectChallengeDone(page);
 
-    await page.locator('[data-act="home"]').click();
+    // 结算页「返回设置」回到挑战的条件表单（#94），再切回练习视图开一轮
+    await page.locator('#ch-done [data-act="ch-setup"]').click();
+    await expect(page.locator('#ch-opts'), '返回设置应回到挑战条件表单').toBeVisible();
+    await gotoView(page, 'practice');
     await expectHome(page);
     await startRound(page);
 
