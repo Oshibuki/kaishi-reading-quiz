@@ -10,6 +10,14 @@
 - 运维：`scripts/clean-pages-artifacts.sh` 清理某次 CI 运行里重复的 `github-pages` artifact；默认保留最新，`--all` 清空后重跑 Pages 部署。
 - 使用与构建细节见 `README.md`，术语见 `GLOSSARY.md`，决策见 `docs/adr/`。
 
+## 合并流程（硬性）
+
+- **每一处改动都必须走 PR，不允许 fast-forward 直推 `main`。**
+- 流程：功能分支 → push → `gh pr create --base main` → 等 CI「检查」作业 pass → `gh pr merge --merge`（生成合并提交，保留 PR 记录）→ 删除功能分支。
+- 禁止：`git push origin main` 直接推主分支；`git merge --ff-only` 后直推；`gh pr merge --rebase` / `--squash` 导致 PR 记录与提交历史脱节。
+- 例外：无。紧急修复同样走 PR（可先开 draft 再标 ready）。
+- 理由：PR 提供变更范围、CI 结果与讨论留痕；fast-forward 直推会丢掉这些，且事后无法补 PR（提交已在 `main` 上时 GitHub 拒绝创建无 diff 的 PR）。
+
 ## Agent skills
 
 ### Issue tracker
