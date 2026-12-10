@@ -13,8 +13,9 @@ import { CASES, COLORS, contrast, type Theme, type Scheme } from './helpers/four
  * 断言只落在用户可见行为：判定标签的色值与图标、读音与义项出现的位置、明朝体词头、
  * 浏览器算出的真实色值与 AA 对比、横向溢出与触控尺寸；不读令牌名或内部实现。
  *
- * 判定页改版（#91）把朱印换成题头右侧的 `.verdict-tag`（文字 + 图标 + 填充方式）：
- * 同一件事不再用两套视觉语言表达，所以下面关于朱印的断言逐条改到标签上，
+ * 判定页改版（#91）把判定结论改到题头右侧的 `.verdict-tag`（文字 + 图标 + 填充方式）。
+ * #104 复审后朱印作为视觉强调回归，与标签并存（ADR-0016）：读屏仍只读标签，
+ * 朱印 aria-hidden。下面「无朱印」的旧断言改写为更强的并存 + 语义唯一断言，
  * 「四组合都要能区分对错」这条保证不变。
  */
 type Kind = 'ok' | 'bad' | 'skip';
@@ -68,7 +69,9 @@ test.describe('判定页判定标签跨主题出现且无吉祥物', () => {
       expect(style.bg, `${combo} 答对标签应实心主色 ${want.primary}，实际：${style.bg}`).toBe(want.primary);
       expect(style.color, `${combo} 答对标签字色期望 ${want.onPrimary}，实际：${style.color}`).toBe(want.onPrimary);
       await expect(page.locator('#app .mascot'), `${combo} 判定页不应出现吉祥物`).toHaveCount(0);
-      await expect(page.locator('#app .seal'), `${combo} 朱印已由判定标签取代`).toHaveCount(0);
+      const seal = page.locator('#app .verdict .seal');
+      await expect(seal, `${combo} 朱印回归后应可见`).toBeVisible();
+      await expect(seal, `${combo} 朱印不重复播报判定语义`).toHaveAttribute('aria-hidden', 'true');
     });
   }
 

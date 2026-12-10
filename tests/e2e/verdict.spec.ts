@@ -20,7 +20,7 @@ import {
   startRound,
   submitAnswer,
 } from './helpers/quiz';
-import { COLORS } from './helpers/four-theme';
+import { COLORS, contrast } from './helpers/four-theme';
 import { startChallenge } from './helpers/challenge';
 
 /**
@@ -30,8 +30,6 @@ import { startChallenge } from './helpers/challenge';
  * 「你的答案」标出的错误假名、例句独立区的 3 条与展开、关联词/反义词卡片与空态、
  * Nadeshiko 入口的描边按钮与深链、底部吸附的下一题。不读令牌名或内部实现。
  */
-
-const SOFT = COLORS['anime-light'].soft;
 
 /**
  * 预置一轮只有一道指定题目的会话，刷新后停在答题页。
@@ -88,12 +86,17 @@ test.describe('判定页题头与判定标签', () => {
         base: parseFloat(getComputedStyle(el).fontSize),
         rt: parseFloat(getComputedStyle(rt).fontSize),
         color: getComputedStyle(rt).color,
+        bg: getComputedStyle(el.closest('.quiz-head')!).backgroundColor,
       };
     });
     const ratio = box.rt / box.base;
-    expect(ratio, `假名字号应约为汉字的 1/3，实际 ${box.rt}/${box.base}px`).toBeGreaterThan(0.25);
-    expect(ratio, `假名字号应约为汉字的 1/3，实际 ${box.rt}/${box.base}px`).toBeLessThan(0.45);
-    expect(box.color, `假名应取弱化前景 ${SOFT}，实际：${box.color}`).toBe(SOFT);
+    expect(ratio, `假名字号应约为汉字的 40%，实际 ${box.rt}/${box.base}px`).toBeGreaterThan(0.35);
+    expect(ratio, `假名字号应约为汉字的 40%，实际 ${box.rt}/${box.base}px`).toBeLessThan(0.45);
+    // #104：ruby 提亮到 AA 对比，不再用弱化前景；anime-light 题头是主色块，字色为反色。
+    expect(box.color, `假名应取反色前景 ${COLORS['anime-light'].onPrimary}，实际：${box.color}`)
+      .toBe(COLORS['anime-light'].onPrimary);
+    const cr = contrast(box.color, box.bg);
+    expect(cr, `假名 ${box.color} 在 ${box.bg} 上应 ≥4.5:1，实际 ${cr.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
   });
 
   test('答对的标签在题头右侧：实心主色 + ✓ + 文字', async ({ page }) => {

@@ -292,7 +292,7 @@ test.describe('外观菜单的窄屏布局', () => {
   }
 });
 
-test.describe('吉祥物已删净，判定页由朱印反馈结果', () => {
+test.describe('吉祥物已删净，判定页由朱印与判定标签共同反馈结果', () => {
   test('两种风格下设置页都不再出现吉祥物，判定反馈由判定标签承担', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
@@ -310,7 +310,9 @@ test.describe('吉祥物已删净，判定页由朱印反馈结果', () => {
     const tag = page.locator('.verdict-tag');
     await expect(tag, '纸墨判定页答对应写「答对了」').toHaveText('答对了');
     await expect(tag.locator('svg'), '判定标签应有 ✓ 图标').toHaveCount(1);
-    await expect(page.locator('.seal'), '朱印已由判定标签取代').toHaveCount(0);
+    // #104：朱印回归与标签并存；语义仍由标签承担，朱印 aria-hidden 不重复播报。
+    await expect(page.locator('.verdict .seal'), '纸墨判定页应有朱印').toBeVisible();
+    await expect(page.locator('.verdict .seal'), '朱印应对读屏隐藏').toHaveAttribute('aria-hidden', 'true');
   });
 
   test('纸墨判定页答错与跳过分别写「不对」「已跳过」并换图标', async ({ page }) => {

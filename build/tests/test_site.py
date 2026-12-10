@@ -1124,7 +1124,7 @@ class PerSetSiteTest(unittest.TestCase):
         旧的内嵌 .rels 块已随改版删除，这里改查新选择器。
         """
         css = strip_css_comments((ROOT / 'build' / 'app.css').read_text(encoding='utf-8'))
-        wanted = ('.rel-card', '.examples', '.verdict-head rt', '.verdict-tag')
+        wanted = ('.rel-card', '.examples', '.verdict-head rt', '.verdict-tag', '.seal', '.wrong-tag')
         rules = [(sel, body) for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)]
         for prefix in wanted:
             self.assertTrue(any(sel.strip().startswith(prefix) for sel, _ in rules),

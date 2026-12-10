@@ -67,6 +67,8 @@ export const I18N = {
     drop:'不再出现（输入 d）',
     backHome:'返回设置（进度会保留）',
     verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
+    // 判定页补强（#104）：朱印与文字标签并存；朱印只作视觉强调，读屏由标签承担。
+    sealOk:'正', sealBad:'誤', sealSkip:'跳', wrongTag:'誤答',
     yourAnswerLabel:'你的答案：',
     // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
     readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
@@ -187,6 +189,7 @@ export const I18N = {
     drop:'Skip for this round (type d)',
     backHome:'Back to settings (progress is kept)',
     verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
+    sealOk:'OK', sealBad:'X', sealSkip:'–', wrongTag:'Wrong',
     yourAnswerLabel:'Your answer: ',
     readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
     examplesTitle:'Examples · {n}', examplesMore:'Show {n} more',

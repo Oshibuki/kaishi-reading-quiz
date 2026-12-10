@@ -232,6 +232,11 @@ export function answerHTML(chTop){
   const tagCls = L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad';
   const tagIco = L.kind === 'skip' ? TAG_ICO_SKIP : L.ok ? TAG_ICO_OK : TAG_ICO_BAD;
   const tagText = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
+  // #104：朱印回归，与文字标签并存。朱印只做视觉强调，aria-hidden 避免读屏重复播报；
+  // 判定语义仍由 .verdict-tag 的文字 + 图标唯一承担（ADR-0016）。
+  const sealText = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
+  const wrongTag = L.kind !== 'skip' && L.ok === false
+    ? `<span class="wrong-tag">${esc(msg('wrongTag'))}</span>` : '';
   const you = L.kind === 'skip' ? '' : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${markedTypedHTML(L.typed, d)}</span></p>`;
   // 义项区只留读音 / 词性 / 义项数 / 释义 / 注释；例句全部搬到独立区（#91）
   const rows = d.r.map((r, k) => {
@@ -298,11 +303,14 @@ export function answerHTML(chTop){
   ${inChallenge && chTop ? `<div class="answer-top">${chTop}</div>` : ''}
   <div class="answer-side">
     <div class="verdict ${tagCls}">
-      <div class="verdict-head">
-        <h2 class="head sm quiz-head" lang="ja">${headRubyHTML(d)}</h2>
-        <span class="verdict-tag ${tagCls}">${tagIco}${esc(tagText)}</span>
+      <span class="seal" aria-hidden="true">${sealText}</span>
+      <div class="verdict-body">
+        <div class="verdict-head">
+          <h2 class="head sm quiz-head" lang="ja">${headRubyHTML(d)}</h2>
+          <span class="verdict-tag ${tagCls}">${tagIco}${esc(tagText)}</span>
+        </div>
+        ${you}${wrongTag}${nextLine}
       </div>
-      ${you}${nextLine}
     </div>
     <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
     ${romaLineHTML()}
