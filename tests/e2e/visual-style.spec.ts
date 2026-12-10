@@ -293,7 +293,7 @@ test.describe('外观菜单的窄屏布局', () => {
 });
 
 test.describe('吉祥物已删净，判定页由朱印反馈结果', () => {
-  test('两种风格下设置页都不再出现吉祥物，判定反馈由朱印承担', async ({ page }) => {
+  test('两种风格下设置页都不再出现吉祥物，判定反馈由判定标签承担', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
     await expect(page.locator('.mascot'), '二次元设置页不应有吉祥物').toHaveCount(0);
@@ -307,20 +307,27 @@ test.describe('吉祥物已删净，判定页由朱印反馈结果', () => {
     const word = await currentHeadword(page);
     await submitAnswer(page, (await deckEntry(page, word)).a[0]);
     await expect(page.locator('.mascot'), '判定页不应有吉祥物').toHaveCount(0);
-    expect(await page.locator('.verdict .seal').innerText(), '纸墨判定页答对应盖「正」印').toBe('正');
+    const tag = page.locator('.verdict-tag');
+    await expect(tag, '纸墨判定页答对应写「答对了」').toHaveText('答对了');
+    await expect(tag.locator('svg'), '判定标签应有 ✓ 图标').toHaveCount(1);
+    await expect(page.locator('.seal'), '朱印已由判定标签取代').toHaveCount(0);
   });
 
-  test('纸墨判定页答错与跳过分别盖「误」「跳」印', async ({ page }) => {
+  test('纸墨判定页答错与跳过分别写「不对」「已跳过」并换图标', async ({ page }) => {
     await openApp(page, {
       storage: { [STORAGE.settings]: settings({ count: 3 }), [STORAGE.art]: 'paper' },
     });
     await startRound(page);
 
     await submitAnswer(page, '間違い答案');
-    expect(await page.locator('.verdict .seal').innerText(), '答错应盖「误」印').toBe('误');
+    const badTag = page.locator('.verdict-tag');
+    await expect(badTag, '答错应写「不对」').toHaveText('不对');
+    await expect(badTag, '答错标签应带 .bad').toHaveClass(/verdict-tag bad/);
 
     await nextCard(page);
     await page.locator('[data-act="skip"]').click();
-    expect(await page.locator('.verdict .seal').innerText(), '跳过应盖「跳」印').toBe('跳');
+    const skipTag = page.locator('.verdict-tag');
+    await expect(skipTag, '跳过应写「已跳过」').toHaveText('已跳过');
+    await expect(skipTag, '跳过标签应带 .skip').toHaveClass(/verdict-tag skip/);
   });
 });

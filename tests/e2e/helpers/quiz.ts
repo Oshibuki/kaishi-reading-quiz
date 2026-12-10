@@ -46,10 +46,27 @@ export async function progress(page: Page): Promise<Progress> {
   return { done: Number(match![1]), total: Number(match![2]), remaining: Number(match![3]) };
 }
 
-/** 当前题目的词头。 */
+/**
+ * 当前题目的词头。
+ *
+ * 判定页的题头是 `<ruby>漢字<rp>(</rp><rt>かな</rt><rp>)</rp></ruby>`：`innerText`
+ * 会把假名与退化括号一起读进来，而假名不是词头本身。这里只取 ruby 的基底文字。
+ */
 export async function currentHeadword(page: Page): Promise<string> {
-  const text = await page.locator('#app h2.head').first().innerText();
-  return text.trim();
+  return page.locator('#app h2.head').first().evaluate((el) => {
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+    return (clone.textContent ?? '').trim();
+  });
+}
+
+/** 判定页题头的词头文字（去掉 ruby 的假名与退化括号）。 */
+export async function verdictHeadword(page: Page): Promise<string> {
+  return page.locator('#app .verdict-head h2.head').first().evaluate((el) => {
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+    return (clone.textContent ?? '').trim();
+  });
 }
 
 // ---- 导航
@@ -119,11 +136,16 @@ export async function answerCorrectly(page: Page): Promise<string> {
 
 // ---- 读取结果
 
-/** 读取答案视图的判定结果。 */
+/**
+ * 读取答案视图的判定结果。
+ *
+ * 判定结论由题头右侧的 `.verdict-tag` 承担：文字标签本身就是要读的文案，
+ * 图标是装饰（`aria-hidden`），所以这里读可见文字而不是无障碍名称。
+ */
 export async function verdict(page: Page): Promise<Verdict> {
   const box = page.locator('#app .verdict');
   await expect(box).toBeVisible();
-  const title = ((await box.locator('.seal').getAttribute('aria-label')) ?? '').trim();
+  const title = ((await box.locator('.verdict-tag').innerText()) ?? '').trim();
   const kind = VERDICT_TITLES[title];
   expect(kind, `未知的判定文案：${title}`).toBeDefined();
 

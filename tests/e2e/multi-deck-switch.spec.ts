@@ -84,11 +84,12 @@ test.describe('练习集选择器与 eggrolls 端到端', () => {
     await settled(page);
     await expect(page.locator('#app .rd-list li').first(), '判定页应显示义项').toBeVisible();
     await expect(page.locator('#app .rd-list li .mean').first()).toContainText(headword === '高校' ? '高中' : '茄子');
-    await expect(page.locator('#app .rd-list li .sent').first()).toContainText('を使う');
+    // 例句搬到独立区（#91）：义项区只留读音 / 词性 / 义项数
+    await expect(page.locator('#app .examples .sent').first()).toContainText('を使う');
     // 关系词（关联词 / 反义词）只在判定页作附件展示，不参与出题与判题
     if (headword === '高校') {
-      await expect(page.locator('#app .rels'), '判定页应显示关系词附件').toBeVisible();
-      await expect(page.locator('#app .rels li').first()).toContainText('高等学校');
+      await expect(page.locator('#app .rel-card'), '判定页应显示关系词卡片').toBeVisible();
+      await expect(page.locator('#app .rel-card .rel-tag').first()).toContainText('高等学校');
     }
     const entry = await page.evaluate(async (w: string) => {
       const url = new URL('assets/decks/eggrolls-sample/deck.js', document.baseURI).href;

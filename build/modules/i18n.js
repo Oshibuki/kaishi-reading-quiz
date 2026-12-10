@@ -67,10 +67,13 @@ export const I18N = {
     drop:'不再出现（输入 d）',
     backHome:'返回设置（进度会保留）',
     verdictOk:'答对了', verdictBad:'不对', verdictSkip:'已跳过',
-    sealOk:'正', sealBad:'误', sealSkip:'跳',
     yourAnswerLabel:'你的答案：',
     // 中文没有单复数：只放一份文案（术语表用「义项」，不用「释义」）
     readingsLabel:'正确读音：', senseCount:'共 {n} 个义项',
+    // 判定页改版（#91）：例句独立区的标题与折叠开关、关系词卡片的空态。
+    // 义项区只留读音/词性/义项数，例句全部搬到独立区，所以标题要报总条数。
+    examplesTitle:'例句 · {n} 条', examplesMore:'展开另外 {n} 条',
+    relAntonymEmpty:'这个词暂无反义词。',
     playReading:'播放读音', readSentence:'朗读例句',
     // 判定页纠错反馈：罗马字三态与「错在哪」
     romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
@@ -184,9 +187,10 @@ export const I18N = {
     drop:'Skip for this round (type d)',
     backHome:'Back to settings (progress is kept)',
     verdictOk:'Correct', verdictBad:'Not quite', verdictSkip:'Skipped',
-    sealOk:'OK', sealBad:'X', sealSkip:'–',
     yourAnswerLabel:'Your answer: ',
     readingsLabel:'Readings: ', senseCount:'{n} senses', senseOne:'{n} sense',
+    examplesTitle:'Examples · {n}', examplesMore:'Show {n} more',
+    relAntonymEmpty:'No antonyms for this word yet.',
     playReading:'Play reading', readSentence:'Read the sentence',
     romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
     romaHint:'Whether the verdict page shows the romaji reading.',
