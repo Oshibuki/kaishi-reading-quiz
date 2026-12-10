@@ -568,9 +568,15 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 .done-missed-title{font-size:var(--type-subtitle);line-height:28px;font-weight:700;margin:0;color:var(--on-surface)}
 .done-missed-note{margin:4px 0 8px;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
 .done-missed-list{list-style:none;margin:0;padding:0}
+/* 结算页的例句入口：这是错词行里唯一可点的去向，弱化成行尾小字会让它看似不存在。
+   给描边胶囊 + 44px 触控，与内容块同侧排列（不推到行尾孤悬）。 */
+.done-row .nade{flex:none;margin-left:0;min-height:44px;padding:0 14px;border:1px solid var(--outline);border-radius:var(--shape-pill);display:inline-flex;align-items:center;gap:6px;font-size:var(--type-label);color:var(--primary);text-decoration:none}
+.done-row .nade:hover{background:color-mix(in srgb,var(--primary) 8%,transparent)}
+/* 错词行：内容块占满中间，例句链接紧跟在内容之后，不被 justify 推到行尾孤悬；
+   窄屏换行时链接与内容左对齐，仍是一眼可见的入口。 */
 .done-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--outline-variant)}
 .done-missed-list .done-row:first-child{border-top:0}
-.done-body{flex:1 1 160px;min-width:0}
+.done-body{flex:1 1 auto;min-width:0}
 .done-head{font-family:var(--font-ja);font-size:var(--type-reading);font-weight:700;line-height:1.3}
 .done-head ruby{ruby-position:over}
 .done-head rt{font-size:.4em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
@@ -591,5 +597,11 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
     max-width:760px;margin:0 auto;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));
     background:var(--surface-card);border-top:1px solid var(--outline-variant)}
   .done-bar .btn{flex:1}
-  body:has(.done) .wrap{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
+  /* 预留 = 固定操作栏（约 68px）+ 底部标签栏 64px + 余量，按实测算而不是拍一个大数，
+     否则滚到底会多出一大片空白。 */
+  /* 预留要能让「需要再看的词」最后一行完整滚到固定栏上方：
+     固定操作栏(~68) + 标签栏 64 + 错词行高(44 入口 + 内边距) + 余量。 */
+  body:has(.done) .wrap{padding-bottom:calc(200px + env(safe-area-inset-bottom,0px))}
+  /* 结算页底部不再叠 .foot 的 48px 上外边距：固定栏已经在下方，再加只是空白 */
+  body:has(.done) .foot{margin-top:16px}
 }
