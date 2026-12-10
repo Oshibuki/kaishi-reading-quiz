@@ -123,14 +123,14 @@ export function switchDeckState(id, save = true){
   phase = 'home'; view = 'practice';
   rev = null; revPhase = null;
   chal = null; chTimer = 0; chPhase = 'form';
-  statsQuery = ''; statsPage = 1; askClear = false;
+  statsQuery = ''; statsPage = 1; askClear = false; askRestart = false;
   announcedKey = null; announcedDue = null; liveOverride = null; dataError = null;
   restoreSession();
 }
 
 // ---- 纯 UI 状态：搜索词、分页、清空确认与读屏播报缓存
 export const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
-export let statsQuery = '', statsPage = 1, askClear = false;
+export let statsQuery = '', statsPage = 1, askClear = false, askRestart = false;
 export let announcedKey = null;
 // 上一次播报时的待复习数量：null 表示还没播过（首次绘制只记基线，不播报）
 export let announcedDue = null;
@@ -301,6 +301,7 @@ export const write = {
     if ('statsQuery' in patch) statsQuery = patch.statsQuery;
     if ('statsPage' in patch) statsPage = patch.statsPage;
     if ('askClear' in patch) askClear = patch.askClear;
+    if ('askRestart' in patch) askRestart = patch.askRestart;
     if ('announcedKey' in patch) announcedKey = patch.announcedKey;
     if ('announcedDue' in patch) announcedDue = patch.announcedDue;
     if ('liveOverride' in patch) liveOverride = patch.liveOverride;

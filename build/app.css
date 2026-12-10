@@ -142,7 +142,12 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0;position:relative}
-.how-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px;color:var(--primary)}
+/* 怎么练 默认收起（DESIGN §4.1）：summary 本身就是可点目标，44px 起步 */
+.how>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;
+  font-size:var(--type-body);line-height:24px;font-weight:700;color:var(--primary);margin:0}
+.how>summary::-webkit-details-marker{display:none}
+.how>summary::after{content:"\25BE";margin-left:auto;color:var(--on-surface-variant);font-size:var(--type-label)}
+.how-body{padding-top:8px}
 .how-steps{margin:0;padding-left:1.4em;max-width:68ch}
 .how-steps li{margin:4px 0;line-height:1.7}
 .how .hint{margin-top:8px}
@@ -153,8 +158,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--primary);width:18px;he
 /* #06 自由挑战表单：图例与勾选框跟随四主题强调色，不沿用旧皮肤变量。 */
 #ch-opts legend{color:var(--primary)}
 #ch-opts input[type=checkbox]{accent-color:var(--primary)}
-.seg{display:flex;flex-wrap:wrap;gap:4px 24px;padding:4px 0}
-.seg-label{font-weight:700;margin:12px 0 0;color:var(--on-surface)}
 .hint{margin:8px 0 0}
 /* M3 按钮：胶囊圆角 + 状态层（用 currentColor 叠加，填充按钮自动取 on-primary） */
 .btn{font:inherit;font-size:var(--type-label);font-weight:500;line-height:20px;color:var(--primary);background:transparent;border:1px solid var(--outline);border-radius:var(--shape-full);min-height:44px;padding:0 24px;display:inline-flex;align-items:center;justify-content:center;gap:8px;position:relative;overflow:hidden;cursor:pointer}
@@ -346,7 +349,15 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 .seg-pill>button[aria-pressed=true],.seg-pill>button[aria-checked=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary);font-weight:700}
 /* 底部操作栏：与出稿一致用 sticky 贴底（滚动时钉在视口底，内容短时停在文档流末尾），
    内边距让出安全区；左右负边距对齐 .wrap 的 24px 内边距。 */
-.action-bar{position:sticky;bottom:0;z-index:9;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:24px -24px 0;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));background:var(--surface-card);border-top:1px solid var(--outline-variant)}
+/* 底部操作栏：练习设置页专用，固定贴视口底；内容按阅读列宽居中，避免宽屏下拉满整行。
+   body:has(#opts) 给 .wrap 留出高度，滚动内容不被固定栏盖住。 */
+.action-bar{position:fixed;left:0;right:0;bottom:0;z-index:9;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;max-width:min(960px,100%);margin:0 auto;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));background:var(--surface-card);border-top:1px solid var(--outline-variant)}
+body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+/* 窄容器：底部还有固定的视图标签栏，操作栏抬到它上面，避免被底栏盖住点不到 */
+@container (max-width:719px){
+  .action-bar{bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+  body:has(#opts) .wrap{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
+}
 /* 强调卡片：2px 主色边框，用于未完成一轮等需要优先注意的区块 */
 .card-emph{border:2px solid var(--primary);border-radius:var(--shape-md);padding:16px 20px;background:var(--surface-card)}
 /* 危险按钮：在 .btn 基础上只换颜色与描边，盒子与禁用态沿用 .btn。
@@ -358,11 +369,36 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 .verdict-tag.ok{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .verdict-tag.bad{background:transparent;border-color:var(--error);color:var(--error)}
 
+/* ---- 练习设置页改版（#90）：标题、续玩卡、选项卡胶囊、底部操作栏 ----
+   全部引用角色层令牌；分段控件沿用 .seg-pill 契约，但选项是原生 radio 藏在
+   label 里（键盘语义与表单读取都不变），选中项实心主色由 :checked 兄弟选择器表达。 */
+.setup-h{font-size:var(--type-title);line-height:32px;font-weight:700;margin:0 0 24px;overflow-wrap:anywhere}
+.resume-card{margin:0 0 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.resume-h{font-size:var(--type-body);line-height:24px;font-weight:700;color:var(--on-surface);margin:0}
+.resume-progress{margin:4px 0 0;color:var(--on-surface-variant)}
+.resume-actions{display:flex;gap:8px;flex-wrap:wrap}
+/* 次要按钮落在强调卡表面：文字用正文色而不是主色，保证深色纸墨下仍 ≥4.5:1 */
+.resume-actions .btn:not(.primary){color:var(--on-surface)}
+.opt-card{border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface-card);padding:24px;margin:24px 0 0}
+.opt-card:first-of-type{margin-top:0}
+[data-ui-theme^=paper] .opt-card{border-radius:var(--shape-xs)}
+.opt-card legend{color:var(--on-surface);font-size:var(--type-body);line-height:24px;margin-bottom:8px}
+.opt-check{margin:16px 0 0}
+.seg-name{font-size:var(--type-label);line-height:20px;font-weight:500;color:var(--on-surface-variant);margin:16px 0 8px}
+.opt-card .seg-name:first-of-type{margin-top:0}
+.seg-pill .seg-opt{position:relative;display:inline-flex;align-items:center}
+/* 原生 radio 藏在 label 里但仍可点：键盘 Tab 与 Playwright 的 check() 都落在 input 上 */
+.seg-pill .seg-opt input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.seg-pill .seg-opt span{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--outline);border-radius:var(--shape-pill);background:var(--surface-card);color:var(--on-surface);font-size:var(--type-label);line-height:20px;cursor:pointer;user-select:none}
+.seg-pill .seg-opt input:checked + span{background:var(--primary);border-color:var(--primary);color:var(--on-primary);font-weight:700}
+.seg-pill .seg-opt input:focus-visible + span{outline:2px solid var(--primary);outline-offset:3px}
+.action-bar .bar-sum{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
 /* ≥1024：只有练习设置页加宽成两列；:has 不会把答题和统计的阅读列一起撑宽 */
 @media (min-width:1024px){
   body:has(#opts) .wrap{max-width:960px}
   #opts{display:grid;grid-template-columns:1fr 1fr;gap:0 32px;align-items:start}
-  #opts>.nav,#opts>button.btn.big{grid-column:1/-1;justify-self:start}
+  #opts>.action-bar{grid-column:1/-1}
 }
 
 /* ≥1100：判定页双栏——左侧判定/词头/读音/罗马字/错在哪/下一题，右侧义项；窄屏按 DOM 顺序堆叠 */

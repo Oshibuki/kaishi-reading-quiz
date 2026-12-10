@@ -403,7 +403,9 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await reloadApp(page);
 
     const before = await v2Session(page);
-    await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
+    await expect(page.locator('#app .resume-card'), '应出现续玩卡').toBeVisible();
+    await expect(page.locator('#app .resume-progress')).toHaveText('已完成 2 / 4 题');
+    await expect(resumeLabel(page)).toHaveText('继续上一轮');
 
     await startChallenge(page);
     // 挑战期间的一个快照：此后挑战不再写会话，结束时应当一字不差
@@ -445,7 +447,9 @@ test.describe('自由挑战：统计与续玩会话', () => {
       [STORAGE.challenge, challenge({ countN: 200, timeOn: true, timeSec: 3 })] as const,
     );
     await reloadApp(page);
-    await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
+    await expect(page.locator('#app .resume-card'), '应出现续玩卡').toBeVisible();
+    await expect(page.locator('#app .resume-progress')).toHaveText('已完成 2 / 4 题');
+    await expect(resumeLabel(page)).toHaveText('继续上一轮');
     const beforeChallenge = await v2Session(page);
 
     await startChallenge(page);

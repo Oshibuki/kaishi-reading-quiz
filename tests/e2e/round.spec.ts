@@ -60,7 +60,9 @@ test.describe('结算与继续上一轮', () => {
 
     await goHome(page);
     await expectHome(page);
-    await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 1 / 10');
+    await expect(page.locator('#app .resume-card'), '应出现续玩卡').toBeVisible();
+    await expect(page.locator('#app .resume-progress')).toHaveText('已完成 1 / 10 题');
+    await expect(resumeLabel(page)).toHaveText('继续上一轮');
 
     await resumeRound(page);
     await expectQuiz(page);
@@ -104,7 +106,9 @@ test.describe('结算与继续上一轮', () => {
     await reloadApp(page);
 
     await expectHome(page);
-    await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
+    await expect(page.locator('#app .resume-card'), '应出现续玩卡').toBeVisible();
+    await expect(page.locator('#app .resume-progress')).toHaveText('已完成 2 / 4 题');
+    await expect(resumeLabel(page)).toHaveText('继续上一轮');
 
     await resumeRound(page);
     await expectQuiz(page);

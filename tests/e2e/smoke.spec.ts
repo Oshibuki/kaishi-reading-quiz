@@ -19,7 +19,8 @@ test.describe('页面基线', () => {
 
     await expect(page).toHaveTitle('Kaishi 读音练习');
     await expect(tally(page)).toHaveText('尚未开始');
-    await expect(page.getByRole('heading', { name: '怎么练' })).toBeVisible();
+    await expect(page.locator('.how > summary'), '怎么练应有收起入口').toBeVisible();
+    await page.locator('.how > summary').click();
     await expect(page.locator('#app')).toContainText('看到日语汉字词，输入它的读音');
 
     expect(pageErrors, '页面不应抛出未捕获的脚本错误').toEqual([]);

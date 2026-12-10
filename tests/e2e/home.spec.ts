@@ -50,8 +50,12 @@ test.describe('中文首页（设置）', () => {
   test('首页有「怎么练」三步说明与快捷键提示', async ({ page }) => {
     await openApp(page);
 
-    await expect(page.getByRole('heading', { name: '怎么练' })).toBeVisible();
+    // 怎么练默认收起：入口是 summary，展开了正文才可见（DESIGN §4.1）
+    const how = page.locator('.how');
+    await expect(how.locator('summary'), '怎么练应有可点的收起入口').toBeVisible();
+    await expect(how.locator('.how-body'), '默认收起时正文不该可见').toBeHidden();
 
+    await how.locator('summary').click();
     const steps = page.locator('.how-steps li');
     await expect(steps).toHaveCount(3);
     await expect(steps.nth(0)).toContainText('平假名、片假名都行');

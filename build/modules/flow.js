@@ -340,6 +340,9 @@ export async function boot(){
 export function onAct(a, b){
   const k = +b.dataset.k;
   if (a === 'start') start();
+  else if (a === 'restart') { write.ui({askRestart: true}); draw(); }
+  else if (a === 'restart-confirm') { write.ui({askRestart: false}); start(); }
+  else if (a === 'restart-cancel') { write.ui({askRestart: false}); draw(); }
   else if (a === 'ch-start') chStart();
   else if (a === 'ch-end') chEnd('manual');
   else if (a === 'home') {

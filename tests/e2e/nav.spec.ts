@@ -162,7 +162,7 @@ test.describe('顶部导航：三个顶级视图', () => {
   test('答题中点「练习」回到同一题，来回切视图不丢本轮进度', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
 
-    await page.locator('[data-act="start"]').first().click();
+    await page.locator('#opts .action-bar [data-act="start"]').click();
     await expectQuiz(page);
     const word = await currentHeadword(page);
 
@@ -191,7 +191,7 @@ test.describe('顶部导航：三个顶级视图', () => {
   test('结算后点「练习」仍是结算页', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 1 }) } });
 
-    await page.locator('[data-act="start"]').first().click();
+    await page.locator('#opts .action-bar [data-act="start"]').click();
     await expectQuiz(page);
     await submitAnswer(page, 's');
     await nextCard(page);
@@ -207,7 +207,7 @@ test.describe('顶部导航：三个顶级视图', () => {
 test.describe('导航的交互细节', () => {
   test('点当前项是 no-op：不重绘、不动已输入内容，也不跳回顶部', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 10 }) } });
-    await page.locator('[data-act="start"]').first().click();
+    await page.locator('#opts .action-bar [data-act="start"]').click();
     await expectQuiz(page);
 
     // 挑战一份很长的统计，让页面能滚动
@@ -253,7 +253,7 @@ test.describe('离开视图时停止朗读与录音', () => {
     await instrumentAudio(page);
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 5, auto: true }) } });
 
-    await page.locator('[data-act="start"]').first().click();
+    await page.locator('#opts .action-bar [data-act="start"]').click();
     await expectQuiz(page);
     await submitAnswer(page, WRONG_READING);
 
@@ -293,7 +293,7 @@ test.describe('导航与界面语言', () => {
 
     // 进答题页写一半，再切语言：当前题、输入、导航文案都保住
     await gotoView(page, 'practice');
-    await page.locator('[data-act="start"]').first().click();
+    await page.locator('#opts .action-bar [data-act="start"]').click();
     await expectQuiz(page);
     const word = await currentHeadword(page);
     await page.locator('#in').fill('か');
@@ -370,7 +370,7 @@ test.describe('导航与自由挑战', () => {
     });
 
     // 先开一轮练习，进答题页
-    await page.locator('[data-act="start"]').first().click();
+    await page.locator('#opts .action-bar [data-act="start"]').click();
     await expectQuiz(page);
 
     // 开一局计时挑战，随即回到练习
