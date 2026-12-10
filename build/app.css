@@ -59,49 +59,76 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0}
-/* 形制按可用宽度切换：判据是容器宽度（body 的 inline-size），不是视口媒体查询。
+/* 形制按可用宽度切换：判据是容器宽度（inline-size），不是视口媒体查询。
+   容器挂在 html 而不是 body：`@container` 不能给容器自身设样式，而底部标签栏要在
+   窄容器下给 body 加 padding-bottom——容器在 body 上时那条规则永远不会生效。
    分栏或预览框比视口窄时，也应当得到窄屏形制。 */
-body{container-type:inline-size}
+html{container-type:inline-size}
 body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh);font-size:var(--type-body);line-height:1.7;font-weight:400;min-height:100vh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 [lang="ja"]{font-family:var(--font-ja)}
 .wrap{max-width:760px;margin:0 auto;padding:24px 24px 72px;position:relative;z-index:1}
-/* 窄屏默认：头部容器不生成盒子，主标头随内容滚走，只有导航行贴在视口顶部。
-   若头部生成盒子，固定条只会粘在头部自身高度内，滚过就没了。 */
+/* 窄屏默认：头部容器不生成盒子，品牌随内容滚走；三个视图改由底部标签栏承载。 */
 .top{display:contents}
 .brand{min-width:0}
-/* 导航行：贴到内容列两侧，滚到顶部时不像一张浮起的卡片。
-   配色只引用角色层令牌，四组合下随 data-ui-theme 一起换色。 */
-.nav-bar{display:flex;flex-wrap:wrap;align-items:center;position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--outline-variant);margin:0 -24px 18px;padding:0 24px}
-/* 导航三项整项不拆字、不换行；开关区作为整块折到下一行也不挤掉导航项 */
-.nav-items{display:inline-flex;flex:0 1 auto;flex-wrap:nowrap;align-items:center;min-width:0}
-.nav-tools{display:inline-flex;flex:none;flex-wrap:nowrap;align-items:center;gap:2px;margin-left:auto}
-/* 每项至少 44px 高、左右 12px 内边距；容器太窄时整项折行，不截断、不横向滚动 */
-.nav-item{font:inherit;font-size:var(--type-body);line-height:1.3;min-height:44px;max-width:100%;padding:0 12px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--on-surface-variant);cursor:pointer;overflow-wrap:anywhere}
+/* 三个视图标签：桌面在头部第二层，窄容器移到底部标签栏（见下）。
+   每项至少 44px 高；选中项主色 + 粗体 + 3px 下划线。 */
+.nav-item{font:inherit;font-size:var(--type-body);line-height:1.3;min-height:44px;max-width:100%;padding:0 12px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-bottom:3px solid transparent;color:var(--on-surface-variant);cursor:pointer;overflow-wrap:anywhere}
 .nav-item[aria-current=page]{color:var(--primary);border-bottom-color:var(--primary);font-weight:700}
-/* 窄屏把头部空间让给导航与开关：累计统计只在宽屏出现 */
-@container (max-width:719px){.tally{display:none}}
-/* 极窄容器（小于任何真实手机宽度）：整项折行、开关区也允许换行，收紧内边距避免横向滚动 */
-@container (max-width:279px){
-  .nav-bar{padding-left:8px;padding-right:8px}
-  .nav-items{flex-wrap:wrap}
-  .nav-tools{flex-wrap:wrap;margin-left:0}
+.nav-items{display:inline-flex;flex:0 1 auto;flex-wrap:nowrap;align-items:center;min-width:0}
+.nav-bar{display:flex;flex-wrap:wrap;align-items:center;min-width:0}
+/* 「外观与语言」按钮：文字按钮，配色只引用角色层令牌。
+   极窄容器下英文名比视口还宽，允许在按钮内换行，避免把页面撑出横向滚动。 */
+.appearance-btn{flex:0 1 auto;max-width:100%;overflow-wrap:anywhere;text-align:center}
+/* 外观与语言菜单：绝对定位在按钮下方，三组单选分段控件。默认收起（hidden）。 */
+.appearance-menu{position:absolute;top:64px;right:24px;z-index:30;width:320px;max-width:calc(100cqw - 48px);box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:16px;background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-md);box-shadow:var(--elev-3)}
+.appearance-menu[hidden]{display:none}
+.seg-group{display:flex;flex-direction:column;gap:8px}
+.seg-group-label{font-size:var(--type-label);line-height:20px;font-weight:500;color:var(--on-surface)}
+/* 三组选项等分一行：单选胶囊，选中项实心主色（沿用 .seg-pill 既有契约） */
+.seg-group .seg-pill>button{flex:1;padding:0 12px}
+/* 窄容器：底部标签栏固定在视口底、64px 高，选中项顶部 3px 主色线；
+   body 加 padding-bottom 避开它，并保留安全区。累计统计在窄容器隐藏。 */
+@container (max-width:719px){
+  .tally{display:none}
+  .top-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  /* 底栏只承载三个视图：固定的是 .nav-bar，练习集与内容语言选择器留在页面流里
+     （它们与导航同处 .nav-row，钉住的若是 .nav-row，两个下拉会被一起拖进底栏）。 */
+  /* 高度含 1px 上边框正好 64px（全局 box-sizing:border-box）；安全区再额外让出。 */
+  .nav-bar{position:fixed;left:0;right:0;bottom:0;z-index:20;width:100%;height:calc(64px + env(safe-area-inset-bottom,0px));box-sizing:border-box;background:var(--surface);border-top:1px solid var(--outline-variant);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .nav-items{display:flex;flex:1;flex-wrap:nowrap}
+  /* 底栏 64px 是含 1px 上边框的 border-box，内容区 63px：标签按容器高度撑满，
+     写死 min-height:64px 会多出 1px、把底边顶出视口。63px 仍远超 44px 触控下限。 */
+  /* align-items 在基础规则里是 center，标签就不会撑满底栏、点击区只剩文字高度；
+     这里改成 stretch，让每个标签占满 63px 内容区（仍远超 44px 下限）。 */
+  .nav-items{height:100%;align-items:stretch}
+  .nav-item{flex:1;min-height:0;padding:0 4px;border-bottom:0;border-top:3px solid transparent;justify-content:center;text-align:center}
+  .nav-item[aria-current=page]{border-top-color:var(--primary)}
+  .nav-row{margin-bottom:18px}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
 }
-/* 可用宽度够时：品牌 / 导航 / 语言 / 累计在同一行，整条头部一起固定。
+/* 桌面：两层。第一层品牌 + 累计 + 外观按钮，第二层三个视图标签（左）+ 练习集选择器（右）。
    头部用满可用宽度（封顶 960，与练习设置页双列同宽），而不是跟着 760 的阅读列：
-   否则答案页的「累计 1 题 · 正确率 P%」一长，导航条就被挤成两行。
    阅读列仍居中，只有头部靠负外边距向两侧各撑出 (可用宽度 − 阅读列) / 2。 */
 @container (min-width:720px){
-  .top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--outline-variant);margin:-24px calc((min(960px,100cqw - 48px) - 100%) / -2) 22px;padding:12px 24px}
+  .top{display:flex;flex-direction:column;position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--outline-variant);margin:-24px calc((min(960px,100cqw - 48px) - 100%) / -2) 22px;padding:12px 24px}
   .top h1{font-size:var(--type-subtitle)}
-  .brand{order:1}
-  /* 导航条吃掉剩余宽度，但三项整项不拆字、不换行：宽度不够时折行的是累计统计，
-     而不是把「自由挑战」单独甩到第二行 */
-  .nav-bar{order:2;flex:1 1 auto;flex-wrap:nowrap;position:static;margin:0;padding:0;border:0;background:var(--surface)}
-  .nav-item{white-space:nowrap}
-  .tally{order:3;margin-left:auto}
-  /* 练习集选择器与内容语言选择器独占第二行：头部第一行放不下品牌、导航与累计统计
-     再加两个下拉，塞进同一行会把导航条挤成两行（导航布局用例钉住整条头部一行）。 */
-  .deck-pick-row{order:4;flex-basis:100%}
+  /* 第一层：品牌在左，累计统计与外观按钮在右 */
+  .top-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .brand{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;min-width:0}
+  .top-row .tally{margin-left:auto}
+  /* 第二层：三个标签左对齐，练习集选择器靠右 */
+  .nav-row{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .nav-bar{flex:0 1 auto}
+  .nav-items{gap:36px}
+  .nav-item{white-space:nowrap;padding:12px 2px 11px;min-height:44px}
+  .deck-pick-row{flex:0 0 auto;margin-left:auto;padding-bottom:6px}
+}
+/* 极窄容器（小于任何真实手机宽度）：品牌与外观按钮折行，别让英文按钮名把页面撑宽。
+   底栏里的三个标签**不折行**：底栏是固定 64px，折行会把标签顶出视口、点不到；
+   放不下时靠缩小内边距与字号，仍保持三个都在视口内（ADR-0014 的硬约束）。 */
+@container (max-width:279px){
+  .top-row{flex-wrap:wrap}
+  .nav-item{padding:0 2px;font-size:var(--type-label)}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;margin:0}
@@ -112,16 +139,6 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 .deck-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
 .content-pick{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
 .content-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
-/* 图标开关：主题、风格、界面语言各一枚圆角图标按钮，共用 44×44 触控目标。
-   配色只引用角色层令牌；界面语言沿用 ADR-0009 的「中 / A」字形，不引入图标资源。 */
-.icon-btn{font:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:1px solid transparent;border-radius:var(--shape-sm);color:var(--on-surface);cursor:pointer}
-.icon-btn svg{width:24px;height:24px;flex:none}
-.icon-btn:hover{background:color-mix(in srgb,var(--on-surface) 8%,transparent)}
-/* 视觉风格：调色板图标，aria-pressed=true 表示二次元 */
-.icon-btn[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-/* 界面语言：单枚循环按钮。字形缩到与 24px 图标相当，命中区仍是 .icon-btn 的 44×44；
-   可读名称与提示由脚本同步当前语言与点击动作，按钮本身没有 aria-pressed。 */
-.lang-btn{font-size:19px;font-weight:700}
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0;position:relative}
@@ -298,15 +315,24 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 .srch input:focus-visible,input.num:focus-visible,.chal select:focus-visible{outline:none;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
 .ch-time{font-variant-numeric:tabular-nums}
 /* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
-.lede,.how,.mean,.note,.sent-zh,.sent,.hint,.nade-hint,.nade-note,.readline,.meta,.sum-h,.missed li,.prompt,.tally,.btn,.link,.lang-btn,.card span,.tbl th,.tbl td,.nav-item,.brand,#app{overflow-wrap:anywhere}
+.lede,.how,.mean,.note,.sent-zh,.sent,.hint,.nade-hint,.nade-note,.readline,.meta,.sum-h,.missed li,.prompt,.tally,.btn,.link,.card span,.tbl th,.tbl td,.nav-item,.brand,#app{overflow-wrap:anywhere}
 /* 正文行长上限：68ch 约等于 34 个汉字，英文也不会超过 80 字符 */
 .lede,.hint,.note,.mean,.readline,.sent-zh,.prompt{max-width:68ch}
 /* 读屏专用实时区：只播报判定与进度，不再把整个 main 当 live region */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
-/* 页脚：跨视图常驻，只提供仓库入口；链接沿用 .link 的 44px 触控目标 */
-.foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--outline-variant);display:flex;justify-content:flex-end;background:color-mix(in srgb,var(--surface) 86%,transparent)}
+/* 页脚：跨视图常驻，仓库入口 + 「相关资源」空槽位。
+   链接沿用 .link 的 44px 触控目标；槽位是给维护者后续填链接的位置，本身不含链接。 */
+.foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--outline-variant);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:color-mix(in srgb,var(--surface) 86%,transparent)}
 .foot-link{gap:8px;text-decoration:none}
 .foot-link svg{flex:none}
+/* 相关资源槽位：空的时候也占住位置，不塌成 0 高（维护者填链接时不用改布局） */
+.foot-res{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin-left:auto}
+/* 窄容器：页脚居中纵向排列，每个链接至少 44px 高 */
+@container (max-width:719px){
+  .foot{flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
+  .foot-res{margin-left:0;justify-content:center}
+  .foot-link{justify-content:center;min-height:44px}
+}
 
 /* ---- UI 改版样式地基（#88）：分段控件、底部操作栏、强调卡片、危险按钮、对错标签 ----
    只引用角色层令牌。胶囊圆角走组件令牌 --shape-pill：默认等于 --shape-full，

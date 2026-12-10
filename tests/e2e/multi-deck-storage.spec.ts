@@ -9,6 +9,8 @@ import {
   v2Stats,
   v2Session,
   v2Fsrs,
+  openAppearanceMenu,
+  segOption,
   type StoredSession,
   type StoredStats,
 } from './helpers/app';
@@ -191,7 +193,9 @@ test.describe('按练习集隔离的存储与一次性迁移', () => {
     const statsBefore = await v2Stats(page);
     const sessionBefore = await v2Session(page);
 
-    await page.locator('[data-lang-toggle]').click();
+    // 界面语言在「外观与语言」菜单里直接选 English（三个开关已合并进菜单）
+    await openAppearanceMenu(page);
+    await segOption(page, 'lang', 'en').click();
     await expect(page.locator('html'), '切到英文后 <html lang> 应同步').toHaveAttribute('lang', 'en');
 
     expect(await v2Stats(page), '切语言不应改动按集统计').toEqual(statsBefore);

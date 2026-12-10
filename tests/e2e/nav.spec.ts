@@ -34,6 +34,7 @@ import {
 } from './helpers/challenge';
 import { documentOverflow, overflowAt, WIDTHS } from './helpers/layout';
 import {
+  appearanceButton,
   boxOf,
   expectCurrentView,
   expectNavLabels,
@@ -41,9 +42,11 @@ import {
   navBar,
   navItem,
   navItemFitsText,
+  navRow,
   sameRow,
   scrollTo,
   scrollY,
+  topRow,
   VIEWS,
 } from './helpers/nav';
 
@@ -424,9 +427,253 @@ test.describe('导航与自由挑战', () => {
   });
 });
 
-test.describe('导航的布局与吸顶', () => {
+/**
+ * 桌面两层导航（容器 ≥720px）：第一层品牌 + 累计 + 「外观与语言」，第二层三个视图标签 + 练习集选择器。
+ *
+ * 断言只落在用户能看到的位置关系与可读状态上：两层各自成行、层内元素同行、
+ * 第二层左对齐、选中项有 3px 下划线且保留 `aria-current`。不读内部视图变量。
+ */
+test.describe('桌面两层导航', () => {
+  for (const width of [720, 768, 1050, 1440] as const) {
+    test(`${width}px：第一层品牌+累计+外观按钮，第二层三个视图标签`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+
+      // 两层都渲染出来，且上下分开：第二层的顶不低于第一层的底
+      const first = await boxOf(topRow(page));
+      const second = await boxOf(navRow(page));
+      expect(first, `${width}px 应有第一层`).not.toBeNull();
+      expect(second, `${width}px 应有第二层`).not.toBeNull();
+      expect(
+        second!.top,
+        `${width}px 第二层应在第一层下方（第一层 ${first!.top}–${first!.bottom}，第二层 top=${second!.top}）`,
+      ).toBeGreaterThanOrEqual(first!.bottom);
+
+      // 第一层：品牌、累计、外观按钮三者同行
+      const titleBox = await boxOf(page.locator('#title'));
+      const tallyBox = await boxOf(page.locator('#tally'));
+      const appearanceBox = await boxOf(appearanceButton(page));
+      for (const [name, box] of [
+        ['品牌', titleBox],
+        ['累计统计', tallyBox],
+        ['外观与语言按钮', appearanceBox],
+      ] as const) {
+        expect(box, `${width}px 第一层应有${name}`).not.toBeNull();
+        expect(
+          sameRow(box!, first!),
+          `${width}px 第一层的${name}应与第一层同行（${name} top=${box!.top}，层 ${first!.top}–${first!.bottom}）`,
+        ).toBe(true);
+      }
+
+      // 第二层：三个标签同行，且都在第二层里
+      const tabBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
+      for (const [index, box] of tabBoxes.entries()) {
+        expect(box, `${width}px 第二层应有「${VIEWS[index]}」标签`).not.toBeNull();
+        expect(
+          sameRow(box!, tabBoxes[0]!),
+          `${width}px 第二层的「${VIEWS[index]}」应与「${VIEWS[0]}」同行`,
+        ).toBe(true);
+        expect(
+          box!.height,
+          `${width}px 标签「${VIEWS[index]}」的点击区域应不小于 44px`,
+        ).toBeGreaterThanOrEqual(44);
+      }
+
+      // 标签左对齐：首项贴着第二层左内边（允许一点内边距），不是被推到右边
+      expect(
+        tabBoxes[0]!.left - second!.left,
+        `${width}px 三个标签应左对齐（首项 left=${tabBoxes[0]!.left}，第二层 left=${second!.left}）`,
+      ).toBeLessThanOrEqual(32);
+
+      // 累计统计与外观按钮在第一层右侧：品牌在左、两者在右
+      expect(
+        appearanceBox!.left,
+        `${width}px 外观按钮应在累计统计右侧（按钮 left=${appearanceBox!.left}，累计 left=${tallyBox!.left}）`,
+      ).toBeGreaterThanOrEqual(tallyBox!.right - 1);
+      expect(
+        titleBox!.left,
+        `${width}px 品牌应在累计统计左侧`,
+      ).toBeLessThan(tallyBox!.left);
+
+      // 选中项：主色 + 粗体 + 3px 下划线，且保留 aria-current="page"
+      const current = navItem(page, 'practice');
+      await expect(current, '当前视图仍应标 aria-current="page"').toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      const style = await current.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        // 主色的独立来源：拿一个探针元素按 var(--primary) 着色，读浏览器解析后的值，
+        // 而不是把选中项自己的颜色当成期望值（那是自证）。
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--primary)';
+        el.parentElement!.appendChild(probe);
+        const primary = getComputedStyle(probe).color;
+        probe.remove();
+        return {
+          color: cs.color,
+          weight: Number(cs.fontWeight),
+          borderBottom: cs.borderBottomWidth,
+          primary,
+        };
+      });
+      const unselected = await navItem(page, 'stats').evaluate((el) => ({
+        weight: Number(getComputedStyle(el).fontWeight),
+        borderBottom: getComputedStyle(el).borderBottomWidth,
+        borderBottomColor: getComputedStyle(el).borderBottomColor,
+      }));
+      expect(style.weight, `${width}px 选中标签应加粗`).toBeGreaterThan(unselected.weight);
+      expect(style.borderBottom, `${width}px 选中标签应有 3px 下划线`).toBe('3px');
+      expect(
+        unselected.borderBottomColor,
+        `${width}px 未选中标签的下划线应透明（不可见），实际：${unselected.borderBottomColor}`,
+      ).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+      expect(style.primary, `${width}px 应能读到主色令牌`).toBeTruthy();
+      expect(
+        style.color,
+        `${width}px 选中标签应用主色（期望 ${style.primary}，实际 ${style.color}）`,
+      ).toBe(style.primary);
+
+      expect(await overflowAt(page), `${width}px 桌面两层导航不该横向溢出`).toEqual([]);
+    });
+  }
+});
+
+/**
+ * 窄容器（<720px）把三个视图移到底部标签栏：固定在视口底、64px 高、选中项顶部 3px 主色线。
+ *
+ * 断言的是用户能感受到的三件事：底栏始终贴住视口底（滚动也不走）、内容不被它盖住
+ * （body 让出高度）、选中态在顶部而不是底部。不读内部视图变量。
+ */
+test.describe('窄容器底部标签栏', () => {
+  for (const width of [320, 390, 719] as const) {
+    test(`${width}px：三个视图固定在视口底，64px 高，选中项顶部 3px 主色线`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+
+      const bar = await boxOf(navBar(page));
+      const viewport = page.viewportSize()!;
+      expect(bar, `${width}px 应有底部标签栏`).not.toBeNull();
+      expect(
+        Math.abs(bar!.bottom - viewport.height),
+        `${width}px 底栏应贴住视口底（底栏 bottom=${bar!.bottom}，视口高 ${viewport.height}）`,
+      ).toBeLessThanOrEqual(1);
+      expect(bar!.height, `${width}px 底栏高应为 64px`).toBe(64);
+      expect(
+        await navBar(page).evaluate((el) => getComputedStyle(el).position),
+        `${width}px 底栏应是固定定位`,
+      ).toBe('fixed');
+
+      // 三个标签等分底栏、各自 ≥44px 高，且都在视口内
+      const tabs = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
+      for (const [index, box] of tabs.entries()) {
+        expect(box, `${width}px 底栏应有「${VIEWS[index]}」`).not.toBeNull();
+        expect(
+          box!.height,
+          `${width}px 底栏标签「${VIEWS[index]}」的点击区域应不小于 44px`,
+        ).toBeGreaterThanOrEqual(44);
+        expect(
+          sameRow(box!, tabs[0]!),
+          `${width}px 底栏标签「${VIEWS[index]}」应与其它标签同行`,
+        ).toBe(true);
+        expect(box!.right, `${width}px 底栏标签不该伸出视口`).toBeLessThanOrEqual(width);
+      }
+
+      // 选中项：顶部 3px 主色线；未选中项顶部线透明
+      const current = await navItem(page, 'practice').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          topWidth: cs.borderTopWidth,
+          topColor: cs.borderTopColor,
+          bottomWidth: cs.borderBottomWidth,
+          bottomColor: cs.borderBottomColor,
+          weight: Number(cs.fontWeight),
+        };
+      });
+      const other = await navItem(page, 'stats').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          topWidth: cs.borderTopWidth,
+          topColor: cs.borderTopColor,
+          weight: Number(cs.fontWeight),
+        };
+      });
+      expect(current.topWidth, `${width}px 选中项应有 3px 顶部线`).toBe('3px');
+      expect(
+        current.topColor,
+        `${width}px 选中项顶部线应是主色，实际：${current.topColor}`,
+      ).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+      expect(
+        other.topColor,
+        `${width}px 未选中项顶部线应透明，实际：${other.topColor}`,
+      ).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+      expect(current.weight, `${width}px 选中项应加粗`).toBeGreaterThan(other.weight);
+
+      // body 让出底栏高度：内容滚到底时最后一块不被底栏盖住
+      const clearance = await page.evaluate(() => ({
+        pad: parseFloat(getComputedStyle(document.body).paddingBottom),
+        hasSafeArea: getComputedStyle(document.body).paddingBottom.includes('env') ||
+          parseFloat(getComputedStyle(document.body).paddingBottom) >= 64,
+      }));
+      expect(
+        clearance.pad,
+        `${width}px body 应让出底栏高度，实际 padding-bottom=${clearance.pad}px`,
+      ).toBeGreaterThanOrEqual(64);
+
+      // 滚动到底：最后一个内容块（页脚）底边仍在底栏之上
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      const foot = await boxOf(page.locator('.foot'));
+      const barAfter = await boxOf(navBar(page));
+      expect(foot, `${width}px 应有页脚`).not.toBeNull();
+      expect(
+        foot!.bottom,
+        `${width}px 滚到底时页脚不该被底栏盖住（页脚底 ${foot!.bottom}，底栏顶 ${barAfter!.top}）`,
+      ).toBeLessThanOrEqual(barAfter!.top + 1);
+
+      // 底栏贴底不随内容走：继续滚也停在视口底
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(
+        (await boxOf(navBar(page)))!.bottom,
+        `${width}px 回到顶部后底栏仍应贴视口底`,
+      ).toBe(viewport.height);
+      expect(await overflowAt(page), `${width}px 底部标签栏不该横向溢出`).toEqual([]);
+    });
+  }
+
+  test('窄容器下三个视图仍可切换，且不出现桌面两层结构', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+
+    // 桌面第二层的横向标签行在窄容器里不再承载标签：三个按钮已移到底栏，
+    // 头部只剩品牌行与练习集选择器（选择器仍在页面流里，不被钉进底栏）。
+    const viewportHeight = page.viewportSize()!.height;
+    for (const view of VIEWS) {
+      const box = await boxOf(navItem(page, view));
+      expect(
+        box!.top,
+        `窄容器下标签「${view}」应在底栏（视口底附近），实际 top=${box!.top}`,
+      ).toBeGreaterThan(viewportHeight - 80);
+    }
+    const deckRow = await boxOf(page.locator('.deck-pick-row'));
+    expect(
+      deckRow!.top,
+      '练习集选择器不该被钉进底栏（窄屏仍要可达且不遮内容）',
+    ).toBeLessThan(viewportHeight - 80);
+
+    for (const view of VIEWS) {
+      await gotoView(page, view);
+      const box = await boxOf(navItem(page, view));
+      expect(
+        Math.abs(box!.bottom - page.viewportSize()!.height),
+        `切到「${view}」后该标签仍应在底栏里`,
+      ).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+test.describe('导航的布局与固定形制', () => {
   for (const width of WIDTHS) {
-    test(`英文界面在 ${width}px 下三项导航完整可见、不溢出，滚动后导航行贴顶`, async ({ page }) => {
+    test(`英文界面在 ${width}px 下三项导航完整可见、不溢出，滚动后仍可达`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await openApp(page, { storage: { [STORAGE.settings]: settings() } });
       await setLanguage(page, 'en');
@@ -443,55 +690,60 @@ test.describe('导航的布局与吸顶', () => {
       }
       expect(await overflowAt(page), `${width}px 英文界面首页横向溢出`).toEqual([]);
 
-      // 宽屏是一条整条固定的头部；窄屏主标头随内容滚走
+      // 宽屏：整条头部（两层）钉在视口顶；窄屏：三个视图改由底部标签栏承载
       const wide = width >= 768;
-      const navBox = await boxOf(navBar(page));
-      const titleBox = await boxOf(page.locator('#title'));
       if (wide) {
-        // 导航条自身永远是单行：整项折行只属于窄屏形制，宽屏下把「自由挑战」甩到第二行
-        // 会让点击位置错位（详见下面「显示答案」的回归用例）。
-        expect(navBox!.height, `${width}px 宽屏导航条应只有一行高`).toBeLessThanOrEqual(44);
-        const navBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
-        for (const [index, box] of navBoxes.entries()) {
+        // 第二层的三个标签始终同行：宽屏下把「自由挑战」甩到第二行会让点击位置错位
+        const tabBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
+        for (const [index, box] of tabBoxes.entries()) {
           expect(
-            sameRow(box!, navBoxes[0]!),
+            sameRow(box!, tabBoxes[0]!),
             `${width}px 宽屏的导航项「${VIEWS[index]}」应与「${VIEWS[0]}」在同一行`,
           ).toBe(true);
         }
-        // 一行放得下品牌、导航、语言与风格开关和累计统计时，整条头部只有一行；
-        // 宽度不够（英文界面 720~900）时第二行是右侧开关与累计统计，导航条不动。
-        if (width >= 1000) {
-          expect(
-            sameRow(navBox!, await boxOf(page.locator('#tally'))),
-            `宽屏品牌、导航与累计统计应在同一行`,
-          ).toBe(true);
-        }
-      } else {
-        expect(sameRow(navBox!, titleBox!), '窄屏导航行应独占一行').toBe(false);
+        // 第一层与第二层分开：品牌在上、标签在下，不再挤在同一行
+        const first = await boxOf(topRow(page));
+        const second = await boxOf(navRow(page));
+        expect(
+          second!.top,
+          `${width}px 第二层标签应在第一层品牌之下`,
+        ).toBeGreaterThanOrEqual(first!.bottom);
       }
 
       // 用一页足够长的统计把页面撑开，验证滚动后的固定形制
       await seedManyStats(page);
       await gotoView(page, 'stats');
       await scrollTo(page, 400);
-      const pinned = (await boxOf(navBar(page)))!.top;
-      expect(pinned, `${width}px 滚动后导航行应留在视口顶部`).toBeGreaterThanOrEqual(0);
-      expect(pinned, `${width}px 滚动后导航行应留在视口顶部`).toBeLessThanOrEqual(40);
-
-      // 再往下滚，导航行不该跟着走：它是钉住的，不是跟着内容滚
-      await scrollTo(page, 800);
-      expect(await scrollY(page), '统计视图应能继续往下滚').toBeGreaterThan(400);
-      expect(
-        (await boxOf(navBar(page)))!.top,
-        `${width}px 继续滚动时导航行应钉在原处`,
-      ).toBe(pinned);
 
       if (wide) {
+        // 宽屏：整条头部钉在视口顶，导航项仍在原处
+        const pinned = (await boxOf(navBar(page)))!.top;
+        expect(pinned, `${width}px 滚动后导航行应留在视口顶部附近`).toBeGreaterThanOrEqual(0);
+        expect(pinned, `${width}px 滚动后导航行应留在视口顶部附近`).toBeLessThanOrEqual(120);
+
+        await scrollTo(page, 800);
+        expect(await scrollY(page), '统计视图应能继续往下滚').toBeGreaterThan(400);
+        expect(
+          (await boxOf(navBar(page)))!.top,
+          `${width}px 继续滚动时导航行应钉在原处`,
+        ).toBe(pinned);
         await expect(page.locator('#title'), '宽屏整条头部固定，品牌仍应可见').toBeInViewport();
       } else {
-        await expect(page.locator('#title'), '窄屏主标头应随内容滚走').not.toBeInViewport();
-        await expect(page.locator('#tally'), '窄屏累计统计随主标头一起滚走').not.toBeInViewport();
+        // 窄屏：品牌随内容滚走，三个视图留在视口底部的标签栏里
+        await expect(page.locator('#title'), '窄屏品牌应随内容滚走').not.toBeInViewport();
+        await expect(page.locator('#tally'), '窄屏累计统计随品牌一起滚走').not.toBeInViewport();
+        const bar = (await boxOf(navBar(page)))!;
+        expect(
+          Math.abs(bar.bottom - page.viewportSize()!.height),
+          `${width}px 滚动后底栏仍应贴视口底（底栏 bottom=${bar.bottom}）`,
+        ).toBeLessThanOrEqual(1);
+        await scrollTo(page, 1200);
+        expect(
+          Math.abs((await boxOf(navBar(page)))!.bottom - page.viewportSize()!.height),
+          `${width}px 继续滚动时底栏不该跟着走`,
+        ).toBeLessThanOrEqual(1);
       }
+
       for (const view of VIEWS) {
         await expect(navItem(page, view), `滚动后导航项「${view}」仍应可见`).toBeInViewport();
       }
@@ -503,12 +755,12 @@ test.describe('导航的布局与吸顶', () => {
   /**
    * 回归：「显示答案」不该改变头部形制。
    *
-   * 答案页的累计统计从「尚未开始」变成「累计 N 题 · 正确率 P%」，头部可用宽度不够时
-   * 导航条会被挤成两行（练习/统计 一行、自由挑战 另一行），点错位置还会误切视图。
-   * 这里钉住两件事：三个导航项始终在同一行，且这一行与品牌、累计统计同处一排。
+   * 答案页的累计统计从「尚未开始」变成「累计 N 题 · 正确率 P%」，旧形制里这一长条
+   * 会把导航条挤成两行，点错位置还会误切视图。两层形制下品牌与统计在第一层、
+   * 标签在第二层，这里钉住：标签仍同行，且第一层仍承载品牌与累计统计。
    */
   for (const width of [1050, 1440] as const) {
-    test(`答完一题进入答案页后，${width}px 宽屏头部仍是一整行`, async ({ page }) => {
+    test(`答完一题进入答案页后，${width}px 宽屏头部仍是两层且标签同行`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
       await startRound(page);
@@ -517,34 +769,41 @@ test.describe('导航的布局与吸顶', () => {
       await submitAnswer(page, (await deckEntry(page, word)).a[0]);
       await expect(page.locator('#app .verdict'), '作答后应停在答案页').toBeVisible();
 
-      const navBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
-      for (const [index, box] of navBoxes.entries()) {
+      const tabBoxes = await Promise.all(VIEWS.map((view) => boxOf(navItem(page, view))));
+      for (const [index, box] of tabBoxes.entries()) {
         expect(
-          sameRow(box!, navBoxes[0]!),
+          sameRow(box!, tabBoxes[0]!),
           `${width}px 答案页的导航项「${VIEWS[index]}」应与「${VIEWS[0]}」在同一行：` +
-            `top=${box!.top}（首项 top=${navBoxes[0]!.top}）`,
+            `top=${box!.top}（首项 top=${tabBoxes[0]!.top}）`,
         ).toBe(true);
       }
 
-      const bar = await boxOf(navBar(page));
-      expect(bar!.height, `${width}px 答案页导航条应只有一行高`).toBeLessThanOrEqual(44);
-
+      // 第一层仍是品牌 + 累计统计 + 外观按钮那一层（统计变长也不会把标签挤走）
+      const first = (await boxOf(topRow(page)))!;
+      const tallyBox = (await boxOf(page.locator('#tally')))!;
       expect(
-        sameRow(bar!, (await boxOf(page.locator('#tally')))!),
-        `${width}px 答案页的累计统计应与导航条在同一行`,
+        sameRow(first, tallyBox),
+        `${width}px 答案页的累计统计仍应在第一层`,
       ).toBe(true);
+      expect(
+        (await boxOf(navRow(page)))!.top,
+        `${width}px 答案页标签仍在第二层（第一层之下）`,
+      ).toBeGreaterThanOrEqual(first.bottom);
       await expect(page.locator('#title'), `${width}px 答案页品牌仍应可见`).toBeInViewport();
     });
   }
 
-  test('容器窄到放不下英文标签时整项折行，不截断也不横向滚动', async ({ page }) => {
+  test('容器窄到 200px 时三个标签仍全在视口内且可点，不横向滚动', async ({ page }) => {
     await page.setViewportSize({ width: 200, height: 800 });
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     await setLanguage(page, 'en');
     await expectNavLabels(page, 'en');
 
-    const bar = await boxOf(navBar(page));
-    expect(bar!.height, '放不下时应折成多行，而不是把标签截掉').toBeGreaterThan(44);
+    // 底栏是固定 64px，折行会把标签顶出视口、点不到（ADR-0014 的硬约束）：
+    // 这里守的是「三个标签的上下边都在视口内」，只查左右会漏掉纵向溢出。
+    const bar = (await boxOf(navBar(page)))!;
+    expect(bar.height, '底栏高度应固定 64px').toBeGreaterThanOrEqual(64);
+    expect(bar.bottom, '底栏应贴住视口底部').toBeLessThanOrEqual(800);
 
     for (const view of VIEWS) {
       expect(
@@ -552,8 +811,11 @@ test.describe('导航的布局与吸顶', () => {
         `导航项「${view}」的文字被截断了`,
       ).toBe(true);
       const box = await boxOf(navItem(page, view));
-      expect(box!.height, `折行后「${view}」的点击区域仍应不小于 44px`).toBeGreaterThanOrEqual(44);
+      expect(box!.height, `「${view}」的点击区域仍应不小于 44px`).toBeGreaterThanOrEqual(44);
       expect(box!.right, `导航项「${view}」不该伸出视口`).toBeLessThanOrEqual(200);
+      expect(box!.top, `「${view}」的顶边应在视口内`).toBeGreaterThanOrEqual(0);
+      expect(box!.bottom, `「${view}」的底边应在视口内`).toBeLessThanOrEqual(800);
+      await expect(navItem(page, view), `「${view}」应可点`).toBeInViewport();
     }
     expect(await documentOverflow(page), '窄容器下页面仍不该横向滚动').toBeLessThanOrEqual(1);
   });

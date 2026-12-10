@@ -13,32 +13,51 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="brand">
-      <h1 id="title">读音练习</h1>
-      <p class="sub" id="sub">Kaishi 1.5k · 读音测试卡包</p>
-    </div>
-    <p class="tally" id="tally"></p>
-    <div class="deck-pick-row">
-      <label class="deck-pick" for="deck-select"><span id="deck-pick-label">练习集</span><select id="deck-select" data-deck-select aria-labelledby="deck-pick-label"></select></label>
-      <label class="content-pick" for="content-lang-select"><span id="content-pick-label">内容语言</span><select id="content-lang-select" data-content-lang-select aria-labelledby="content-pick-label"></select></label>
-    </div>
-    <nav class="nav-bar" id="nav" aria-label="视图 / Views">
-      <div class="nav-items">
-        <button type="button" class="nav-item" data-view="practice" aria-current="page">练习</button>
-        <button type="button" class="nav-item" data-view="stats">统计</button>
-        <button type="button" class="nav-item" data-view="challenge">自由挑战</button>
+    <div class="top-row" id="top-row">
+      <div class="brand">
+        <h1 id="title">读音练习</h1>
+        <p class="sub" id="sub">Kaishi 1.5k · 读音测试卡包</p>
       </div>
-      <div class="nav-tools" role="group" aria-label="界面开关 / Controls">
-        <button type="button" class="icon-btn theme-btn" id="theme-btn" data-theme-toggle aria-label="主题：跟随系统" title="点击切换到浅色">
-          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4h20v13H2zm2 2v9h16V6zM9 19h6v2H9z"/></svg>
-        </button>
-        <button type="button" class="icon-btn art-btn" id="art-btn" data-art-toggle aria-pressed="true" aria-label="视觉风格开关" title="风格：二次元">
-          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.7-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8zm-5 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>
-          <span class="sr-only">二次元风格</span>
-        </button>
-        <button type="button" class="icon-btn lang-btn" id="lang-btn" data-lang-toggle aria-label="界面语言：中文" title="点击切换到英文">中</button>
+      <p class="tally" id="tally"></p>
+      <button type="button" class="btn appearance-btn" id="appearance-btn" aria-expanded="false" aria-controls="appearance-menu">外观与语言</button>
+    </div>
+    <div class="nav-row" id="nav-row">
+      <nav class="nav-bar" id="nav" aria-label="视图 / Views">
+        <div class="nav-items">
+          <button type="button" class="nav-item" data-view="practice" aria-current="page">练习</button>
+          <button type="button" class="nav-item" data-view="stats">统计</button>
+          <button type="button" class="nav-item" data-view="challenge">自由挑战</button>
+        </div>
+      </nav>
+      <div class="deck-pick-row">
+        <label class="deck-pick" for="deck-select"><span id="deck-pick-label">练习集</span><select id="deck-select" data-deck-select aria-labelledby="deck-pick-label"></select></label>
+        <label class="content-pick" for="content-lang-select"><span id="content-pick-label">内容语言</span><select id="content-lang-select" data-content-lang-select aria-labelledby="content-pick-label"></select></label>
       </div>
-    </nav>
+    </div>
+    <div class="appearance-menu" id="appearance-menu" role="menu" aria-label="外观与语言" hidden>
+      <div class="seg-group" role="group" aria-labelledby="seg-art-label">
+        <span class="seg-group-label" id="seg-art-label">视觉风格</span>
+        <div class="seg-pill" role="radiogroup" aria-labelledby="seg-art-label">
+          <button type="button" role="radio" aria-checked="true" data-art-toggle="anime">二次元</button>
+          <button type="button" role="radio" aria-checked="false" data-art-toggle="paper">纸墨</button>
+        </div>
+      </div>
+      <div class="seg-group" role="group" aria-labelledby="seg-theme-label">
+        <span class="seg-group-label" id="seg-theme-label">主题</span>
+        <div class="seg-pill" role="radiogroup" aria-labelledby="seg-theme-label">
+          <button type="button" role="radio" aria-checked="true" data-theme-toggle="system">跟随系统</button>
+          <button type="button" role="radio" aria-checked="false" data-theme-toggle="light">浅色</button>
+          <button type="button" role="radio" aria-checked="false" data-theme-toggle="dark">深色</button>
+        </div>
+      </div>
+      <div class="seg-group" role="group" aria-labelledby="seg-lang-label">
+        <span class="seg-group-label" id="seg-lang-label">界面语言</span>
+        <div class="seg-pill" role="radiogroup" aria-labelledby="seg-lang-label">
+          <button type="button" role="radio" aria-checked="true" data-lang-toggle="zh">中文</button>
+          <button type="button" role="radio" aria-checked="false" data-lang-toggle="en">English</button>
+        </div>
+      </div>
+    </div>
   </header>
   <main id="app"></main>
   <footer class="foot">
@@ -46,6 +65,7 @@
       <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
       <span id="gh-text">在 GitHub 上查看源码</span>
     </a>
+    <nav class="foot-res" aria-label="相关资源"></nav>
   </footer>
   <p id="live" class="sr-only" role="status" aria-live="polite"></p>
 </div>

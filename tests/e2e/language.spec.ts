@@ -1,7 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
   openApp,
-  langToggle,
+  appearanceButton,
+  openAppearanceMenu,
+  segOption,
   setLanguage,
   uiStrings,
   cjkStrings,
@@ -30,42 +32,47 @@ import {
 } from './helpers/quiz';
 
 test.describe('语言开关', () => {
-  test('语言区只有一枚图标按钮，中/A 显示当前语言且点击循环切换', async ({ page }) => {
+  test('界面语言在「外观与语言」菜单里直接选，中英各一项且当前项选中', async ({ page }) => {
     await openApp(page);
-    const button = page.locator('[data-lang-toggle]');
+    await openAppearanceMenu(page);
 
-    await expect(button, '导航语言区应只有一枚按钮').toHaveCount(1);
-    await expect(page.locator('[data-lang]'), '不应再有「中 / A」两态分段按钮').toHaveCount(0);
-    await expect(button, '中文态可见字形应为「中」').toHaveText('中');
-    await expect(button, '不应保留两态按钮的 aria-pressed').not.toHaveAttribute('aria-pressed');
-    const glyphSize = await button.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-    expect(glyphSize, `字形应与图标一致（18–20px），实际：${glyphSize}px`).toBeGreaterThanOrEqual(18);
-    expect(glyphSize, `字形应小到与图标一致（18–20px），实际：${glyphSize}px`).toBeLessThanOrEqual(20);
-    await expect(button, '中文态可读名称应说明当前语言').toHaveAttribute('aria-label', '界面语言：中文');
-    await expect(button, '中文态提示应说明点击动作').toHaveAttribute('title', '点击切换到英文');
+    // 界面语言组里正好两枚选项，中文当前选中
+    const options = page.locator('#appearance-menu [data-lang-toggle]');
+    await expect(options, '界面语言组应有两枚选项').toHaveCount(2);
+    await expect(options.nth(0), '第一项应是中文').toHaveText('中文');
+    await expect(options.nth(1), '第二项应是 English').toHaveText('English');
+    await expect(options.nth(0), '中文态应选中中文').toHaveAttribute('aria-checked', 'true');
+    await expect(options.nth(1), '中文态不该选中 English').toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
 
-    await button.click();
-
+    // 直接选 English：一步到位，不是点一下循环
+    await segOption(page, 'lang', 'en').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(button, '英文态可见字形应为「A」').toHaveText('A');
-    await expect(button, '英文态可读名称应用英文说明当前语言').toHaveAttribute(
-      'aria-label',
-      'Interface language: English',
-    );
-    await expect(button, '英文态提示应用英文说明点击动作').toHaveAttribute(
-      'title',
-      'Click to switch to Chinese',
-    );
     await expect(page.getByRole('heading', { name: 'Reading Practice' })).toBeVisible();
     await expect(page).toHaveTitle('Kaishi Reading Practice');
 
-    await button.click();
+    // 再打开菜单：English 选中、中文未选中，按钮名也是英文
+    await openAppearanceMenu(page);
+    await expect(segOption(page, 'lang', 'en')).toHaveAttribute('aria-checked', 'true');
+    await expect(segOption(page, 'lang', 'zh')).toHaveAttribute('aria-checked', 'false');
+    await expect(appearanceButton(page), '按钮名应跟随界面语言').toHaveText(
+      'Appearance and language',
+    );
 
+    // 直接选回中文
+    await segOption(page, 'lang', 'zh').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
-    await expect(button, '再次点击应回到中文字形').toHaveText('中');
     await expect(page.getByRole('heading', { name: '读音练习' })).toBeVisible();
     await expect(page).toHaveTitle('Kaishi 读音练习');
+  });
+
+  test('语言选项在英文界面下仍写「中文」，不随界面语言翻译自身', async ({ page }) => {
+    await openApp(page);
+    await setLanguage(page, 'en');
+    await openAppearanceMenu(page);
+    // 语言名用各自的写法：中文在英文界面里仍是「中文」，English 仍是 English
+    await expect(page.locator('#appearance-menu [data-lang-toggle="zh"]')).toHaveText('中文');
+    await expect(page.locator('#appearance-menu [data-lang-toggle="en"]')).toHaveText('English');
   });
 
   test('英文模式下首页、设置、提示、页脚与累计行全部英文', async ({ page }) => {
@@ -320,10 +327,13 @@ test.describe('语言选择的记忆', () => {
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: 'Reading Practice' })).toBeVisible();
-    await expect(langToggle(page), '刷新后字形应仍是英文态的「A」').toHaveText('A');
-    await expect(langToggle(page), '刷新后可读名称应是英文').toHaveAttribute(
-      'aria-label',
-      'Interface language: English',
+    await openAppearanceMenu(page);
+    await expect(
+      segOption(page, 'lang', 'en'),
+      '刷新后英文选项应选中',
+    ).toHaveAttribute('aria-checked', 'true');
+    await expect(appearanceButton(page), '刷新后按钮名应是英文').toHaveText(
+      'Appearance and language',
     );
   });
 

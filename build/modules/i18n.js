@@ -5,17 +5,21 @@ import {$, esc} from './util.js';
 import {LANG, CONTENT_LANG, write} from './state.js';
 import {CONTENT_LANGS} from './deck.js';
 
+// 主题取值 → 文案键的唯一映射：界面文案与主题层都从这里取，避免两份手工副本（R1）
+export const THEME_LABEL_KEY = {system: 'themeOptSystem', light: 'themeOptLight', dark: 'themeOptDark'};
+
 // ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
 export const I18N = {
   zh: {
-    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包', artLabel:'视觉风格开关', artName:'二次元风格',
-    // 导航条三个图标开关的可读名称与提示；主题名随三态变化
-    themeSystem:'主题：跟随系统', themeLight:'主题：浅色', themeDark:'主题：深色',
-    themeNextSystem:'点击切换到跟随系统', themeNextLight:'点击切换到浅色', themeNextDark:'点击切换到深色',
-    artTitle:'切换视觉风格',
-    // 语言单按钮：可读名称说当前界面语言，提示说下一次点击切到哪种语言
-    langZhLabel:'界面语言：中文', langEnLabel:'界面语言：英文',
-    langZhTitle:'点击切换到中文', langEnTitle:'点击切换到英文',
+    title:'Kaishi 读音练习', h1:'读音练习', sub:'Kaishi 1.5k · 读音测试卡包',
+    // 外观与语言菜单：一个按钮打开，里面三组单选分段控件（视觉风格 / 主题 / 界面语言）
+    appearanceLabel:'外观与语言', appearanceArt:'视觉风格', appearanceTheme:'主题', appearanceLang:'界面语言',
+    // 按钮的可读名称带上当前主题态（视觉上按钮只写「外观与语言」）
+    appearanceState:'外观与语言，当前主题：{theme}',
+    // 三组的分段选项文案：菜单里只写取值名，组名已经说了是哪一组
+    artAnime:'二次元', artPaper:'纸墨',
+    themeOptSystem:'跟随系统', themeOptLight:'浅色', themeOptDark:'深色',
+    langZh:'中文', langEn:'English',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
     deckPick:'练习集', deckSample:'（样本）',
@@ -30,6 +34,8 @@ export const I18N = {
     howTip:'输入 {s} 跳过、{d} 本轮不再出现；进度会自动保存，刷新后可继续。',
     githubLink:'在 GitHub 上查看源码',
     githubLabel:'在 GitHub 上查看源码（在新标签页打开）',
+    // 页脚「相关资源」槽位的可读名称；槽位内容由维护者后续添加，不在此编造链接
+    footResources:'相关资源',
     scopeLegend:'词条范围',
     scopeKanji:'只含汉字的词（去掉纯假名词条）',
     scopeRead:'读音不超过 3 个',
@@ -120,12 +126,12 @@ export const I18N = {
     chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
   },
   en: {
-    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck', artLabel:'Visual style', artName:'Anime style',
-    themeSystem:'Theme: System', themeLight:'Theme: Light', themeDark:'Theme: Dark',
-    themeNextSystem:'Click to switch to System', themeNextLight:'Click to switch to Light', themeNextDark:'Click to switch to Dark',
-    artTitle:'Switch visual style',
-    langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
-    langZhTitle:'Click to switch to Chinese', langEnTitle:'Click to switch to English',
+    title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck',
+    appearanceLabel:'Appearance and language', appearanceArt:'Visual style', appearanceTheme:'Theme', appearanceLang:'Interface language',
+    appearanceState:'Appearance and language, current theme: {theme}',
+    artAnime:'Anime', artPaper:'Paper',
+    themeOptSystem:'System', themeOptLight:'Light', themeOptDark:'Dark',
+    langZh:'中文', langEn:'English',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
     deckPick:'Deck', deckSample:' (sample)',
     contentLangLabel:'Content language', contentLangSC:'Simplified Chinese',
@@ -139,6 +145,7 @@ export const I18N = {
     howTip:'Type {s} to skip, or {d} to drop a word for this round. Progress is saved automatically, so a refresh picks up where you left off.',
     githubLink:'View source on GitHub',
     githubLabel:'View source on GitHub (opens in a new tab)',
+    footResources:'Related resources',
     scopeLegend:'Deck scope',
     scopeKanji:'Only words that contain kanji (drop kana-only entries)',
     scopeRead:'At most 3 readings',
@@ -295,18 +302,42 @@ export function applyLang(){
   // 内容语言选择器的标签随界面语言本地化；选项内容由渲染层按声明重绘
   const clLabel = $('#content-pick-label');
   if (clLabel) clLabel.textContent = msg('contentLangLabel');
-  // 单枚语言按钮：可见字形、可读名称与提示都描述当前界面语言，提示兼说下一次点击的动作
-  const langBtn = $('#lang-btn');
-  if (langBtn) {
-    const zh = LANG === 'zh';
-    langBtn.textContent = zh ? '中' : 'A';
-    langBtn.setAttribute('aria-label', msg(zh ? 'langZhLabel' : 'langEnLabel'));
-    langBtn.setAttribute('title', msg(zh ? 'langEnTitle' : 'langZhTitle'));
+  // 外观与语言菜单：按钮名、三组组名与九个选项文案都跟随界面语言。
+  // 选项的选中态由主题层与流程层写入 aria-checked，这里只管文字。
+  const appearanceBtn = $('#appearance-btn');
+  if (appearanceBtn) appearanceBtn.textContent = msg('appearanceLabel');
+  // 菜单容器自身也是可读名称的来源：它不在按钮内部，光改按钮文字不会更新它
+  const appearanceMenu = $('#appearance-menu');
+  if (appearanceMenu) appearanceMenu.setAttribute('aria-label', msg('appearanceLabel'));
+  const segLabels = {art: 'appearanceArt', theme: 'appearanceTheme', lang: 'appearanceLang'};
+  for (const group in segLabels) {
+    const el = $('#seg-' + group + '-label');
+    if (el) el.textContent = msg(segLabels[group]);
+  }
+  // 三组选项：视觉风格两态、主题三态、界面语言两态
+  const segText = {
+    'data-art-toggle': {anime: 'artAnime', paper: 'artPaper'},
+    'data-theme-toggle': THEME_LABEL_KEY,
+    'data-lang-toggle': {zh: 'langZh', en: 'langEn'},
+  };
+  for (const attr in segText) {
+    for (const b of document.querySelectorAll('[' + attr + ']')) {
+      const key = segText[attr][b.getAttribute(attr)];
+      if (key) b.textContent = msg(key);
+    }
+  }
+  // 当前界面语言的两态按钮：可读名称说明「现在是哪种语言」，选中态即该语言的选项
+  for (const b of document.querySelectorAll('[data-lang-toggle]')) {
+    const isCurrent = b.getAttribute('data-lang-toggle') === LANG;
+    b.setAttribute('aria-checked', String(isCurrent));
   }
   // 页脚在 #app 之外，切视图不会重绘它；语言切换时在这里单独更新
   const gh = $('#gh-link'), ghText = $('#gh-text');
   gh.setAttribute('aria-label', msg('githubLabel'));
   ghText.textContent = msg('githubLink');
+  // 「相关资源」槽位的可读名称也随界面语言走（槽位本身保持为空）
+  const footRes = document.querySelector('.foot-res');
+  if (footRes) footRes.setAttribute('aria-label', msg('footResources'));
   // 导航条文案由渲染层的 draw() 重绘（renderNav 在此调用会形成 i18n ↔ render 环）
 }
 
@@ -315,8 +346,4 @@ export function setLang(lang){
   if (lang !== 'zh' && lang !== 'en') return;
   if (lang !== LANG) write.lang(lang);
   applyLang();
-}
-// 语言开关是循环按钮：点一次按当前界面语言取反，与主题/风格开关的循环钩子同名同形
-export function cycleLang(){
-  setLang(LANG === 'zh' ? 'en' : 'zh');
 }
