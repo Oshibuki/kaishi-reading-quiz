@@ -361,18 +361,46 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .review-words>li{border-top:1px solid var(--outline-variant);padding:8px 0}
 .review-row{display:flex;align-items:center;gap:12px}
 .review-list .review-word{display:inline;margin:0;color:var(--on-surface);font-family:var(--font-ja);font-size:var(--type-body);line-height:1.5;font-weight:400}
+/* 清单词条的假名 ruby（§4.6.3）：假名标在汉字上方，约 1/3 字号、弱化前景，
+   与判定页题头 ruby 同一形态；纯假名词头没有 ruby，不受影响。 */
+.review-word ruby{ruby-position:over}
+.review-word rt{font-size:.72em;font-weight:400;color:var(--on-surface-variant);letter-spacing:.04em;font-family:var(--font-zh)}
 /* 到期标记靠行尾：只做提示，字号小一档但仍用正文色族的弱化色 */
 .review-list .review-due{display:inline;margin:0 0 0 auto;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;font-variant-numeric:tabular-nums}
 .review-none{margin:0 0 8px}
 .review-none,#review-list-title,.review-word,.review-group-sum{overflow-wrap:anywhere}
 .srch{margin:12px 0 0}
 .srch input{font:inherit;font-size:var(--type-body);min-height:56px;width:100%;max-width:100%;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 16px}
+/* #93 统计页改版（DESIGN §4.6）：区块自上而下是错词复习（强调卡）、累计/本轮数字块、
+   待复习清单、词条掌握度、清空统计。数字块与区块标题是这一页自己的形态，
+   既有 .cards / .card / .chart 不动（图表区块按 §4.6 注记保持原样）。 */
+.stats-nums{margin:0 0 24px}
+.stats-h{font-size:var(--type-subtitle);line-height:28px;font-weight:700;margin:0 0 8px;color:var(--on-surface)}
+.stats-cards{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.stats-mastery-top{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap}
+.stats-mastery .srch{margin:0;flex:1 1 220px;max-width:320px}
+.stats-mastery-note{margin:8px 0 0}
+/* 翻页行：说明在左、控件在右；极窄时整体折行，不撑出横向滚动 */
+.pager .pager-nums{display:flex;align-items:center;gap:12px;margin-left:auto;flex-wrap:wrap}
+/* 词条列的假名 ruby：与清单同款，假名弱化标在词头上方（§4.6.4 表与窄屏卡片都用） */
+.tbl th[scope=row] ruby{ruby-position:over}
+.tbl th[scope=row] rt{font-size:.6em;font-weight:400;color:var(--on-surface-variant);font-family:var(--font-zh)}
+/* 最近结果的文字徽章（§4.6.4）：文字 + ✓/✗ 图标形状给出判定，颜色只是加强通道——
+   四主题里 --error 与 --primary 同为强调色，徽章靠文字与图标区分答对/答错。
+   底色取角色层混合，与卡片表面的边界对比在四组合下都 ≥3:1。 */
+.stats-chip{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 10px;border:1px solid color-mix(in srgb,var(--primary) 35%,var(--surface-card));border-radius:var(--shape-full);font-size:var(--type-label);line-height:20px;font-weight:500;white-space:nowrap;background:color-mix(in srgb,var(--primary) 12%,var(--surface-card));color:var(--primary)}
+.stats-chip.bad{border-color:color-mix(in srgb,var(--error) 35%,var(--surface-card));background:color-mix(in srgb,var(--error) 12%,var(--surface-card));color:var(--error)}
+.stats-chip i{font-style:normal;font-weight:700}
+.stats-clear{margin:24px 0 0}
+.stats-clear .confirm{margin:0}
+/* 清空统计危险按钮沿用 .btn.btn-danger（#88 基础件），这里不再重复声明颜色。 */
 .tbl-wrap{margin:12px 0 0;overflow-x:auto}
 .tbl{width:100%;margin:0;border-collapse:collapse;table-layout:fixed;min-width:28em}
 .tbl th,.tbl td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--outline-variant);font-size:var(--type-label);line-height:20px;overflow-wrap:anywhere}
 .tbl thead th{color:var(--on-surface-variant);font-size:var(--type-caption);line-height:16px;font-weight:500;border-bottom-width:1px}
 .tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:4.2em}
-.tbl td.last,.tbl th.last{width:5.2em}
+/* 「最近结果」列要放得下「✓ 答对」徽章不换行 */
+.tbl td.last,.tbl th.last{width:6.4em}
 .pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 .confirm{margin-top:16px;padding:16px;border:1px solid var(--error);border-radius:var(--shape-md);background:var(--surface-card)}
 .confirm .hint{margin:0}
@@ -381,10 +409,36 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ch-cond{flex-wrap:wrap;row-gap:8px}
 /* 限定到数字输入框：表格里的 th.num / td.num 也带 num 类，不能被输入框样式命中 */
 input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;text-align:right;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 12px;font-variant-numeric:tabular-nums}
-.chal select{font:inherit;font-size:var(--type-body);min-height:48px;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 12px}
 /* 表单控件聚焦：边框变 2dp 主色，替代默认 outline */
-.srch input:focus-visible,input.num:focus-visible,.chal select:focus-visible{outline:none;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+.srch input:focus-visible,input.num:focus-visible{outline:none;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
 .ch-time{font-variant-numeric:tabular-nums}
+/* ---- 自由挑战改版（#94）：条件卡片、禁用变灰、进行中的顶部与危险按钮、结算说明 ----
+   选择器全部限定在 .ch-* / #ch-opts / #ch-done / 挑战专属 data-act，只引用角色层令牌。 */
+/* 未勾选的结束条件：输入框禁用 + 变灰（底色回到页面表面，文字取弱化前景） */
+#ch-opts input.num:disabled{background:var(--surface);color:var(--on-surface-variant);border-color:var(--outline-variant);cursor:not-allowed;opacity:1}
+.ch-title{margin:0 0 4px}
+.ch-lede{margin-top:0}
+/* 条件行：数字输入与单位贴在一起（如「90% 结束」），整行仍可折行 */
+.ch-cond-num{display:inline-flex;align-items:center;gap:8px}
+/* 进行中顶部：已答/答对靠左，倒计时靠右且加重，窄容器折行 */
+.ch-run-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;margin:8px 0 0}
+.ch-run-top .ch-time{font-size:var(--type-body);font-weight:700;color:var(--on-surface)}
+/* 「结束挑战」在判定页沿用危险描边（HTML 在 practice 侧，选择器只命中挑战动作） */
+.answer .nav [data-act="ch-end"]{color:var(--error);border-color:var(--error)}
+.ch-end-line{margin:16px 0 0}
+.ch-note{margin:16px 0 0}
+/* 底部固定操作栏：给固定栏让出高度；窄容器还要再让出视图标签栏（沿用 #opts 的口径） */
+body:has(#ch-opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+@container (max-width:719px){
+  body:has(#ch-opts) .wrap{padding-bottom:calc(152px + env(safe-area-inset-bottom,0px))}
+}
+/* ≥1024：挑战设置页与练习设置页同样加宽成两列（结束条件 + 词条范围） */
+@container (min-width:1024px){
+  body:has(#ch-opts) .wrap{max-width:960px}
+  #ch-opts{display:grid;grid-template-columns:1fr 1fr;gap:24px 32px;align-items:stretch}
+  #ch-opts>.opt-card{margin:0;display:flex;flex-direction:column}
+  #ch-opts>.action-bar{grid-column:1/-1}
+}
 /* 英文文案比中文长，允许在任意位置断行，避免窄屏横向溢出 */
 .lede,.how,.mean,.note,.sent-zh,.sent,.hint,.nade-hint,.nade-note,.readline,.meta,.sum-h,.missed li,.prompt,.tally,.btn,.link,.card span,.tbl th,.tbl td,.nav-item,.brand,#app{overflow-wrap:anywhere}
 /* 正文行长上限：68ch 约等于 34 个汉字，英文也不会超过 80 字符 */
@@ -482,8 +536,10 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
   .answer > .nav{grid-area:nav;align-self:start;margin-top:24px}
 }
 
-/* 窄屏统计：表格改成堆叠列表，从 data-label 取列名，避免 6 列横向滚动 */
-@media (max-width:600px){
+/* 窄屏统计（§4.6.4 / #93）：表格改成堆叠卡片列表，从 data-label 取列名，
+   避免横向滚动。断点按改版口径走容器查询（719px，与底栏同一形制判定），
+   容器挂在 html 上（见文件头）：分栏或窄于视口的宿主同样得到卡片形制。 */
+@container (max-width:719px){
   .tbl-wrap{overflow:visible}
   .tbl{min-width:0;table-layout:auto}
   .tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%)}
@@ -494,4 +550,58 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
   .tbl td{display:flex;justify-content:space-between;gap:16px;padding:4px 0}
   .tbl td::before{content:attr(data-label);color:var(--on-surface-variant);font-size:var(--type-caption);line-height:20px}
   .tbl td.num,.tbl td.last{text-align:right;width:auto}
+}
+
+/* ---- 练习结算页改版（#92 §4.5）：首次答对率进度条 + 四数字块 + 需要再看的词 + 底部操作 ----
+    只引用角色层令牌；响应式用容器查询（@container），不是媒体查询。 */
+/* 首次答对率进度条：role="img"，文字说明 .done-rate-text 与可见数字一起承担语义，
+   不把「答对率」只放在颜色上。轨道与填充沿用 .bar 的令牌。 */
+.done-rate{margin:12px 0 4px}
+.done-rate-track{height:10px;border-radius:var(--shape-full);background:var(--outline-variant);overflow:hidden}
+.done-rate-fill{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.done-rate-text{margin:8px 0 0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;font-variant-numeric:tabular-nums}
+/* 四个数字块沿用 .cards 网格；窄容器两列。.card 里的 b 已是大数字。 */
+.done-nums{margin:16px 0 0}
+/* 需要再看的词：卡片容器，标题报数量，列表行与错词深链沿用 .link/.icon 触控。 */
+.done-missed{margin:24px 0 0;padding:20px 24px}
+[data-ui-theme^=paper] .done-missed{border-radius:var(--shape-xs)}
+.done-missed-title{font-size:var(--type-subtitle);line-height:28px;font-weight:700;margin:0;color:var(--on-surface)}
+.done-missed-note{margin:4px 0 8px;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.done-missed-list{list-style:none;margin:0;padding:0}
+/* 结算页的例句入口：这是错词行里唯一可点的去向，弱化成行尾小字会让它看似不存在。
+   给描边胶囊 + 44px 触控，与内容块同侧排列（不推到行尾孤悬）。 */
+.done-row .nade{flex:none;margin-left:0;min-height:44px;padding:0 14px;border:1px solid var(--outline);border-radius:var(--shape-pill);display:inline-flex;align-items:center;gap:6px;font-size:var(--type-label);color:var(--primary);text-decoration:none}
+.done-row .nade:hover{background:color-mix(in srgb,var(--primary) 8%,transparent)}
+/* 错词行：内容块占满中间，例句链接紧跟在内容之后，不被 justify 推到行尾孤悬；
+   窄屏换行时链接与内容左对齐，仍是一眼可见的入口。 */
+.done-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--outline-variant)}
+.done-missed-list .done-row:first-child{border-top:0}
+.done-body{flex:1 1 auto;min-width:0}
+.done-head{font-family:var(--font-ja);font-size:var(--type-reading);font-weight:700;line-height:1.3}
+.done-head ruby{ruby-position:over}
+.done-head rt{font-size:.4em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
+.done-mean{margin:2px 0 0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.done-typed{color:var(--on-surface)}
+.done-typed span{font-family:var(--font-ja)}
+/* 窄容器：四个数字块两列，需要再看的词行折行（播放键 + 正文 + 深链各自成段） */
+@container (max-width:719px){
+  .done-nums{grid-template-columns:1fr 1fr}
+  .done-missed{padding:16px}
+  .done-row{flex-wrap:wrap}
+}
+/* 操作：桌面在文档流内右对齐（次要「返回设置」在前、主操作「再练一轮」在后）；
+   窄容器固定在屏幕底部，抬到底部标签栏（64px）之上——与设置页 .action-bar 同一抬升口径。 */
+.done-bar{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:24px}
+@container (max-width:719px){
+  .done-bar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:9;
+    max-width:760px;margin:0 auto;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));
+    background:var(--surface-card);border-top:1px solid var(--outline-variant)}
+  .done-bar .btn{flex:1}
+  /* 预留 = 固定操作栏（约 68px）+ 底部标签栏 64px + 余量，按实测算而不是拍一个大数，
+     否则滚到底会多出一大片空白。 */
+  /* 预留要能让「需要再看的词」最后一行完整滚到固定栏上方：
+     固定操作栏(~68) + 标签栏 64 + 错词行高(44 入口 + 内边距) + 余量。 */
+  body:has(.done) .wrap{padding-bottom:calc(200px + env(safe-area-inset-bottom,0px))}
+  /* 结算页底部不再叠 .foot 的 48px 上外边距：固定栏已经在下方，再加只是空白 */
+  body:has(.done) .foot{margin-top:16px}
 }

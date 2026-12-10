@@ -126,9 +126,9 @@ test.describe('Nadeshiko 例句深链', () => {
     }
 
     await expectDone(page);
-    const links = page.locator('#app .missed .nade');
+    const links = page.locator('#app .done-missed-list .nade');
     await expect(links, '错词行应有例句链接').toHaveCount(1);
     await expect(links.first()).toHaveAttribute('href', nadeUrl('zh', wrongWord));
-    await expect(links.first()).toHaveText('更多例句');
+    await expect(links.first()).toHaveText('更多例句 ↗');
   });
 });

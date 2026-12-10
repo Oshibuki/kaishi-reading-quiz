@@ -4,7 +4,7 @@
 import {$, esc, plain, hira} from './util.js';
 import {toRomaji, diffOps, diffSegments, diffSides, errType, closestReading} from './kana.js';
 import {LANG, CONTENT_LANG, S, view, phase, total, Q, cur, missed, firstOk, inReview, rev, revPhase,
-  cardShown, resultShown, askRestart} from './state.js';
+  roundSkip, roundRedo, missedTyped, cardShown, resultShown, askRestart} from './state.js';
 import {msg, fmt, countText, DASH, senseEn, senseMeaning, senseNotes, senseSentenceMeaning,
   sensePos, headText} from './i18n.js';
 import {noJaVoice} from './audio.js';
@@ -158,6 +158,17 @@ function fixHTML(){
 // ---- 设置页：标题 + 续玩卡 + 两张选项卡（胶囊分段控件）+ 底部固定操作栏。
 // 选项仍是原生 input：表单读取（onSettingsForm）与键盘语义都不变，只在样式上把
 // 单选做成胶囊、选中项实心主色。复选框（词条范围、自动朗读）本来就是多选，保持原生。
+// 词条范围卡片（#94）：练习与挑战的设置页共用同一份标记——范围只有 S 一个来源，
+// 两个表单的 change 处理都写回 write.settings，不各存一份副本（R1）。
+export function scopeCardHTML(n){
+  return `<fieldset class="opt-card ch-scope" data-scope-card>
+    <legend>${msg('scopeLegend')}</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
+    <p class="hint">${fmt('scopeHint', {n})}</p>
+  </fieldset>`;
+}
 export function homeHTML(){
   const n = pool(S).length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label class="seg-opt"><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}><span>${text}</span></label>`;
@@ -188,13 +199,7 @@ ${Q.length ? (askRestart ? `<section class="card-emph resume-card resume-confirm
   </div>
 </section>`) : ''}
 <form id="opts">
-  <fieldset class="opt-card">
-    <legend>${msg('scopeLegend')}</legend>
-    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
-    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
-    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
-    <p class="hint">${fmt('scopeHint', {n})}</p>
-  </fieldset>
+  ${scopeCardHTML(n)}
   <fieldset class="opt-card">
     <legend>${msg('setupLegend')}</legend>
     ${seg('orderLabel', 'order', radio('order','freq',msg('orderFreq')) + radio('order','rand',msg('orderRand')))}
@@ -344,20 +349,60 @@ export function answerHTML(chTop){
 </section>`;
 }
 
-// ---- 结算页
+// ---- 结算页（#92 §4.5）：本轮结束 + 首次答对率进度条 + 四个数字块 + 需要再看的词 + 操作。
 export function doneHTML(){
-  const en = LANG === 'en', gap = en ? ' · ' : '　';
-  const meaning = d => CONTENT_LANG === 'en' ? (senseMeaning(d, 0) || DASH) : senseMeaning(d, 0);
+  // 复习结算（§4.7 ReviewSummary）：标题「复习完成」+ 摘要句 + 答对/答错两个数字块
+  // + 一句去向说明；判定结论仍由朱印口径承载（ADR-0017），这里只有文字与数字。
   if (inReview()) return `<section>
   <h2 class="head sm">${msg('reviewDoneTitle')}</h2>
   <p class="lede">${fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad})}</p>
+  <ul class="cards review-done-cards">
+    <li class="card" data-review-done="ok"><b>${rev.ok}</b><span>${msg('masteryOk')}</span></li>
+    <li class="card" data-review-done="bad"><b>${rev.bad}</b><span>${msg('masteryBad')}</span></li>
+  </ul>
+  <p class="hint" data-review="done-note">${msg('reviewDoneNote')}</p>
   <div class="nav"><button class="btn primary" type="button" data-act="review-back">${msg('reviewBack')}</button></div>
 </section>`;
-  const list = missed.map(d => `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning(d)}</span>${gap}${nadeHTML(d, true)}</li>`).join('');
-  return `<section>
+  const meaning = d => CONTENT_LANG === 'en' ? (senseMeaning(d, 0) || DASH) : senseMeaning(d, 0);
+  // 首次答对率：0 题时 0%，避免除零；文案是 progress 条的可见文字说明（不只靠颜色）
+  const pct = total ? Math.round(firstOk * 100 / total) : 0;
+  const rateLabel = fmt('doneRate', {p: pct});
+  // 四个数字块：本轮题数 / 首次答对 / 跳过 / 错词重做（窄屏两列，.done-nums 网格）
+  const num = (k, v, label) => `<li class="card done-num" data-done="${k}"><b>${v}</b><span>${label}</span></li>`;
+  // 需要再看的词：播放按钮 + 带假名的词头 + 释义 + 「你打的」+ 右侧 Nadeshiko 深链。
+  // 每行的播放按钮复用 .icon 的 44px 触控与 .btn 键盘语义；点它读首义项录音键，
+  // 与待复习清单的 rev-play 同一条录音路径（flow.onAct 里的 play 只读判定页当前卡）。
+  const typedText = d => missedTyped[canon(d.w)];
+  const list = missed.map(d => {
+    const typed = typedText(d);
+    const mean = meaning(d) || DASH;
+    const typedPart = typed ? `<p class="done-typed" data-done-typed="${esc(typed)}">${fmt('doneTyped', {t: `<span lang="ja">${esc(typed)}</span>`})}</p>` : '';
+    return `<li class="done-row">
+  <button class="icon" type="button" data-act="done-play" data-w="${esc(d.w)}" aria-label="${msg('playReading')}">▶</button>
+  <div class="done-body">
+    <div class="done-head" lang="ja">${headRubyHTML(d)}</div>
+    <p class="done-mean">${esc(mean)}</p>
+    ${typedPart}
+  </div>
+  ${nadeHTML(d, true)}
+</li>`;
+  }).join('');
+  const missedBlock = missed.length
+    ? `<section class="card done-missed" aria-labelledby="done-missed-title">
+  <h3 class="done-missed-title" id="done-missed-title">${fmt('doneMissedTitle', {n: missed.length})}</h3>
+  <p class="done-missed-note">${msg('doneMissedNote')}</p>
+  <ol class="done-missed-list">${list}</ol>
+</section>`
+    : `<p class="lede" data-done="all-ok">${msg('allFirstOk')}</p>`;
+  return `<section class="done">
   <h2 class="head sm">${msg('doneTitle')}</h2>
   <p class="lede">${fmt('doneSummary', {n: total, k: firstOk})}</p>
-  ${missed.length ? `<h3 class="sum-h">${msg('reviewHeading')}</h3><ol class="missed">${list}</ol>` : `<p class="lede">${msg('allFirstOk')}</p>`}
-  <div class="nav"><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button></div>
+  <div class="done-rate" role="img" aria-label="${esc(rateLabel)}">
+    <div class="done-rate-track"><i class="done-rate-fill" style="width:${pct}%"></i></div>
+    <p class="done-rate-text">${rateLabel}</p>
+  </div>
+  <ul class="cards done-nums">${num('total', total, msg('statsRoundTotal'))}${num('first-ok', firstOk, msg('statsRoundFirstOk'))}${num('skip', roundSkip, msg('statsRoundSkip'))}${num('redo', roundRedo, msg('statsRoundRedo'))}</ul>
+  ${missedBlock}
+  <div class="nav done-bar"><button class="btn" type="button" data-act="home">${msg('backToSettings')}</button><button class="btn primary" type="button" data-act="start">${msg('practiceAgain')}</button></div>
 </section>`;
 }

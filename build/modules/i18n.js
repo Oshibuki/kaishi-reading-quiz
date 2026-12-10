@@ -81,7 +81,7 @@ export const I18N = {
     romaLabel:'罗马字', romaOff:'关闭', romaWrong:'只在答错时', romaAlways:'总是显示',
     romaHint:'判定页是否显示罗马字读音。',
     // Nadeshiko 深链：把词头送到日语例句库，只在练习与复习的判定页、以及练习结算的错词里出现
-    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句',
+    nadeLink:'在 Nadeshiko 看更多例句', nadeLinkShort:'更多例句 ↗',
     nadeHint:'想知道这个词在动画里怎么用？',
     nadeNote:'每次会在新标签打开，建议用完关闭。',
     nadeLabel:'在 Nadeshiko 查看「{word}」的例句（在新标签页打开）',
@@ -94,6 +94,9 @@ export const I18N = {
     next:'下一题', seeResults:'查看结果',
     doneTitle:'本轮结束', doneSummary:'共 {n} 题，首次答对 {k} 题。',
     reviewHeading:'需要再看的词', allFirstOk:'全部首次答对。',
+    // 结算页改版（#92 §4.5）：首次答对率进度条、需要再看的词列表、你打的原文
+    doneRate:'首次答对率 {p}%', doneMissedTitle:'需要再看的词 · {n} 个',
+    doneMissedNote:'例句链接会在新标签页打开。', doneTyped:'你打的：{t}',
     // 错词复习入口（统计视图最上方）：标题、待复习数量的标签、按钮与空态
     reviewTitle:'错词复习', reviewDue:'待复习', reviewStart:'开始复习',
     reviewEmpty:'先做一轮练习，答错的词条会出现在这里。',
@@ -107,6 +110,8 @@ export const I18N = {
     reviewProgress:'复习 {done}/{total}', reviewNext:'下次再见约 {n} 天',
     reviewDoneTitle:'复习完成', reviewDoneSummary:'答对 {k} 条，答错 {b} 条。',
     reviewBack:'返回统计', reviewSeeResults:'查看本次结果',
+    // 复习结算（§4.7）：数字块下的一句去向说明
+    reviewDoneNote:'答错的词会很快回到待复习清单。',
     // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
     reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
     reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
@@ -120,7 +125,9 @@ export const I18N = {
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
     statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
     statsRoundRedo:'错词重做次数',
-    statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
+    statsWord:'词条',
+    // 词条掌握度（§4.6.4）：区块标题与默认页说明；「最近结果」列的文字徽章沿用 masteryOk/Bad
+    statsMastery:'词条掌握度', statsTopN:'默认显示前 {n} 个词条',
     statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
     masteryOk:'答对', masteryBad:'答错',
     statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
@@ -128,16 +135,19 @@ export const I18N = {
     statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
     statsClearConfirm:'确认清空', statsClearCancel:'取消',
     chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
-    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'结束',
-    chAccOn:'正确率达到', chAccEnd:'结束', chMinutes:'{n} 分钟',
+    chCondTitle:'结束条件', chCondHint:'至少设置一项，也可以随时手动结束。',
+    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'分钟后结束',
+    chAccOn:'正确率达到', chAccEnd:'% 结束',
     chNeed:'至少设置一项结束条件。', chStart:'开始自由挑战', chEnd:'结束挑战',
     chProgress:'已答 {n} 题 · 答对 {k} 题', chRemaining:'剩余',
-    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{t}', chCondAcc:'正确率 {p}%',
+    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{n} 分钟', chCondAcc:'正确率 {p}%',
+    chCondLeft:'结束条件：{list} · {left}', chLeftCount:'剩余 {n} 题', chLeftTime:'剩余 {t}', chCondNone:'无自动结束条件，只可手动结束。',
     chDoneTitle:'挑战结束',
     chReasonCount:'已答满 {n} 题，本次挑战结束。', chReasonTime:'时间到，本次挑战结束。',
     chReasonAcc:'正确率达到 {p}%，本次挑战结束。', chReasonManual:'已手动结束本次挑战。',
     chDoneTotal:'本次题数', chDoneOk:'答对', chDoneBad:'答错', chDoneSkip:'跳过',
-    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
+    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次',
+    chDoneNote:'结果已计入累计统计与词条掌握度，不保存进度。', chViewStats:'查看统计'
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck',
@@ -197,7 +207,7 @@ export const I18N = {
     playReading:'Play reading', readSentence:'Read the sentence',
     romaLabel:'Romaji', romaOff:'Off', romaWrong:'Only when wrong', romaAlways:'Always',
     romaHint:'Whether the verdict page shows the romaji reading.',
-    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More',
+    nadeLink:'More examples on Nadeshiko', nadeLinkShort:'More ↗',
     nadeHint:'Want to see how this word is used in anime?',
     nadeNote:'Opens in a new tab each time — close it when you are done.',
     nadeLabel:'See example sentences for "{word}" on Nadeshiko (opens in a new tab)',
@@ -210,6 +220,8 @@ export const I18N = {
     next:'Next', seeResults:'See results',
     doneTitle:'Round complete', doneSummary:'{n} questions, {k} correct on the first try.',
     reviewHeading:'Words to review', allFirstOk:'All correct on the first try.',
+    doneRate:'{p}% correct on the first try', doneMissedTitle:'Words to review · {n}',
+    doneMissedNote:'Example links open in a new tab.', doneTyped:'You typed: {t}',
     reviewTitle:'Review mistakes', reviewDue:'Due', reviewStart:'Start review',
     reviewEmpty:'Practice a round first — words you get wrong show up here.',
     // 读屏播报（#live）：数量变化、复习开始与结束，页面上不显示
@@ -221,6 +233,8 @@ export const I18N = {
     reviewDoneTitle:'Review complete',
     reviewDoneSummary:'{k} correct, {b} wrong.',
     reviewBack:'Back to stats', reviewSeeResults:'See these results',
+    // 复习结算（§4.7）：数字块下的一句去向说明
+    reviewDoneNote:'Words you missed will be due for review again soon.',
     reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
     reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
     reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
@@ -232,7 +246,9 @@ export const I18N = {
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
     statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
     statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
-    statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
+    statsWord:'Word',
+    // 词条掌握度（§4.6.4）：区块标题与默认页说明；「最近结果」列的文字徽章沿用 masteryOk/Bad
+    statsMastery:'Word mastery', statsTopN:'Showing the first {n} words',
     statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
     masteryOk:'Correct', masteryBad:'Wrong',
     statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',
@@ -240,16 +256,19 @@ export const I18N = {
     statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
     statsClearConfirm:'Clear everything', statsClearCancel:'Cancel',
     chLegend:'Free challenge', chLede:'Questions keep coming; there is no fixed length. Set at least one way to finish, and you can end the challenge whenever you like. Results count towards your all-time stats and word mastery, but progress is not saved.',
-    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'',
-    chAccOn:'Stop at', chAccEnd:'accuracy', chMinuteOne:'{n} minute', chMinutes:'{n} minutes',
+    chCondTitle:'Ways to finish', chCondHint:'Set at least one way to finish — you can also end the challenge manually at any time.',
+    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'minutes',
+    chAccOn:'Stop at', chAccEnd:'% accuracy',
     chNeed:'Set at least one way to finish.', chStart:'Start free challenge', chEnd:'End challenge',
     chProgress:'Answered {n} · correct {k}', chRemaining:'Left',
-    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{t}', chCondAcc:'{p}% accuracy',
+    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{n} min', chCondAcc:'{p}% accuracy',
+    chCondLeft:'Ends at: {list} · {left}', chLeftCount:'{n} left', chLeftTime:'{t} left', chCondNone:'No automatic end — end it manually.',
     chDoneTitle:'Challenge complete',
     chReasonCount:'Reached {n} questions.', chReasonTime:'Time is up.',
     chReasonAcc:'Reached {p}% accuracy.', chReasonManual:'You ended the challenge.',
     chDoneTotal:'Questions', chDoneOk:'Correct', chDoneBad:'Wrong', chDoneSkip:'Skipped',
-    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again'
+    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again',
+    chDoneNote:'Results count towards your all-time stats and word mastery. Progress is not saved.', chViewStats:'View stats'
   }
 };
 

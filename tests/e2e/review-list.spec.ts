@@ -12,6 +12,7 @@ import {
   reviewGroupOrder,
   reviewGroupSummary,
   reviewGroupWords,
+  reviewGroupRuby,
   reviewDueLabel,
   reviewList,
   reviewPlayButton,
@@ -245,6 +246,28 @@ test.describe('待复习清单：按调度状态分组', () => {
     expect(await reviewGroupWords(page, 'Review'), '到期标记不该混进词头文本').toEqual([
       WORDS.Review,
     ]);
+  });
+
+  test('词条带假名 ruby（§4.6.3）：汉字词条标假名，纯假名词条不重复标注', async ({ page }) => {
+    // 私→わたし（汉字）、時間→じかん（汉字）、さん 本身就是假名：不该再加 ruby
+    const now = Date.now();
+    await openApp(page, {
+      storage: {
+        [STORAGE.fsrs]: fsrsWith({
+          [WORDS.New]: scheduleCard(FSRS_STATE.New, now - 1000),
+          [WORDS.Relearning]: scheduleCard(FSRS_STATE.Relearning, now - 2000),
+          [WORDS.Review]: scheduleCard(FSRS_STATE.Review, now - 3000),
+        }),
+      },
+    });
+    await openStats(page);
+
+    expect(await reviewGroupRuby(page, WORDS.New), '「私」应带假名 わたし').toBe('わたし');
+    expect(await reviewGroupRuby(page, WORDS.Relearning), '「時間」应带假名 じかん').toBe('じかん');
+    expect(await reviewGroupRuby(page, WORDS.Review), '纯假名词条「さん」不该重复标注假名').toBeNull();
+
+    // 词头文本仍是纯词头：ruby 的假名与 <rp> 括号不混进词条本身
+    expect(await reviewGroupWords(page, 'New'), 'ruby 不该混进词头文本').toEqual([WORDS.New]);
   });
 
   test('英文界面下清单标题与四组组名用英文，不混入中文', async ({ page }) => {

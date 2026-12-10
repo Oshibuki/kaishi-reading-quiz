@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cjkStrings, deckKey, openApp, settings, STORAGE, type StoredSession, uiStrings } from './helpers/app';
+import { cjkStrings, deckKey, openApp, setLanguage, settings, STORAGE, type StoredSession, uiStrings } from './helpers/app';
 import { expectCurrentView, gotoView } from './helpers/nav';
 import {
   challenge,
@@ -77,6 +77,50 @@ test.describe('错词复习入口与待复习数量', () => {
       .toBeGreaterThanOrEqual(44);
     const badgeBox = await dueBadge(page).boundingBox();
     expect(badgeBox!.height, `徽标高度应不小于 44px，实际：${badgeBox!.height}`)
+      .toBeGreaterThanOrEqual(44);
+  });
+
+  test('入口卡是强调卡片，同时给出待复习与需重学两个数量（§4.6.1）', async ({ page }) => {
+    // 到期卡里三张学习中、两张需重学：徽标 5，重学 2
+    const now = Date.now();
+    await openApp(page, {
+      storage: {
+        [STORAGE.fsrs]: fsrsWith({
+          '時間': fsrsCard({state: FSRS_STATE.Learning, due: now - 1000}),
+          '一': fsrsCard({state: FSRS_STATE.Learning, due: now - 2000}),
+          '上': fsrsCard({state: FSRS_STATE.New, due: now - 3000}),
+          '下': fsrsCard({state: FSRS_STATE.Relearning, due: now - 4000, lapses: 1}),
+          '勉強': fsrsCard({state: FSRS_STATE.Relearning, due: now - 5000, lapses: 2}),
+          // 还没到期的需重学卡：两个数量都不该数进它
+          '電話': fsrsCard({state: FSRS_STATE.Relearning, due: now + 86_400_000, lapses: 1}),
+        }),
+      },
+    });
+    await openStats(page);
+
+    const entry = reviewEntry(page);
+    await expect(entry, '入口卡应显示待复习总数').toContainText('5');
+    // 需重学数量：只数已到期的 Relearning 卡（上面 2 张，未到期那张不算）
+    const relearn = page.locator('#stats [data-review="relearn"]');
+    await expect(relearn, '入口卡应显示需重学数量').toBeVisible();
+    expect((await relearn.innerText()).trim(), '需重学数量应是到期卡数').toBe('2');
+    await expect(entry, '入口卡应有「需重学」标签').toContainText('需重学');
+
+    // #88 基础件：入口卡复用 .card-emph 强调边框（2px 主色）
+    const border = await entry.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.borderTopWidth, s.borderTopColor] as const;
+    });
+    const primary = await page
+      .locator('#stats .review-badge')
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(border[0], '入口卡应是强调卡片（2px 边框）').toBe('2px');
+    expect(border[1], `入口卡边框应取主色，实际：${border[1]}`).toBe(primary);
+
+    // 重学数量同样给出 ≥44px 的可读数块
+    const relearnBox = await relearn.boundingBox();
+    expect(relearnBox!.height, `需重学数量块应不小于 44px，实际：${relearnBox!.height}`)
       .toBeGreaterThanOrEqual(44);
   });
 
@@ -325,6 +369,42 @@ test.describe('复习答题链路：只练到期的错词', () => {
       '复习只允许作答，不该有「不再出现」',
     ).toHaveCount(0);
     await expect(reviewBackButton(page), '复习页应有「返回统计」').toBeVisible();
+  });
+
+  test('复习结算页给出答对/答错数字块与说明（§4.7 ReviewSummary）', async ({ page }) => {
+    await openApp(page, {
+      storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard(), 時間: fsrsCard() }) },
+    });
+    await openStats(page);
+    await startReview(page);
+    await answerCorrectly(page);
+    await nextCard(page);
+    // 末条：主按钮应是「查看本次结果」
+    await submitAnswer(page, WRONG_READING);
+    await expect(
+      page.locator('[data-act="next"]'),
+      '最后一条判定后主按钮应是「查看本次结果」',
+    ).toHaveText(/查看本次结果/);
+    await nextCard(page);
+
+    await expect(page.locator('#app h2.head'), '应进入复习结算页').toHaveText('复习完成');
+    expect(await reviewDoneNumbers(page), '结算应报答对 1、答错 1').toEqual({
+      total: 2,
+      ok: 1,
+      bad: 1,
+    });
+    // 数字块：答对 K / 答错 B 两格（不只摘要句）；数字在 b，标签在 span
+    await expect(page.locator('#app [data-review-done="ok"] b')).toHaveText('1');
+    await expect(page.locator('#app [data-review-done="bad"] b')).toHaveText('1');
+    await expect(page.locator('#app [data-review-done="ok"] span')).toHaveText('答对');
+    await expect(page.locator('#app [data-review-done="bad"] span')).toHaveText('答错');
+    // 说明行：答错的词会很快回到待复习清单
+    await expect(
+      page.locator('#app [data-review="done-note"]'),
+      '结算页应有答错词去向的说明',
+    ).toContainText('答错');
+    // 「返回统计」仍在
+    await expect(reviewBackButton(page), '结算页应有「返回统计」').toBeVisible();
   });
 
   test('复习答题页与判定页和练习一致：预取录音、读音列表、义项与播放按钮', async ({ page }) => {

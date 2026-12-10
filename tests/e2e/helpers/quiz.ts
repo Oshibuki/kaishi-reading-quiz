@@ -175,10 +175,14 @@ export async function correctReadingsLine(page: Page): Promise<string> {
 
 /** 结算页「需要再看的词」里的词头，按显示顺序。 */
 export async function missedWords(page: Page): Promise<string[]> {
-  const items = page.locator('#app .missed li');
+  const items = page.locator('#app .done-missed-list .done-row');
   const words: string[] = [];
   for (const item of await items.all()) {
-    words.push((await item.locator('span[lang="ja"]').first().innerText()).trim());
+    words.push((await item.locator('.done-head').evaluate((el) => {
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+      return (clone.textContent ?? '').trim();
+    })).trim());
   }
   return words;
 }
