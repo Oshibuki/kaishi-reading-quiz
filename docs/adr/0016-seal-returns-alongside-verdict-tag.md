@@ -6,7 +6,7 @@ ADR-0015 因 #91 判定页改版推翻 ADR-0011，删掉朱印、只留题头右
 
 ## 决定
 
-- `.verdict` 内同时出现 `.seal`（正 / 誤 / 跳）与 `.verdict-tag`（答对 / 答错 / 已跳过
+- `.verdict` 内同时出现 `.seal`（中文 正 / 誤 / 跳，英文 OK / X / –）与 `.verdict-tag`（答对 / 答错 / 已跳过
   + ✓ / ✗ / –）。朱印是视觉通道，标签是语义通道；**标签承担唯一可读判定名称**，
   朱印 `aria-hidden="true"`，不设 `role="img"` / `aria-label`，避免读屏重复播报。
 - 朱印沿用 ADR-0011 的形状与 `@keyframes stamp` 动画，颜色只引用角色层令牌

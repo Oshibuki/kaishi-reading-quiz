@@ -62,6 +62,9 @@ test.describe('朱印与文字判定标签并存（#104）', () => {
 
     await openVerdict(page, 'paper', 'light', 'light', 390, 'bad');
     await expect(page.locator('#app .verdict .seal')).toHaveText('誤');
+
+    await openVerdict(page, 'paper', 'light', 'light', 390, 'skip');
+    await expect(page.locator('#app .verdict .seal'), '跳过时朱印应显示「跳」').toHaveText('跳');
   });
 
   test('答错时在「你的答案」旁多显示一枚誤答标签，答对与跳过都不显示', async ({ page }) => {
