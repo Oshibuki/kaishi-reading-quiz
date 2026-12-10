@@ -4,8 +4,8 @@
 import {$, esc} from './util.js';
 import {view, phase, chPhase, inReview, revPhase, rev, chal, total, firstOk, ST, announcedKey,
   announcedDue, liveOverride, dataError, cur, atQuiz, atAnswer, cardShown, resultShown, write, saveSession,
-  S, asCur} from './state.js';
-import {msg, fmt, NAV_KEY} from './i18n.js';
+  S, asCur, CONTENT_LANG} from './state.js';
+import {msg, fmt, NAV_KEY, contentLangs, contentLangOption} from './i18n.js';
 import {dueCount} from './fsrs.js';
 import {prefetchWord, playSeq} from './audio.js';
 import {BY_WORD, pool, allDecks, DECK_SET_ID} from './deck.js';
@@ -90,6 +90,7 @@ export function draw(play){
   if (live && text && (forced || play || key !== announcedKey)) live.textContent = text;
   write.ui({announcedKey: key, liveOverride: null, announcedDue: due});
   renderDeckSelect();
+  renderContentLangSelect();
   renderNav();
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   if (!(chal && view === 'challenge')) saveSession();
@@ -109,6 +110,17 @@ export function renderDeckSelect(){
   }).join('');
   if (sel.innerHTML !== options) sel.innerHTML = options;
   if (sel.value !== DECK_SET_ID) sel.value = DECK_SET_ID;
+}
+
+// 内容语言选择器：选项只列当前练习集声明支持的语种（构建期 CONTENT_LANGS），
+// 请求的语种不在声明里时由状态层降级到第一可用，选择器跟着显示降级后的值。
+export function renderContentLangSelect(){
+  const sel = document.querySelector('[data-content-lang-select]');
+  if (!sel) return;
+  const options = contentLangs().map(l =>
+    `<option value="${esc(l)}"${l === CONTENT_LANG ? ' selected' : ''}>${esc(contentLangOption(l))}</option>`).join('');
+  if (sel.innerHTML !== options) sel.innerHTML = options;
+  if (sel.value !== CONTENT_LANG) sel.value = CONTENT_LANG;
 }
 
 // 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，

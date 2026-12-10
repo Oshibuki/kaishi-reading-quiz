@@ -7,6 +7,7 @@
 // 都是 live binding，消费方无需改导入路径。默认集仍静态导入原有索引与分片加载表，
 // 首屏请求与字节行为不变；命名集按登记表里的路径动态导入。
 import {DECK_INDEX as DEFAULT_INDEX, DECK_VERSION as DEFAULT_VERSION,
+  CONTENT_LANGUAGES as DEFAULT_CONTENT_LANGS,
   ALIASES as DEFAULT_ALIASES} from '../deck-index.js';
 import {SLICE_VERSION as DEFAULT_SLICE_VERSION, SLICE_SIZE as DEFAULT_SLICE_SIZE,
   loadSlice as DEFAULT_LOAD_SLICE} from '../deck-slices/loader.js';
@@ -14,10 +15,13 @@ import {DECKS, DEFAULT_DECK_ID} from '../decks/registry.js';
 
 // 结构化义项（新卡包）转成判定页沿用的旧 8 元组形状，关系词留在词条上作附件，
 // 这样练习 / 判定 / 统计 / 复习流程不必各自认识两种形状。
+// 带繁体影射的义项在 8 元组后追加第 8/9 项（meaningTC / exampleTranslationTC），
+// 既有按 0–7 下标的消费方不受影响，繁体内容语言的选择读追加项。
 export const asSense = s => Array.isArray(s) ? s : [
   s.reading || '', s.meaning || '', s.pos || '', s.notes || '',
   s.example || '', s.exampleTranslation || '', s.audioKey || null,
   s.frequency == null ? 99999 : s.frequency,
+  s.meaningTC || '', s.exampleTranslationTC || '',
 ];
 const relationsOf = senses => Array.isArray(senses)
   ? senses.map(s => Array.isArray(s) ? [] : (s.relations || [])) : [];
@@ -28,6 +32,7 @@ function makeContext(id, mod, loader){
   const version = mod.DECK_VERSION;
   const aliases = mod.ALIASES || {};
   const namespace = mod.AUDIO_NAMESPACE || '';
+  const contentLangs = mod.CONTENT_LANGUAGES || DEFAULT_CONTENT_LANGS;
   const byWord = new Map();
   const pos = new Map(index.map(([w], i) => [w, i]));
   const deck = index.map(([w, a, f, ew, key]) => ({w, a, f, ew: ew || undefined, key, r: null, e: null}));
@@ -35,7 +40,7 @@ function makeContext(id, mod, loader){
   const sliceCache = new Map();
   const fullPos = new Map();
   let fullRef = [], fullPromise = null;
-  return {id, index, version, aliases, namespace, byWord, pos, deck, sliceCache,
+  return {id, index, version, aliases, namespace, contentLangs, byWord, pos, deck, sliceCache,
           fullPos, fullRef, get fullPromise(){ return fullPromise; },
           set fullPromise(v){ fullPromise = v; },
           sliceSize: loader.SLICE_SIZE, sliceVersion: loader.SLICE_VERSION,
@@ -47,6 +52,7 @@ const defaultLoader = {SLICE_SIZE: DEFAULT_SLICE_SIZE, SLICE_VERSION: DEFAULT_SL
   loadSlice: DEFAULT_LOAD_SLICE};
 let ctx = makeContext(DEFAULT_DECK_ID,
   {DECK_INDEX: DEFAULT_INDEX, DECK_VERSION: DEFAULT_VERSION,
+   CONTENT_LANGUAGES: DEFAULT_CONTENT_LANGS,
    ALIASES: DEFAULT_ALIASES}, defaultLoader);
 ctx.fullUrl = '../deck.js';
 
@@ -56,6 +62,7 @@ export let DECK_VERSION = ctx.version;
 export let ALIASES = ctx.aliases;
 export let DECK_SET_ID = ctx.id;
 export let AUDIO_NAMESPACE = ctx.namespace;
+export let CONTENT_LANGS = ctx.contentLangs;
 export let BY_WORD = ctx.byWord;
 export let DECK = ctx.deck;
 
@@ -75,7 +82,7 @@ export async function activateDeck(id){
   }
   ctx = next;
   DECK_INDEX = ctx.index; DECK_VERSION = ctx.version; ALIASES = ctx.aliases;
-  DECK_SET_ID = ctx.id; AUDIO_NAMESPACE = ctx.namespace;
+  DECK_SET_ID = ctx.id; AUDIO_NAMESPACE = ctx.namespace; CONTENT_LANGS = ctx.contentLangs;
   BY_WORD = ctx.byWord; DECK = ctx.deck;
 }
 export const deckEntryOf = id => DECKS.find(d => d.id === id) || null;

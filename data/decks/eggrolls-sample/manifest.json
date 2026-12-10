@@ -19,6 +19,9 @@
     "meaning": [
       "VocabDefSC"
     ],
+    "meaningTC": [
+      "VocabDefTC"
+    ],
     "pos": [
       "VocabPoS"
     ],
@@ -30,6 +33,9 @@
     ],
     "exampleTranslation": [
       "SentDefSC1"
+    ],
+    "exampleTranslationTC": [
+      "SentDefTC1"
     ],
     "audioKey": [
       "VocabAudio"
@@ -45,7 +51,8 @@
   },
   "capabilities": {
     "contentLanguages": [
-      "zh-CN"
+      "zh-CN",
+      "zh-TW"
     ],
     "optionalFields": [
       "exampleTranslation",

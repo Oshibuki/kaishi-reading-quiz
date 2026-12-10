@@ -99,16 +99,19 @@ body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh
   .nav-bar{order:2;flex:1 1 auto;flex-wrap:nowrap;position:static;margin:0;padding:0;border:0;background:var(--surface)}
   .nav-item{white-space:nowrap}
   .tally{order:3;margin-left:auto}
-  /* 练习集选择器独占第二行：头部第一行放不下品牌、导航与累计统计再加一个下拉，
-     塞进同一行会把导航条挤成两行（导航布局用例钉住整条头部一行）。 */
-  .deck-pick{order:4;flex-basis:100%}
+  /* 练习集选择器与内容语言选择器独占第二行：头部第一行放不下品牌、导航与累计统计
+     再加两个下拉，塞进同一行会把导航条挤成两行（导航布局用例钉住整条头部一行）。 */
+  .deck-pick-row{order:4;flex-basis:100%}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
-/* 练习集选择器：顶部导航的轻量下拉，配色只引用角色层令牌 */
+/* 练习集选择器与内容语言选择器：顶部导航的轻量下拉，配色只引用角色层令牌 */
+.deck-pick-row{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
 .deck-pick{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
 .deck-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
+.content-pick{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.content-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
 /* 图标开关：主题、风格、界面语言各一枚圆角图标按钮，共用 44×44 触控目标。
    配色只引用角色层令牌；界面语言沿用 ADR-0009 的「中 / A」字形，不引入图标资源。 */
 .icon-btn{font:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:1px solid transparent;border-radius:var(--shape-sm);color:var(--on-surface);cursor:pointer}

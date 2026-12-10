@@ -233,6 +233,9 @@ def data_version(data_dir):
 
 
 DEFAULT_SET_ID = 'kaishi-1.5k'
+# 默认集的内容语言声明：英文优先（英文义项来自构建附加的 e），中文为简体。
+# 命名空间练习集按各自清单/登记表声明，没有声明时按中文包口径回退到简体。
+DEFAULT_CONTENT_LANGUAGES = ['en', 'zh-CN']
 # 每集产物前缀：默认集沿用 assets/（字节不变），命名空间练习集住 assets/decks/<id>/。
 SET_OUTPUT_PREFIX = 'assets/decks'
 SET_REGISTRY = 'decks/manifest.json'
@@ -266,16 +269,26 @@ def read_set_registry(data_dir):
         namespace = entry.get('audioNamespace', set_id)
         if namespace != set_id:
             raise ValueError(f'音频命名空间与练习集不匹配：{set_id} / {namespace}')
+        langs = entry.get('contentLanguages')
+        if langs is None:
+            langs = ['zh-CN']   # 登记表没声明时按中文包口径：构建期声明仍是唯一入口
+        elif not isinstance(langs, list) or not langs or not all(
+                isinstance(x, str) and x in deck_manifest.CONTENT_LANGUAGES for x in langs):
+            raise ValueError(f'练习集 {set_id} 的内容语言声明不受支持：{langs}：{path}')
         path_rel = entry.get('path', f'decks/{set_id}')
         if Path(path_rel).name != set_id or '..' in Path(path_rel).parts:
             raise ValueError(f'练习集数据路径与 ID 不匹配：{set_id} / {path_rel}')
         sets[set_id] = {'audioNamespace': namespace, 'path': path_rel,
-                        'name': entry.get('name'), 'sample': bool(entry.get('sample'))}
+                        'name': entry.get('name'), 'sample': bool(entry.get('sample')),
+                        'contentLanguages': list(langs)}
     return sets
 
 
-def register_set(data_dir, set_id):
-    """把本次 --set-id 导入登记到 data/decks/manifest.json（重复 ID 直接失败）。"""
+def register_set(data_dir, set_id, content_languages=None):
+    """把本次 --set-id 导入登记到 data/decks/manifest.json（重复 ID 直接失败）。
+
+    内容语言声明随本次导入的清单一并登记：site 构建据此把声明烘进该集产物。
+    """
     data = Path(data_dir)
     path = data / SET_REGISTRY
     spec = {'version': 1, 'sets': []}
@@ -284,8 +297,10 @@ def register_set(data_dir, set_id):
     sets = read_set_registry(data) or {}
     if set_id in sets:
         sys.exit(f'练习集 ID 重复：{set_id}')
-    spec.setdefault('sets', []).append(
-        {'id': set_id, 'path': f'decks/{set_id}', 'audioNamespace': set_id})
+    entry = {'id': set_id, 'path': f'decks/{set_id}', 'audioNamespace': set_id}
+    if content_languages:
+        entry['contentLanguages'] = list(content_languages)
+    spec.setdefault('sets', []).append(entry)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
@@ -317,11 +332,12 @@ def check_set_namespace(set_id, deck, audio_rels, registry):
             raise ValueError(f'音频命名空间与练习集不匹配：{rel}（应为 {set_id}/… ）')
 
 
-def deck_js(deck, version, set_id=None):
+def deck_js(deck, version, set_id=None, content_languages=None):
     """全量词表模块：DECK / ALIASES 与数据版本号。判定页与回退路径按需加载它。"""
     header = f'export const DECK_VERSION={js_json(version)};\n'
     if set_id:
         header += f'export const DECK_SET_ID={js_json(set_id)};\n'
+    header += f'export const CONTENT_LANGUAGES={js_json(content_languages or DEFAULT_CONTENT_LANGUAGES)};\n'
     return (header + f'export const DECK={js_json(deck)};\n'
             f'export const ALIASES={js_json(ALIASES)};\n')
 
@@ -355,16 +371,18 @@ def deck_index_rows(deck):
     return rows
 
 
-def deck_index_js(deck, version, set_id=None, audio_namespace=None):
+def deck_index_js(deck, version, set_id=None, audio_namespace=None, content_languages=None):
     """轻量词表索引模块：首页、统计、待复习清单与开始一轮只依赖它，首屏不再下载全量词表。
 
     ALIASES 一并放在索引里：规范词头归并只此一份，且只有一条别名，体积可忽略。
-    命名空间练习集额外导出 ID 与录音命名空间，供运行时按集解析音频 URL。
+    命名空间练习集额外导出 ID 与录音命名空间，供运行时按集解析音频 URL；
+    每集都导出内容语言声明 CONTENT_LANGUAGES：运行时据此只显示该集支持的语种。
     """
     header = f'export const DECK_VERSION={js_json(version)};\n'
     if set_id:
         header += (f'export const DECK_SET_ID={js_json(set_id)};\n'
                    f'export const AUDIO_NAMESPACE={js_json(audio_namespace or set_id)};\n')
+    header += f'export const CONTENT_LANGUAGES={js_json(content_languages or DEFAULT_CONTENT_LANGUAGES)};\n'
     return (header + f'export const ALIASES={js_json(ALIASES)};\n'
             f'export const DECK_INDEX={js_json(deck_index_rows(deck))};\n')
 
@@ -573,10 +591,11 @@ def site_outputs(data_dir):
 
     default_dir = data
     has_default = (default_dir / 'deck.json').is_file()
-    sets = [(None, default_dir, '')] if has_default else []
+    sets = [(None, default_dir, '', DEFAULT_CONTENT_LANGUAGES)] if has_default else []
     if registry is not None:
         for set_id, spec in sorted(registry.items()):
-            sets.append((set_id, data / spec['path'], spec['audioNamespace']))
+            sets.append((set_id, data / spec['path'], spec['audioNamespace'],
+                        spec['contentLanguages']))
         # 存在登记文件却还有未登记的数据目录：漂移/漏登记必须失败，不能静默跳过
         decks_root = data / 'decks'
         if decks_root.is_dir():
@@ -586,7 +605,7 @@ def site_outputs(data_dir):
 
     n_deck = n_audio = 0
     default_version = None
-    for set_id, set_dir, namespace in sets:
+    for set_id, set_dir, namespace, content_languages in sets:
         deck = json.loads((set_dir / 'deck.json').read_text(encoding='utf-8'))
         version = data_version(set_dir)
         if set_id is None:
@@ -601,9 +620,9 @@ def site_outputs(data_dir):
             full_rel = f'{prefix}/deck.js'
             slice_dir = f'{prefix}/deck-slices'
             files[f'{prefix}/modules/audio.js'] = set_audio_module(set_id)
-        # 每集三份数据同版本，并校验练习集 ID 与音频命名空间
-        index_blob = deck_index_js(deck, version, set_id, namespace).encode('utf-8')
-        full_blob = deck_js(deck, version, set_id).encode('utf-8')
+        # 每集三份数据同版本，并校验练习集 ID 与音频命名空间；内容语言声明随产物下发
+        index_blob = deck_index_js(deck, version, set_id, namespace, content_languages).encode('utf-8')
+        full_blob = deck_js(deck, version, set_id, content_languages).encode('utf-8')
         files[index_rel] = index_blob
         files[full_rel] = full_blob
 
@@ -657,16 +676,19 @@ def deck_registry_js(registry):
         'fullUrl': '../deck.js',
         'audioNamespace': '',
         'sample': False,
+        'contentLanguages': list(DEFAULT_CONTENT_LANGUAGES),
     }]
     for set_id in sorted(registry or {}):
+        entry_spec = registry[set_id]
         entries.append({
             'id': set_id,
-            'name': registry[set_id].get('name') or {'zh': set_id, 'en': set_id},
+            'name': entry_spec.get('name') or {'zh': set_id, 'en': set_id},
             'indexUrl': f'../decks/{set_id}/deck-index.js',
             'loaderUrl': f'../decks/{set_id}/deck-slices/loader.js',
             'fullUrl': f'../decks/{set_id}/deck.js',
-            'audioNamespace': registry[set_id]['audioNamespace'],
-            'sample': bool(registry[set_id].get('sample')),
+            'audioNamespace': entry_spec['audioNamespace'],
+            'sample': bool(entry_spec.get('sample')),
+            'contentLanguages': entry_spec.get('contentLanguages') or ['zh-CN'],
         })
     lines.append('export const DECKS=' + js_json(entries) + ';')
     return '\n'.join(lines) + '\n'
@@ -838,7 +860,8 @@ def run_data(argv):
         out_dir = str(Path(args.out) / 'decks' / args.set_id)
     write_data(deck, audio, out_dir)
     if args.set_id is not None:
-        register_set(args.out, args.set_id)
+        register_set(args.out, args.set_id,
+                     content_languages=spec['capabilities']['contentLanguages'])
     print(f'完成：{out_dir}，{len(deck)} 个词条，{len(audio)} 段录音')
 
 
