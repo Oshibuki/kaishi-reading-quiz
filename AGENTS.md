@@ -7,9 +7,9 @@
 - 构建入口：`build/build.py` 两个子命令——`data` 从卡包或旧页面写出 `data/`，`site` 从 `data/` 与 `build/` 组装 `dist/`。`data/` 提交；`dist/` 是生成产物，已 gitignore。`site` 的构建期校验：相对导入可解析、禁外部包、入口存在、无占位符残留、模块图无环且分层方向单向、索引/分片/全量三份数据一致、gzip 预算（索引 < 25 KB、单片 < 35 KB、分片总量 < 200 KB）、UI 元素 title 不得与 aria-label 或可见文本语义重复（`check_ui_no_redundant_titles`）。
 - 多卡包数据层：一份 `.apkg` 的多个子卡组经仓库内清单 `data/decks/<id>/manifest.json`（字段影射、子卡组筛选、能力声明）在构建期转成可切换的练习集；进度按 `(练习集ID, 规范词头)` 隔离，旧键一次性迁移到 `kaishi-v2`。设计取舍见 `docs/adr/0013-multi-deck-data-layer.md`；术语见 `GLOSSARY.md` 的卡包 / 子卡组 / 练习集 / 关系词。运行时由 `build/modules/deck-storage.js` 持有存储键，`deck.js` 按当前练习集解析索引/分片/录音。
 - 界面结构（spec #87 已落地）：桌面 ≥720px 顶部两层（第一层品牌 + 累计 + 「外观与语言」按钮，第二层三视图标签 + 练习集/内容语言选择器）；手机 <720px 三视图移到底部 64px 标签栏。外观与语言是一个菜单，内含视觉风格/主题/界面语言三组单选分段控件。判定页用朱印承载结论、`<ruby>` 标假名、独立例句区与差异对比（`docs/adr/0017-seal-sole-verdict-and-diff-contrast.md`）。新增样式只引用角色层令牌，响应式用 `@container` 而非 `@media`。
-- 测试：`npm run check` = 构建脚本测试 + `npm test`；`npm test` 的 `pretest` 先跑 `npm run site`，Playwright 只测 `dist/`。本机装了 ffmpeg 时用 `npm run check:ci` 复现 CI 的工具集；新建 worktree 先 `npm ci`。用例约定与辅助函数见 `tests/e2e/README.md`。
+- 测试：`npm run check` = 构建脚本测试 + `npm test`；`npm test` 的 `pretest` 先跑 `npm run site`，Playwright 只测 `dist/`。本机装了 ffmpeg 时用 `npm run check:ci` 复现 CI 的工具集；新建 worktree 先 `npm ci`。用例约定与辅助函数见 `tests/e2e/README.md`。用例数不得减少：`npm run check:counts` 拿实测数对照 `tests/test-baseline.json`，只报减少不报增加；正当新增用例后按提示抬高基线。
 - 运维：`scripts/clean-pages-artifacts.sh` 清理某次 CI 运行里重复的 `github-pages` artifact；默认保留最新，`--all` 清空后重跑 Pages 部署。
-- 使用与构建细节见 `README.md`，术语见 `GLOSSARY.md`，决策见 `docs/adr/`。
+- 使用与构建细节见 `README.md`，术语见 `GLOSSARY.md`，决策见 `docs/adr/`（先看 `docs/adr/README.md` 索引与取代链）。
 
 ## 合并流程（硬性）
 
@@ -21,11 +21,7 @@
 
 ## 临时进程清理（硬性）
 
-- **子代理在报告完成前必须杀掉自己启动的所有后台进程**：`static-server.js`、Playwright 的 web server、截图用的临时服务、watcher 等。留下一个不杀就视为未完成。
-- 起服务时记下 PID 与端口（例如 `nohup node tests/e2e/static-server.js --port 45xx --root dist & echo $! > /tmp/<task>-serve.pid`），收尾时按 PID 精确 `kill`，并确认端口已释放。
-- 收尾自检：`ps -eo pid,cmd | grep static-server | grep -v grep` 应无本次任务的残留；`ss -ltn | grep :45` 确认端口不再监听。
-- 不要用「反正下次会复用」当理由留着服务：端口被占会让后续子代理的 Playwright 直接报 `is already used` 而失败，且父 shell 退出后进程会被 systemd 收养、长期滞留。
-- 只杀自己启动的进程：按 PID 与端口定位，不要 `pkill -f static-server` 一把扫掉别人的服务。
+子代理在报告完成前必须杀掉自己启动的后台进程（static-server、Playwright web server、截图服务、watcher）。起服务时记下 PID 与端口（`nohup ... & echo $! > /tmp/<task>-serve.pid`），收尾按 PID 精确 `kill` 并确认端口释放；只杀自己的进程。判断与清理用 `scripts/check-orphan-servers.sh`（默认只报告，`--kill` 清理）。
 
 ## Agent skills
 

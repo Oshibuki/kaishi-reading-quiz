@@ -4,6 +4,9 @@ const PORT = Number(process.env.KAISHI_TEST_PORT ?? 4173);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
+  // dist/ 过期时直接失败：npm test 有 pretest 兜底，但 `npx playwright test <file>`
+  // 会绕过它，在不重建的情况下对着旧产物「验证」，把改动看成没生效。
+  globalSetup: './tests/e2e/dist-guard.ts',
   testDir: './tests/e2e',
   // 页面从本地静态服务器加载外置资源（词表约 640 KB，录音按需请求），朗读计时器也偏慢，给足余量
   timeout: 60_000,

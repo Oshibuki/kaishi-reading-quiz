@@ -16,6 +16,21 @@ npm run check                     # 构建脚本测试 + npm test，CI 跑的就
 
 `npm test` 随后自己起一个只读静态服务器（`tests/e2e/static-server.js`，根目录 `dist/`，默认 `http://127.0.0.1:4173`），跑完自动关闭。端口被占用时直接失败（`reuseExistingServer: false`，避免复用旧服务器），可用 `KAISHI_TEST_PORT` 换一个——多个 worktree 并行跑测试时每个都要给不同的端口。
 
+### 用例数不减
+
+每张工单都要求「用例数不减」。这条不靠人数数：`npm run check:counts` 现场重新收集两套用例，与基线文件 `tests/test-baseline.json` 的 `build` / `browser` 比较，只允许持平或增加。
+
+```bash
+npm run check:counts     # 实测 vs 基线；降低即失败，exit 1
+```
+
+两个数字的来源：
+
+- 构建测试：`unittest.TestLoader().discover('build/tests')` 的**收集数**（不执行，约 0.1 秒）。条件跳过的用例仍被收集，所以本机装了 ffmpeg 与 CI 上数字相同。
+- 浏览器测试：`playwright test --list --reporter=json` 数出来的声明用例数（不启动静态服务器、不开浏览器、不需要 `dist/`，约 0.5 秒）。被 `test.skip` / `test.fixme` 静态跳过的用例不会运行，因此按「可运行用例」计——把它改成跳过同样算减少。
+
+正当新增用例后把基线抬高到实测值即可（守卫会在通过时打印建议值）；把基线改小来「通过」是一次显眼的 diff，由 review 判断。守卫本身是 `build/tests/test_test_counts.py` 的一条用例，所以 `npm run check` 的构建测试步骤已经跑它，CI 不用额外加步骤。
+
 ## 为什么用静态服务器
 
 站点是 ES 模块（`dist/assets/app.js` 用 `import` 读 `deck.js`），需要 http 源；页面还把设置、统计和答题进度都存在 `localStorage`，而没有 http 源的本地文件页面的 `localStorage` 行为不可靠。所以测试通过 `http://127.0.0.1` 加载 `dist/`，源固定、可预置。

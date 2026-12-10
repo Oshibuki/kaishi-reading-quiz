@@ -877,7 +877,45 @@ def run_site(argv):
         n_deck, n_audio, version = write_site(args.data, args.out)
     except (ValueError, OSError) as e:
         sys.exit(str(e))
+    write_build_stamp(Path(args.out), Path(args.data))
     print(f'完成：{args.out}，{n_deck} 个词条，{n_audio} 段录音，数据版本 {version}')
+
+
+def build_stamp_path(out_dir):
+    """构建指纹文件：本次构建读过的源文件里最新的 mtime。
+
+    产物是变换过的（注释被剥掉、模块被复制），拿产物 mtime 与源文件比不可靠；
+    增量构建更是只在内容变化时才写盘，没变的产物天然更旧。所以在构建成功时把
+    「此刻最新的源文件 mtime」记下来，测试前置拿它和当前源文件比——源文件在那之后
+    又改过，就是产物过期。
+
+    落在产物目录之外：`dist/` 下的每个文件都被构建测试逐一点名断言，指纹是构建的
+    元信息而不是站点产物，混进去会污染产物清单。
+    """
+    return Path(out_dir).parent / '.build-stamp'
+
+
+def newest_source_mtime(build_dir=HERE, data_dir=None):
+    """构建真正读过的源文件里最新的 mtime（不含 build/tests：测试源码不进产物）。"""
+    roots = [Path(build_dir)]
+    if data_dir is not None:
+        roots.append(Path(data_dir))
+    newest = 0.0
+    for root in roots:
+        for path in Path(root).rglob('*'):
+            if '__pycache__' in path.parts or 'tests' in path.parts or not path.is_file():
+                continue
+            newest = max(newest, path.stat().st_mtime)
+    return newest
+
+
+def write_build_stamp(out_dir, data_dir):
+    """构建成功后落盘指纹；失败时不留旧指纹误导测试前置。"""
+    stamp = build_stamp_path(out_dir)
+    try:
+        stamp.write_text(f'{newest_source_mtime(HERE, data_dir):.6f}\n', encoding='utf-8')
+    except OSError:
+        pass
 
 
 def run_data(argv):

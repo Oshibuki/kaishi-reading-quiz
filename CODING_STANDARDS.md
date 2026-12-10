@@ -8,7 +8,10 @@
 
 - 源码形状看 `build/tests/test_source_shape.py`。
 - 构建脚本行为与浏览器行为看 `build/tests/` 与 `tests/e2e/*.spec.ts`，入口是 `npm run check`。
-- `dist/` 的新鲜度看 `npm test` 的 `pretest`。
+- `dist/` 的新鲜度由 Playwright 的 global setup 守卫：直接跑 `npx playwright test` 也会在产物过期时失败并提示重建命令。
+- UI 元素的 `title` 不得与 `aria-label` 或可见文本语义重复，由构建期 `check_ui_no_redundant_titles` 守卫（`build/build.py`）。
+- 样式表产物不得残留 CSS 注释，由 `check_css_no_comments` 守卫；注释只留在 `build/app.css` 源码里。
+- 测试数量不得减少，由 `npm run check:counts` 对照基线文件守卫；正当新增用例后需要同步抬高基线。
 
 ## R1 领域常量只有一处权威定义
 
