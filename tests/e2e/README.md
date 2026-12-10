@@ -56,6 +56,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
                             speech / verdict-feedback / nadeshiko /
                             verdict（判定页改版：题头 ruby、判定标签、你的答案标错、例句独立区、
                                    关系词卡片、Nadeshiko 入口、底部吸附主操作）/
+                            verdict-refine（#104 复审：朱印回归与标签并存、误答标签、ruby 提亮到 AA 对比）/
                             multi-deck-storage（按练习集隔离的存储与一次性迁移）/
                             multi-deck-switch（练习集选择器与 eggrolls 端到端可练）/
                             setup（练习设置页改版：标题、胶囊分段控件、续玩卡、底部操作栏、空态）/
@@ -135,6 +136,9 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
 3 条与「展开另外 N 条」折叠、关联词/反义词卡片与空态、Nadeshiko 描边按钮与深链、底部吸附的
 「下一题 · Enter」与末题「查看结果」。例句折叠阈值在真实词表上触发不到（每词最多 2 条例句），
 用例用 `mutateWordData` 造一个 5 条例句的词条来验证折叠本身。
+`verdict-refine.spec.ts` 验证 #104 复审补丁（spec #87）：四主题下朱印与文字判定标签并存且朱印
+`aria-hidden` 不重复播报、答错才出现「誤答」小标签而答对/跳过没有、ruby 约 40% 字号且计算色在
+题头真实背景上过 AA 4.5:1；中文界面断言正/誤/跳，英文界面断言 OK/X/–。
 `speech.spec.ts` 用替身语音接口验证例句朗读按内容语言选语音、语音表晚到时等待就绪。
 
 ## 可复用的辅助函数
