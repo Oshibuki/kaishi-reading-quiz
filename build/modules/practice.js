@@ -158,6 +158,17 @@ function fixHTML(){
 // ---- 设置页：标题 + 续玩卡 + 两张选项卡（胶囊分段控件）+ 底部固定操作栏。
 // 选项仍是原生 input：表单读取（onSettingsForm）与键盘语义都不变，只在样式上把
 // 单选做成胶囊、选中项实心主色。复选框（词条范围、自动朗读）本来就是多选，保持原生。
+// 词条范围卡片（#94）：练习与挑战的设置页共用同一份标记——范围只有 S 一个来源，
+// 两个表单的 change 处理都写回 write.settings，不各存一份副本（R1）。
+export function scopeCardHTML(n){
+  return `<fieldset class="opt-card ch-scope" data-scope-card>
+    <legend>${msg('scopeLegend')}</legend>
+    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
+    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
+    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
+    <p class="hint">${fmt('scopeHint', {n})}</p>
+  </fieldset>`;
+}
 export function homeHTML(){
   const n = pool(S).length, n2 = Math.min(n, S.count || n);
   const radio = (name, val, text) => `<label class="seg-opt"><input type="radio" name="${name}" value="${val}"${String(S[name]) === String(val) ? ' checked' : ''}><span>${text}</span></label>`;
@@ -188,13 +199,7 @@ ${Q.length ? (askRestart ? `<section class="card-emph resume-card resume-confirm
   </div>
 </section>`) : ''}
 <form id="opts">
-  <fieldset class="opt-card">
-    <legend>${msg('scopeLegend')}</legend>
-    <label><input type="checkbox" name="kanji"${S.kanji ? ' checked' : ''}>${msg('scopeKanji')}</label>
-    <label><input type="checkbox" name="maxRead"${S.maxRead ? ' checked' : ''}>${msg('scopeRead')}</label>
-    <label><input type="checkbox" name="maxLen"${S.maxLen ? ' checked' : ''}>${msg('scopeLen')}</label>
-    <p class="hint">${fmt('scopeHint', {n})}</p>
-  </fieldset>
+  ${scopeCardHTML(n)}
   <fieldset class="opt-card">
     <legend>${msg('setupLegend')}</legend>
     ${seg('orderLabel', 'order', radio('order','freq',msg('orderFreq')) + radio('order','rand',msg('orderRand')))}

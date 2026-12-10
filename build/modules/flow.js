@@ -13,6 +13,7 @@ import {wordOf} from './deck-storage.js';
 import {stop, playWord, playKey, say} from './audio.js';
 import {applyArt} from './theme.js';
 import {draw, renderStatsList} from './render.js';
+import {chLeftTickText} from './challenge.js';
 
 // ---- 错词复习：统计视图内的模式
 export function startReview(){
@@ -184,6 +185,9 @@ function chTick(){
   if (chEndIfExpired()) return;
   const el = document.getElementById('ch-time');
   if (el) el.textContent = mmss(chal.deadline - Date.now());
+  // 「结束条件：… · 剩余 …」行的剩余部分同样只改文字，不重绘整页（#94）
+  const left = document.getElementById('ch-left');
+  if (left) left.textContent = chLeftTickText();
 }
 export async function chEnd(reason){
   if (!chal) return;
@@ -225,12 +229,25 @@ export function chNext(){
   write.nav({chPhase: 'quiz'}); draw();
 }
 
-// 首页的自由挑战设置：读表单 → 存 localStorage → 重绘（开始按钮的可用状态随之变化）
+// 自由挑战设置表单（#ch-opts）里的一次性数字读取：禁用输入框仍带着上次的值，
+// 空值或非法值退回当前值，不会因为清空输入框就把条件改成 0
+function chFormNum(el, min, max, cur){
+  if (!el) return cur;
+  const v = Math.trunc(Number(el.value));
+  return Number.isFinite(v) && el.value !== '' ? Math.min(max, Math.max(min, v)) : cur;
+}
+
+// 首页的自由挑战设置：读结束条件 + 共用的词条范围 → 存 localStorage → 重绘
+// （开始按钮的可用状态随之变化；词条范围写回 S，与练习设置同一份数据）
 export function chReadForm(f){
-  const num = (v, min, max, d) => Math.min(max, Math.max(min, Math.trunc(Number(v)) || d));
-  return {countOn: f.countOn.checked, countN: num(f.countN.value, 1, 999, 20),
-          timeOn: f.timeOn.checked, timeSec: num(f.timeSec.value, 1, 3600, 300),
-          accOn: f.accOn.checked, accPct: num(f.accPct.value, 1, 100, 90)};
+  return {countOn: f.countOn.checked, countN: chFormNum(f.countN, 1, 999, CH.countN),
+          timeOn: f.timeOn.checked, timeSec: chFormNum(f.timeMin, 1, 60, Math.round(CH.timeSec / 60)) * 60,
+          accOn: f.accOn.checked, accPct: chFormNum(f.accPct, 1, 100, CH.accPct)};
+}
+
+// 词条范围三项来自共用的 scopeCardHTML：只回写这三项，轮次设置（题数/顺序/朗读/罗马字）不动
+export function chReadScope(f){
+  return {kanji: f.kanji.checked, maxRead: f.maxRead.checked, maxLen: f.maxLen.checked};
 }
 
 // 清空只动累计统计与词条掌握度：当前题目、会话进度与设置都不受影响
@@ -345,6 +362,10 @@ export function onAct(a, b){
   else if (a === 'restart-cancel') { write.ui({askRestart: false}); draw(); }
   else if (a === 'ch-start') chStart();
   else if (a === 'ch-end') chEnd('manual');
+  // 结算页三操作（#94）：再来一次直接重开（ch-start）；返回设置清掉本局回条件表单；
+  // 查看统计只切视图——挑战保持已结算状态，切回来仍是结算页（与导航切视图同一契约）
+  else if (a === 'ch-setup') { chHome(); draw(); }
+  else if (a === 'ch-stats') { write.nav({view: 'stats'}); window.scrollTo(0, 0); draw(); }
   else if (a === 'home') {
     if (view === 'challenge') { chHome(); write.nav({view: 'practice'}); }
     write.nav({phase: 'home'});
@@ -383,6 +404,8 @@ export function onStatsSearch(v){
 
 export function onChallengeForm(f){
   write.challenge(chReadForm(f));
+  // 词条范围与练习设置共用一份 S（#94）：改哪边都写回同一份，只动范围三项
+  write.settings({...S, ...chReadScope(f)});
   return draw();
 }
 

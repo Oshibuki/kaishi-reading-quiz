@@ -128,16 +128,19 @@ export const I18N = {
     statsClear:'清空统计', statsClearWarn:'清空后累计统计与词条掌握度都会归零，且无法恢复。当前题目、进度和设置不受影响。',
     statsClearConfirm:'确认清空', statsClearCancel:'取消',
     chLegend:'自由挑战', chLede:'连续出题，不设固定题数。至少设置一项结束条件，也可以随时结束；结果计入累计统计与词条掌握度，但不保存进度。',
-    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'结束',
-    chAccOn:'正确率达到', chAccEnd:'结束', chMinutes:'{n} 分钟',
+    chCondTitle:'结束条件', chCondHint:'至少设置一项，也可以随时手动结束。',
+    chCountOn:'题数达到', chCountEnd:'题结束', chTimeOn:'时长达到', chTimeEnd:'分钟后结束',
+    chAccOn:'正确率达到', chAccEnd:'% 结束',
     chNeed:'至少设置一项结束条件。', chStart:'开始自由挑战', chEnd:'结束挑战',
     chProgress:'已答 {n} 题 · 答对 {k} 题', chRemaining:'剩余',
-    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{t}', chCondAcc:'正确率 {p}%',
+    chConditions:'结束条件：{list}', chCondCount:'{n} 题', chCondTime:'{n} 分钟', chCondAcc:'正确率 {p}%',
+    chCondLeft:'结束条件：{list} · {left}', chLeftCount:'剩余 {n} 题', chLeftTime:'剩余 {t}', chCondNone:'无自动结束条件，只可手动结束。',
     chDoneTitle:'挑战结束',
     chReasonCount:'已答满 {n} 题，本次挑战结束。', chReasonTime:'时间到，本次挑战结束。',
     chReasonAcc:'正确率达到 {p}%，本次挑战结束。', chReasonManual:'已手动结束本次挑战。',
     chDoneTotal:'本次题数', chDoneOk:'答对', chDoneBad:'答错', chDoneSkip:'跳过',
-    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次'
+    chDoneAcc:'正确率', chDoneElapsed:'用时', chAgain:'再来一次',
+    chDoneNote:'结果已计入累计统计与词条掌握度，不保存进度。', chViewStats:'查看统计'
   },
   en: {
     title:'Kaishi Reading Practice', h1:'Reading Practice', sub:'Kaishi 1.5k · Reading quiz deck',
@@ -240,16 +243,19 @@ export const I18N = {
     statsClear:'Clear stats', statsClearWarn:'This sets the all-time totals and every word mastery back to zero and cannot be undone. Your current question, progress and settings stay as they are.',
     statsClearConfirm:'Clear everything', statsClearCancel:'Cancel',
     chLegend:'Free challenge', chLede:'Questions keep coming; there is no fixed length. Set at least one way to finish, and you can end the challenge whenever you like. Results count towards your all-time stats and word mastery, but progress is not saved.',
-    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'',
-    chAccOn:'Stop at', chAccEnd:'accuracy', chMinuteOne:'{n} minute', chMinutes:'{n} minutes',
+    chCondTitle:'Ways to finish', chCondHint:'Set at least one way to finish — you can also end the challenge manually at any time.',
+    chCountOn:'Stop after', chCountEnd:'questions', chTimeOn:'Stop after', chTimeEnd:'minutes',
+    chAccOn:'Stop at', chAccEnd:'% accuracy',
     chNeed:'Set at least one way to finish.', chStart:'Start free challenge', chEnd:'End challenge',
     chProgress:'Answered {n} · correct {k}', chRemaining:'Left',
-    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{t}', chCondAcc:'{p}% accuracy',
+    chConditions:'Ends at: {list}', chCondCount:'{n} questions', chCondTime:'{n} min', chCondAcc:'{p}% accuracy',
+    chCondLeft:'Ends at: {list} · {left}', chLeftCount:'{n} left', chLeftTime:'{t} left', chCondNone:'No automatic end — end it manually.',
     chDoneTitle:'Challenge complete',
     chReasonCount:'Reached {n} questions.', chReasonTime:'Time is up.',
     chReasonAcc:'Reached {p}% accuracy.', chReasonManual:'You ended the challenge.',
     chDoneTotal:'Questions', chDoneOk:'Correct', chDoneBad:'Wrong', chDoneSkip:'Skipped',
-    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again'
+    chDoneAcc:'Accuracy', chDoneElapsed:'Time taken', chAgain:'Try again',
+    chDoneNote:'Results count towards your all-time stats and word mastery. Progress is not saved.', chViewStats:'View stats'
   }
 };
 

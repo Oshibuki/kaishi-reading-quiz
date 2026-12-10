@@ -104,7 +104,7 @@ test.describe('统计页四组合色值', () => {
 
 type ChallengeColors = {
   bodyBg: string; legend: string; checkbox: string; numBg: string; numBorder: string;
-  selectBg: string; selectBorder: string; hint: string; doneCardBg: string;
+  disabledBg: string; disabledColor: string; hint: string; doneCardBg: string;
 };
 
 async function challengeColors(page: Page): Promise<ChallengeColors> {
@@ -121,8 +121,9 @@ async function challengeColors(page: Page): Promise<ChallengeColors> {
       checkbox: formStyle('[name="countOn"]')?.accentColor ?? '',
       numBg: formStyle('input.num')?.backgroundColor ?? '',
       numBorder: formStyle('input.num')?.borderTopColor ?? '',
-      selectBg: formStyle('select[name="timeSec"]')?.backgroundColor ?? '',
-      selectBorder: formStyle('select[name="timeSec"]')?.borderTopColor ?? '',
+      // 未勾选的时长输入框：禁用态取灰底 + 弱化文字（#94）
+      disabledBg: formStyle('input[name="timeMin"]:disabled')?.backgroundColor ?? '',
+      disabledColor: formStyle('input[name="timeMin"]:disabled')?.color ?? '',
       hint: formStyle('.hint')?.color ?? '',
       doneCardBg: done ? getComputedStyle(done).backgroundColor : '',
     };
@@ -155,13 +156,13 @@ test.describe('自由挑战页四组合色值与背景', () => {
         checkbox: want.primary,
         numBg: want.card,
         numBorder: want.outline,
-        selectBg: want.card,
-        selectBorder: want.outline,
+        disabledBg: want.bg,
+        disabledColor: want.soft,
         hint: want.soft,
         // 结算页的卡片在动手前还不存在，单独在下面断言
         doneCardBg: before.doneCardBg,
       };
-      for (const key of ['bodyBg', 'legend', 'checkbox', 'numBg', 'numBorder', 'selectBg', 'selectBorder', 'hint'] as const) {
+      for (const key of ['bodyBg', 'legend', 'checkbox', 'numBg', 'numBorder', 'disabledBg', 'disabledColor', 'hint'] as const) {
         expect(
           before[key],
           `${combo} 的 ${key} 期望 ${expected[key]}，实际：${before[key]}`,
@@ -207,7 +208,7 @@ test('自由挑战的设置、计时与结束路径保持原有布局', async ({
   });
   await expectChallengeForm(page);
   await expect(page.locator('#ch-opts label.ch-cond'), '自由挑战仍应有三行结束条件').toHaveCount(3);
-  for (const name of ['countOn', 'countN', 'timeOn', 'timeSec', 'accOn', 'accPct'] as const) {
+  for (const name of ['countOn', 'countN', 'timeOn', 'timeMin', 'accOn', 'accPct'] as const) {
     await expect(challengeForm(page, name), `结束条件控件 ${name} 应仍可见`).toBeVisible();
   }
   await expect(challengeEntry(page), '开始按钮应仍可见').toBeVisible();

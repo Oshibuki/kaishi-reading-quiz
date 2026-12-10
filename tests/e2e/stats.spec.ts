@@ -84,7 +84,7 @@ test.describe('统计只有导航一个入口', () => {
     await expect(page.getByText('查看统计'), '结算页不该再有「查看统计」文案').toHaveCount(0);
   });
 
-  test('自由挑战结算页不再有查看统计入口', async ({ page }) => {
+  test('自由挑战结算页按 #94 提供「查看统计」操作，旧页内统计入口仍只有练习两处不变', async ({ page }) => {
     await openApp(page, {
       storage: {
         [STORAGE.settings]: settings(),
@@ -95,8 +95,12 @@ test.describe('统计只有导航一个入口', () => {
     await challengeAnswerCorrectly(page);
     await expectChallengeDone(page);
 
-    await expect(page.locator('[data-act="stats"]'), '挑战结算页不该再有页内统计入口').toHaveCount(0);
-    await expect(page.getByText('查看统计'), '挑战结算页不该再有「查看统计」文案').toHaveCount(0);
+    // #94：结算页操作改为「再来一次 / 返回设置 / 查看统计」
+    await expect(page.locator('[data-act="stats"]'), '结算页不该再有旧的页内统计入口动作').toHaveCount(0);
+    await expect(
+      page.locator('#ch-done [data-act="ch-stats"]'),
+      '挑战结算页应提供「查看统计」操作（#94）',
+    ).toBeVisible();
   });
 
   test('统计视图没有返回按钮，清空统计仍在，离开只能走导航项', async ({ page }) => {

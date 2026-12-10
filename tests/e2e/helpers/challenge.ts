@@ -44,7 +44,7 @@ export function challengeEntry(page: Page): Locator {
 }
 
 /** 自由挑战条件表单里的某个控件。 */
-export function challengeForm(page: Page, name: keyof ChallengeSettings): Locator {
+export function challengeForm(page: Page, name: keyof ChallengeSettings | 'timeMin'): Locator {
   return page.locator(`#ch-opts [name="${name}"]`);
 }
 
