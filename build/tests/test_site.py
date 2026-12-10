@@ -509,14 +509,82 @@ class SiteCommandTest(unittest.TestCase):
             aliases = json.loads(deck_js.split('export const ALIASES=', 1)[1].rstrip().rstrip(';'))
             self.assertEqual(aliases, {'連れて来る': '連れてくる'})
 
-    def test_stylesheet_is_copied_byte_for_byte(self):
-        """样式表原样复制：dist/assets/app.css 与 build/app.css 逐字节相同。"""
+    def test_stylesheet_ships_with_comments_stripped(self):
+        """样式表产物 = 源码剥掉 /* ... */ 注释后的字节（#76）。
+
+        断言三件事，缺一不可：
+        1. 产物里没有 CSS 注释，源码里注释还在（注释只从产物消失，不删源码）；
+        2. 产物与「源码删掉注释区间」逐字节相同——既证明注释被剥掉，也证明
+           没有任何选择器/声明被顺手删掉（多删一个字节就失败）；
+        3. 注释之外的空白与换行原样保留，产物仍是人类可读、diff 友好的文本。
+        """
+        source = (ROOT / 'build' / 'app.css').read_text(encoding='utf-8')
+        comments = re.findall(r'/\*.*?\*/', source, re.S)
+        self.assertTrue(comments, 'build/app.css 里应仍有注释供人阅读')
+
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             out = td / 'dist'
             self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
-            self.assertEqual((out / 'assets' / 'app.css').read_bytes(),
-                             (ROOT / 'build' / 'app.css').read_bytes())
+            shipped = (out / 'assets' / 'app.css').read_text(encoding='utf-8')
+
+            # 1. 产物不含注释；构建跑完后源码逐字节不变（注释仍在源码里，只从产物消失）
+            self.assertNotIn('/*', shipped, '产物里不应残留 CSS 注释')
+            self.assertNotIn('*/', shipped, '产物里不应残留 CSS 注释结束符')
+            self.assertEqual((ROOT / 'build' / 'app.css').read_text(encoding='utf-8'), source,
+                             '构建不应改写源码 build/app.css')
+
+            # 2. 产物 == 源码删掉注释区间：多删/少删一个字节都会失败。
+            #    这里的正则是不认字符串/url() 的朴素实现，与 build.py 里按词法走的
+            #    剥离器是两条独立实现——两者结果一致才说明词法处理没有多删或少删。
+            expected = re.sub(r'/\*.*?\*/', '', source, flags=re.S)
+            self.assertEqual(shipped, expected)
+            self.assertNotEqual(shipped, source, '产物不应与源码逐字节相同')
+
+            # 2b. 结构性兜底：选择器与声明块的数量不得减少
+            self.assertEqual(shipped.count('{'), source.count('{'), '花括号块数应不变')
+            self.assertEqual(shipped.count('}'), source.count('}'), '花括号块数应不变')
+            self.assertEqual(shipped.count(';'), source.count(';'), '声明数应不变')
+
+            # 3. 注释之外的空白/换行原样保留。只删注释区间本身：注释内部的换行随之
+            #    消失，注释之外的每一个换行都还在，代码行逐行原样、原序出现。
+            self.assertEqual(shipped.count('\n'),
+                             source.count('\n') - sum(c.count('\n') for c in comments),
+                             '注释之外的换行数应不变')
+            self.assertEqual(len(shipped), len(source) - sum(len(c) for c in comments),
+                             '只应删掉注释区间的字符，不该折叠空白')
+            #    逐行核对：被任何注释区间覆盖的行之外的代码行，必须原样、原序出现在
+            #    产物里。注释行只留下它的缩进（空白行），所以这里跳过注释覆盖的行。
+            comment_lines = set()
+            for m in re.finditer(r'/\*.*?\*/', source, re.S):
+                comment_lines.update(
+                    range(source.count('\n', 0, m.start()),
+                          source.count('\n', 0, m.end()) + 1))
+            code_lines = [ln for idx, ln in enumerate(source.split('\n'))
+                          if idx not in comment_lines and ln.strip()]
+            self.assertTrue(code_lines, '注释之外应有代码行')
+            shipped_lines = shipped.split('\n')
+            pos = 0
+            for line in code_lines:
+                try:
+                    pos = shipped_lines.index(line, pos) + 1
+                except ValueError:
+                    self.fail(f'注释之外的代码行应原样、原序保留，缺失：{line[:60]!r}')
+
+    def test_stylesheet_gzip_shrinks_by_at_least_45_percent(self):
+        """注释剥离要真的瘦身：产物 gzip 比源码 gzip 少 45% 以上（#76）。"""
+        source = (ROOT / 'build' / 'app.css').read_bytes()
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            shipped = (out / 'assets' / 'app.css').read_bytes()
+        before = len(gzip.compress(source, 9))
+        after = len(gzip.compress(shipped, 9))
+        self.assertLess(after, before)
+        reduction = 1 - after / before
+        self.assertGreaterEqual(reduction, 0.45,
+                                f'gzip 降幅应 ≥45%，实际 {reduction:.1%}（{before} -> {after}）')
 
     def test_vendored_scheduler_is_copied_byte_for_byte(self):
         """调度器随站点一起发：dist/assets/vendor/fsrs.esm.js 与 build/vendor/fsrs.esm.js 逐字节相同。"""
