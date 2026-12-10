@@ -68,7 +68,7 @@ test.describe('开始一轮与答对', () => {
     const firstEntry = await deckEntry(page, firstWord);
     await mutateWordData(page, firstWord, 'entry.r = entry.r.slice(0, 1);');
     await submitAnswer(page, firstEntry.a[0]);
-    await expect(page.locator('#app .readline .meta').first()).toHaveText('共 1 个义项');
+    await expect(page.locator('#app .verdict-meta .meta').first()).toHaveText('共 1 个义项');
     await nextCard(page);
 
     // 多条义项
@@ -76,7 +76,7 @@ test.describe('开始一轮与答对', () => {
     const secondEntry = await deckEntry(page, secondWord);
     await mutateWordData(page, secondWord, 'entry.r = [entry.r[0], entry.r[0]];');
     await submitAnswer(page, secondEntry.a[0]);
-    await expect(page.locator('#app .readline .meta').first()).toHaveText('共 2 个义项');
+    await expect(page.locator('#app .verdict-meta .meta').first()).toHaveText('共 2 个义项');
     await expect(page.locator('#app'), '不应再用「释义」指代义项').not.toContainText('条释义');
   });
 

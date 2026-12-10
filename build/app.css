@@ -216,16 +216,21 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .verdict-head .quiz-head{max-width:100%}
 /* 假名约汉字的 40%（#104 提亮）：二次元题头是 --head-block 色块，用 --on-primary 才达标；
    纸墨题头透明落在 --surface 上，用 --on-surface。ruby 让汉字与假名各自成行。 */
-.verdict-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.verdict-head .quiz-head{flex:0 1 auto;min-width:0;margin:0}
+/* 朱印钉在判定区的右上角：题头占满可用宽度，印章绝对定位到右上，
+   这样它不会因为题头变长而左右漂移，视觉上始终是「压在结论上的印」。 */
+.verdict{position:relative}
+/* 题头是 inline-flex：色块/短横线只包住汉字本身，不被撑满整行；
+   右内边距给绝对定位的朱印让位。 */
+.verdict-head{display:block;padding-right:84px}
+.verdict-head .quiz-head{display:inline-flex;max-width:100%;margin:0;vertical-align:top}
 /* 朱印是判定结论的唯一视觉载体（#106 复审）：右上角、64px、随主题换形状阶。
    答对实心主色，答错描边主色，跳过用弱描边——三者还各带自己的字形（正/誤/跳）。 */
-.verdict-head .seal{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
+.verdict-head .seal{position:absolute;top:16px;right:20px;display:grid;place-items:center;width:64px;height:64px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
 .verdict-head .seal.bad{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
 .verdict-head .seal.skip{background:transparent;color:var(--on-surface-variant);box-shadow:inset 0 0 0 2px var(--outline)}
 /* 差异对比：你的答案与正确读音并排两行，同一条分隔线上对齐，差异处都标出来。
    这是判定页的主信息，字号比普通正文大一档，让用户一眼看出错在哪。 */
-.diff-compare{display:flex;flex-direction:column;gap:8px;margin:4px 0 0}
+.diff-compare{display:flex;flex-direction:column;gap:10px;margin:16px 0 0;padding-top:14px;border-top:1px solid var(--outline-variant)}
 .diff-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 /* 判定页要一眼看出「你打的」与「正确读音」差在哪：两侧都用正文之上的一档字号，
    差异字用实底色块压在文字下面，比只改字色显眼得多。 */
@@ -233,7 +238,6 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .diff-mine mark{background:color-mix(in srgb,var(--error) 22%,transparent);color:var(--error);border-radius:var(--shape-xs);padding:0 3px;font-weight:700}
 .diff-right mark{background:color-mix(in srgb,var(--primary) 18%,transparent);color:var(--primary);border-radius:var(--shape-xs);padding:0 3px;font-weight:700;border-bottom:0}
 .diff-right{color:var(--on-surface)}
-.diff-right mark{background:transparent;color:var(--primary);border-bottom:2px solid var(--primary);border-radius:0;padding:0 2px}
 @media (prefers-reduced-motion:reduce){.verdict-head .seal{animation:none}}
 .verdict-head ruby{ruby-position:over;line-height:1.1}
 .verdict-head rt{font-size:.4em;font-weight:500;color:var(--on-surface);letter-spacing:.06em;font-family:var(--font-zh)}
@@ -241,6 +245,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .readline{margin:0;font-size:var(--type-body);line-height:1.6}
 /* 判定页「你的答案」：标签退为次要说明，内容放大到副标题级，让判定结论区有分量 */
 .verdict-ans{margin:6px 0 0}
+.verdict-meta{margin:12px 0 0}
 .verdict-ans-l{font-size:var(--type-label);line-height:20px;color:var(--on-surface-variant)}
 .verdict-ans-v{font-family:var(--font-ja);font-size:var(--type-subtitle);line-height:1.4;color:var(--on-surface)}
 /* 「你的答案」标出的错误假名：与「错在哪」的 mark 同一套表达，不引入新色值 */
