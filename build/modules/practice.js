@@ -74,6 +74,24 @@ function markedTypedHTML(typed, d){
   return out;
 }
 
+// 判定页的差异对比：把「你的答案」与「正确读音」并排，各自标出差异处。
+// 这是判定页的主信息——用户要一眼看出自己哪里打错了，而不是在两处文字之间来回找。
+// 答对时两边相同，只显示你的答案，不摆一个空的对比列。
+function diffCompareHTML(L, d){
+  const typed = L.typed || '';
+  const best = closestReading(typed, d);
+  const mine = markedTypedHTML(typed, d);
+  if (L.ok || !best.raw || best.dist === 0) {
+    return `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>`;
+  }
+  // 正确读音一侧：与「你的答案」用同一份 diff，把对不上的字标出来，两行一一对应
+  const right = diffSides(diffOps(hira(typed), best.h)).right;
+  return `<div class="diff-compare">
+  <p class="readline diff-row diff-mine"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>
+  <p class="readline diff-row diff-right"><span class="verdict-ans-l">${msg('correctAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${right}</span></p>
+</div>`;
+}
+
 // 判定标签的图标：形状本身承担一部分语义，色觉差异与同色主题下仍可区分
 const TAG_ICO_OK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m20 6-11 11-5-5"/></svg>';
 const TAG_ICO_BAD = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
@@ -227,17 +245,14 @@ ${keys}`;
 // ---- 判定页：chTop 由渲染层注入（挑战顶部 HTML），练习与复习传空串
 export function answerHTML(chTop){
   const d = cardShown(), L = resultShown(), en = LANG === 'en';
-  // 判定标签（#91）：文字 + 图标 + 填充方式三重通道。--error 在四主题里与 --primary
-  // 同色，所以对错不能只靠色相：答对实心主色配 ✓，答错描边配 ✗，跳过描边配短横。
-  const tagCls = L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad';
-  const tagIco = L.kind === 'skip' ? TAG_ICO_SKIP : L.ok ? TAG_ICO_OK : TAG_ICO_BAD;
-  const tagText = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
-  // #104：朱印回归，与文字标签并存。朱印只做视觉强调，aria-hidden 避免读屏重复播报；
-  // 判定语义仍由 .verdict-tag 的文字 + 图标唯一承担（ADR-0016）。
+  // 判定结论由右上角的朱印独占（#106 复审）：文字标签已删除，印章那块位置就是它的。
+  // 朱印仍带 aria-label，读屏能听到「答对了 / 不对 / 已跳过」，语义不丢。
+  const sealCls = L.kind === 'skip' ? 'skip' : L.ok ? 'ok' : 'bad';
   const sealText = L.kind === 'skip' ? msg('sealSkip') : L.ok ? msg('sealOk') : msg('sealBad');
-  const wrongTag = L.kind !== 'skip' && L.ok === false
-    ? `<span class="wrong-tag">${esc(msg('wrongTag'))}</span>` : '';
-  const you = L.kind === 'skip' ? '' : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${markedTypedHTML(L.typed, d)}</span></p>`;
+  const sealLabel = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
+  // 差异对比是这个页面的主角：你的答案与正确读音并排，各自把不同处标出来。
+  // 答对/跳过时没有差异可比，只显示你的答案。
+  const you = L.kind === 'skip' ? '' : diffCompareHTML(L, d);
   // 义项区只留读音 / 词性 / 义项数 / 释义 / 注释；例句全部搬到独立区（#91）
   const rows = d.r.map((r, k) => {
     // 释义文本按内容语言选择（简/繁/英）；英文缺失显示 — 且不回退中文，
@@ -302,17 +317,19 @@ export function answerHTML(chTop){
   return `<section class="answer">
   ${inChallenge && chTop ? `<div class="answer-top">${chTop}</div>` : ''}
   <div class="answer-side">
-    <div class="verdict ${tagCls}">
-      <span class="seal" aria-hidden="true">${sealText}</span>
+    <div class="verdict ${sealCls}">
       <div class="verdict-body">
         <div class="verdict-head">
           <h2 class="head sm quiz-head" lang="ja">${headRubyHTML(d)}</h2>
-          <span class="verdict-tag ${tagCls}">${tagIco}${esc(tagText)}</span>
+          <span class="seal ${sealCls}" role="img" aria-label="${esc(sealLabel)}">${sealText}</span>
         </div>
-        ${you}${wrongTag}${nextLine}
+        ${you}${nextLine}
       </div>
     </div>
-    <p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
+    ${L.ok || L.kind === 'skip'
+      ? `<p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>`
+      // 答错时正确读音已在对比块里逐字标出，这里不重复，只报义项数
+      : `<p class="readline"><span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>`}
     ${romaLineHTML()}
     ${fixHTML()}
     ${examples}
