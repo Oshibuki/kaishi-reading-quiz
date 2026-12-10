@@ -397,7 +397,10 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 /* ≥1024：只有练习设置页加宽成两列；:has 不会把答题和统计的阅读列一起撑宽 */
 @media (min-width:1024px){
   body:has(#opts) .wrap{max-width:960px}
-  #opts{display:grid;grid-template-columns:1fr 1fr;gap:0 32px;align-items:start}
+  /* 两列等高：stretch 让两张卡片底端对齐；卡片自身在网格里不再带外边距，
+     否则第二张的 margin-top 会把它往下推 24px、与第一张错开。 */
+  #opts{display:grid;grid-template-columns:1fr 1fr;gap:24px 32px;align-items:stretch}
+  #opts>.opt-card{margin:0;display:flex;flex-direction:column}
   #opts>.action-bar{grid-column:1/-1}
 }
 
