@@ -267,3 +267,26 @@ test.describe('练习设置页：英文文案与练习集选择器位置', () =>
     expect(titleBox, '设置页标题行不该再放练习集选择器').toBeNull();
   });
 });
+
+test.describe('练习设置页：桌面两列对齐', () => {
+  test('宽屏两张卡片顶端对齐且等高，不平齐会让版式看起来错位', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+
+    const cards = page.locator('#opts .opt-card');
+    await expect(cards, '设置页应有两张选项卡片').toHaveCount(2);
+
+    const boxes = await Promise.all([boxOf(cards.nth(0)), boxOf(cards.nth(1))]);
+    expect(boxes[0]!.top, '两张卡片顶端应对齐，不该上下错开').toBe(boxes[1]!.top);
+    expect(boxes[0]!.bottom, '两张卡片底端应对齐（等高）').toBe(boxes[1]!.bottom);
+  });
+
+  test('窄屏退回单列时两张卡片仍是上下排列、各自独立', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+
+    const cards = page.locator('#opts .opt-card');
+    const boxes = await Promise.all([boxOf(cards.nth(0)), boxOf(cards.nth(1))]);
+    expect(boxes[1]!.top, '单列时第二张应在第一张下方').toBeGreaterThanOrEqual(boxes[0]!.bottom);
+  });
+});
