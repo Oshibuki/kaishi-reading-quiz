@@ -48,7 +48,8 @@ export const I18N = {
     ttsVoiceHint:'自动朗读需要设备装有日语语音；缺少时会按默认语音朗读，发音可能不准。',
     // 续玩按钮只写动作；进度移到续玩卡正文（resumeProgress），不重复在按钮里
     resume:'继续上一轮',
-    restartNew:'放弃进度，开始新一轮 · {n} 题',
+    restartWarn:'放弃后这一轮的进度就没了，已答过的题不会计入统计；设置与词条范围保留。',
+    restartConfirm:'确认放弃并重开', restartCancel:'取消',
     start:'开始 · {n} 题',
     // 设置页改版（#90）：标题、续玩卡、两张卡的分组名与摘要短文案
     setupTitle:'开始一轮练习',
@@ -165,7 +166,8 @@ export const I18N = {
     autoLabel:'Read the readings and example sentences aloud after answering',
     ttsVoiceHint:'Automatic reading needs a Japanese voice installed; without one, sentences are read by the default voice and may sound off.',
     resume:'Resume last round',
-    restartNew:'Discard progress and start a new round · {n} questions',
+    restartWarn:'This discards the progress of the current round; answered questions will not count towards stats. Settings and scope are kept.',
+    restartConfirm:'Discard and start over', restartCancel:'Cancel',
     start:'Start · {n} questions',
     setupTitle:'Start a round',
     resumeCardTitle:'A round is unfinished',

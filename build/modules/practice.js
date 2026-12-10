@@ -4,7 +4,7 @@
 import {$, esc, plain, hira} from './util.js';
 import {toRomaji, diffOps, diffSegments, diffSides, errType, closestReading} from './kana.js';
 import {LANG, CONTENT_LANG, S, view, phase, total, Q, cur, missed, firstOk, inReview, rev, revPhase,
-  cardShown, resultShown} from './state.js';
+  cardShown, resultShown, askRestart} from './state.js';
 import {msg, fmt, countText, DASH, senseEn, senseMeaning, senseNotes, senseSentenceMeaning,
   sensePos, headText} from './i18n.js';
 import {noJaVoice} from './audio.js';
@@ -95,16 +95,25 @@ export function homeHTML(){
     msg(S.order === 'rand' ? 'orderRandShort' : 'orderFreqShort')];
   if (S.auto) sum.push(msg('autoShort'));
   return `<h2 class="setup-h" id="setup-title">${msg('setupTitle')}</h2>
-${Q.length ? `<section class="card-emph resume-card" aria-labelledby="resume-title">
+${Q.length ? (askRestart ? `<section class="card-emph resume-card resume-confirm" aria-labelledby="resume-title">
+  <div>
+    <p class="resume-h" id="resume-title">${msg('resumeCardTitle')}</p>
+    <p class="hint">${msg('restartWarn')}</p>
+  </div>
+  <div class="resume-actions">
+    <button class="btn primary" type="button" data-act="restart-confirm">${msg('restartConfirm')}</button>
+    <button class="btn" type="button" data-act="restart-cancel">${msg('restartCancel')}</button>
+  </div>
+</section>` : `<section class="card-emph resume-card" aria-labelledby="resume-title">
   <div>
     <p class="resume-h" id="resume-title">${msg('resumeCardTitle')}</p>
     <p class="resume-progress">${fmt('resumeProgress', {done: total - Q.length, total})}</p>
   </div>
   <div class="resume-actions">
-    <button class="btn" type="button" data-act="start"${n ? '' : ' disabled'}>${msg('restartShort')}</button>
+    <button class="btn" type="button" data-act="restart"${n ? '' : ' disabled'}>${msg('restartShort')}</button>
     <button class="btn primary" type="button" data-act="resume">${msg('resume')}</button>
   </div>
-</section>` : ''}
+</section>`) : ''}
 <form id="opts">
   <fieldset class="opt-card">
     <legend>${msg('scopeLegend')}</legend>
@@ -127,15 +136,17 @@ ${Q.length ? `<section class="card-emph resume-card" aria-labelledby="resume-tit
     <button class="btn primary" type="button" data-act="start"${n ? '' : ' disabled'}>${fmt('start', {n: n2})}</button>
   </div>
 </form>
-<section class="card how" aria-labelledby="how-title">
-  <h2 class="how-h" id="how-title">${msg('howTitle')}</h2>
-  <ol class="how-steps">
-    <li>${msg('howStep1')}</li>
-    <li>${msg('howStep2')}</li>
-    <li>${msg('howStep3')}</li>
-  </ol>
-  <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
-</section>`;
+<details class="card how">
+  <summary class="how-sum">${msg('howTitle')}</summary>
+  <div class="how-body">
+    <ol class="how-steps">
+      <li>${msg('howStep1')}</li>
+      <li>${msg('howStep2')}</li>
+      <li>${msg('howStep3')}</li>
+    </ol>
+    <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
+  </div>
+</details>`;
 }
 
 // ---- 答题页

@@ -32,8 +32,8 @@ async function setupColors(page: Page): Promise<SetupColors> {
       unselBorder: style('#opts .seg-pill input:not(:checked) + span', 'borderTopColor'),
       unselInk: style('#opts .seg-pill input:not(:checked) + span', 'color'),
       cardBorder: style('#app .resume-card', 'borderTopColor'),
-      secondaryInk: style('#app .resume-card [data-act="start"]', 'color'),
-      secondaryBorder: style('#app .resume-card [data-act="start"]', 'borderTopColor'),
+      secondaryInk: style('#app .resume-card [data-act="restart"]', 'color'),
+      secondaryBorder: style('#app .resume-card [data-act="restart"]', 'borderTopColor'),
       primaryBg: style('#app .resume-card [data-act="resume"]', 'backgroundColor'),
       primaryInk: style('#app .resume-card [data-act="resume"]', 'color'),
     };

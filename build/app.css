@@ -142,7 +142,12 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0;position:relative}
-.how-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px;color:var(--primary)}
+/* 怎么练 默认收起（DESIGN §4.1）：summary 本身就是可点目标，44px 起步 */
+.how>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;
+  font-size:var(--type-body);line-height:24px;font-weight:700;color:var(--primary);margin:0}
+.how>summary::-webkit-details-marker{display:none}
+.how>summary::after{content:"\25BE";margin-left:auto;color:var(--on-surface-variant);font-size:var(--type-label)}
+.how-body{padding-top:8px}
 .how-steps{margin:0;padding-left:1.4em;max-width:68ch}
 .how-steps li{margin:4px 0;line-height:1.7}
 .how .hint{margin-top:8px}
@@ -153,8 +158,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--primary);width:18px;he
 /* #06 自由挑战表单：图例与勾选框跟随四主题强调色，不沿用旧皮肤变量。 */
 #ch-opts legend{color:var(--primary)}
 #ch-opts input[type=checkbox]{accent-color:var(--primary)}
-.seg{display:flex;flex-wrap:wrap;gap:4px 24px;padding:4px 0}
-.seg-label{font-weight:700;margin:12px 0 0;color:var(--on-surface)}
 .hint{margin:8px 0 0}
 /* M3 按钮：胶囊圆角 + 状态层（用 currentColor 叠加，填充按钮自动取 on-primary） */
 .btn{font:inherit;font-size:var(--type-label);font-weight:500;line-height:20px;color:var(--primary);background:transparent;border:1px solid var(--outline);border-radius:var(--shape-full);min-height:44px;padding:0 24px;display:inline-flex;align-items:center;justify-content:center;gap:8px;position:relative;overflow:hidden;cursor:pointer}

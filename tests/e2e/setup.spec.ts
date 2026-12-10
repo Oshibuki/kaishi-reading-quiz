@@ -128,7 +128,7 @@ test.describe('练习设置页：未完成一轮的续玩卡', () => {
     await expect(card, '应出现续玩卡').toBeVisible();
     await expect(card.getByText('有一轮没做完')).toBeVisible();
     await expect(card.getByText('已完成 8 / 10 题')).toBeVisible();
-    const restart = card.locator('[data-act="start"]');
+    const restart = card.locator('[data-act="restart"]');
     const resume = card.locator('[data-act="resume"]');
     await expect(restart).toHaveText('放弃并重开');
     await expect(resume).toHaveText('继续上一轮');
@@ -155,11 +155,30 @@ test.describe('练习设置页：未完成一轮的续玩卡', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 10 }) } });
     await seedUnfinished(page, 10, 2);
 
-    await page.locator('#app .resume-card [data-act="start"]').click();
+    await page.locator('#app .resume-card [data-act="restart"]').click();
+    // 危险操作先出确认，文案说明进度会丢（DESIGN §4.4 / Story 10）
+    const confirm = page.locator('#app .resume-confirm [data-act="restart-confirm"]');
+    await expect(confirm, '点放弃后应出现确认').toBeVisible();
+    await expect(page.locator('#app .resume-confirm')).toContainText('进度');
+    await confirm.click();
     await expect(page.locator('#qf')).toBeVisible();
     // 新轮按设置的题数重新出题，而不是续玩那 2 题
     expect(await progress(page)).toEqual({ done: 0, total: 10, remaining: 10 });
     await expect(page.locator('#app .resume-card'), '开新一轮后不该再有续玩卡').toHaveCount(0);
+  });
+
+  test('点「放弃并重开」后取消，进度与续玩卡都还在', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 10 }) } });
+    await seedUnfinished(page, 10, 2);
+
+    await page.locator('#app .resume-card [data-act="restart"]').click();
+    await expect(page.locator('#app .resume-confirm')).toBeVisible();
+    await page.locator('#app .resume-confirm [data-act="restart-cancel"]').click();
+    // 取消后回到设置页：进度没丢，续玩卡还在，确认态消失
+    await expect(page.locator('#app .resume-confirm')).toHaveCount(0);
+    await expect(page.locator('#app .resume-card')).toBeVisible();
+    await expect(page.locator('#app .resume-card')).toContainText('已完成 8 / 10 题');
+    await expect(page.locator('#qf'), '取消后不该进入答题').toHaveCount(0);
   });
 
   test('没有未完成一轮时不渲染续玩卡', async ({ page }) => {
