@@ -33,6 +33,7 @@ import {
   WRONG_READING,
 } from './helpers/quiz';
 import { gotoView } from './helpers/nav';
+import { documentOverflow } from './helpers/layout';
 import {
   challenge,
   challengeAnswerCorrectly,
@@ -53,6 +54,7 @@ import {
   openStats,
   pagerButton,
   pagerStatus,
+  statValue,
   searchWords,
   statsNumbers,
   storedMastery,
@@ -118,6 +120,37 @@ test.describe('统计只有导航一个入口', () => {
 });
 
 test.describe('统计页：导航入口与数字', () => {
+  test('区块自上而下按 §4.6：复习卡 → 累计/本轮 → 清单 → 掌握度 → 清空', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.fsrs]: { v: 1, cards: {} },
+        [STORAGE.stats]: { v: 2, n: 4, ok: 3, w: { 私: { ok: 3, bad: 1, last: 'ok', streak: 1 } } },
+      },
+    });
+    await openStats(page);
+
+    const tops: Array<[string, number]> = [];
+    for (const sel of [
+      '#stats [data-review="entry"]',
+      '#stats [data-stats="alltime"]',
+      '#stats [data-stats="round"]',
+      '#stats [data-review="list"]',
+      '#stats [data-stats="mastery"]',
+      '#stats [data-stats="clear"]',
+    ]) {
+      const box = await page.locator(sel).boundingBox();
+      expect(box, `统计页应有区块 ${sel}`).not.toBeNull();
+      tops.push([sel, box!.y]);
+    }
+    for (let i = 1; i < tops.length; i++) {
+      expect(
+        tops[i][1],
+        `${tops[i][0]} 应在 ${tops[i - 1][0]} 之后（自上而下）`,
+      ).toBeGreaterThan(tops[i - 1][1]);
+    }
+  });
+
   test('从首页点导航项进统计页，看到累计与本轮数字，再点「练习」回首页', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
     await startRound(page);
@@ -619,7 +652,6 @@ test.describe('统计页的掌握度表格', () => {
 
     expect(await listHeaders(page)).toEqual([
       '词条',
-      '作答次数',
       '累计答对',
       '累计答错',
       '最近结果',
@@ -637,7 +669,6 @@ test.describe('统计页的掌握度表格', () => {
 
     expect(await listHeaders(page)).toEqual([
       'Word',
-      'Answered',
       'Correct',
       'Wrong',
       'Last result',
@@ -654,9 +685,146 @@ test.describe('统计页的掌握度表格', () => {
     const texts = [...(await uiStrings(page, '#app')), ...(await uiStrings(page, '#tally'))];
     expect(cjkStrings(texts), `英文模式下不应出现中文界面文案：${JSON.stringify(texts)}`).toEqual([]);
   });
+
+  test('词条列带假名 ruby、最近结果是文字标签徽章（§4.6.4）', async ({ page }) => {
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: {
+          v: 2,
+          n: 9,
+          ok: 6,
+          w: {
+            私: { ok: 5, bad: 2, last: 'bad', streak: 0 },
+            // 纯假名读法与词头相同：不重复标注
+            あなた: { ok: 1, bad: 1, last: 'ok', streak: 1 },
+          },
+        },
+      },
+    });
+    await openStats(page);
+
+    // 汉字词条带 ruby：词头是 rt 之外的部分，假名标在旁边
+    const cell = page.locator('#stats tbody tr[data-word] th[lang="ja"]').first();
+    await expect(cell.locator('ruby'), '「私」应有 ruby 假名标注').toBeVisible();
+    const ruby = await cell.locator('ruby rt').first().innerText();
+    expect(ruby.trim(), '假名应是词表里的读法').toBe('わたし');
+    // 纯假名词条不加重复标注
+    const kanaRow = page.locator('#stats tbody tr[data-word="あなた"] th[lang="ja"]');
+    await expect(kanaRow.locator('ruby'), '「あなた」不该重复标注假名').toHaveCount(0);
+
+    // 「最近结果」是文字徽章，不只靠颜色：徽章的文字就是「答错」，图标只是装饰
+    const chip = page.locator('#stats tbody tr[data-word="私"] [data-mastery="last"] span').first();
+    await expect(chip, '最近结果应有文字徽章').toContainText('答错');
+    const chipText = await chip.evaluate((el) => {
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+      return (clone.textContent ?? '').trim();
+    });
+    expect(chipText, '徽章去掉装饰图标后仍是完整文字标签').toBe('答错');
+    // 徽章有底色（颜色通道）同时保留文字（非颜色通道）——色觉差异下信息不丢
+    const chipBg = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(chipBg, '徽章应有底色以区分最近结果').not.toBe('rgba(0, 0, 0, 0)');
+  });
+
+  test('超过一页时注明默认只显示前 50 个（§4.6.4）', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const words = await deckWords(page, 60);
+    const w: Record<string, WordStats> = {};
+    words.forEach((word, i) => { w[deckKey(word)] = { ok: i + 1, bad: 0, last: 'ok', streak: 1 }; });
+    await seedV2Part(page, { stats: { v: 2, n: 0, ok: 0, w }, fsrs: null, session: null });
+    await reloadApp(page);
+    await openStats(page);
+
+    await expect(
+      page.locator('#stats [data-stats="mastery-note"]'),
+      '词条超过 50 个时应说明默认只显示前 50 个',
+    ).toHaveText('默认显示前 50 个词条');
+    expect(await listWords(page)).toHaveLength(50);
+
+    // 只剩一页（搜索收窄）时不必再说这句话
+    await searchWords(page, words[0]);
+    await expect(page.locator('#stats [data-stats="mastery-note"]')).toHaveCount(0);
+  });
+
+  test('窄屏词条表变卡片列表：行标签可见、页面不横向溢出', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await openApp(page, {
+      storage: {
+        [STORAGE.settings]: settings(),
+        [STORAGE.stats]: {
+          v: 2, n: 9, ok: 6,
+          w: { 私: { ok: 5, bad: 2, last: 'bad', streak: 0 } },
+        },
+      },
+    });
+    await openStats(page);
+
+    // 单元格前的列名标签只在窄屏可见：卡片行靠它标明每一项是什么
+    const label = await page
+      .locator('#stats tbody td[data-mastery="ok"]')
+      .evaluate((el) => getComputedStyle(el, '::before').content);
+    expect(label, '窄屏应为卡片列表并显示列名标签').toContain('累计答对');
+
+    // 表头在卡片模式下裁出可视区（读数只来自行内标签）
+    const headClip = await page
+      .locator('#stats thead')
+      .evaluate((el) => getComputedStyle(el).clipPath);
+    expect(headClip, '窄屏表头应被裁剪隐藏').toBe('inset(50%)');
+
+    // 词条列与数字都在视口内：没有横向滚动
+    expect(await documentOverflow(page), '窄屏词条表不应把页面撑出横向滚动').toBeLessThanOrEqual(1);
+
+    // 宽屏恢复真表格：列名标签隐藏
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect
+      .poll(
+        async () =>
+          page
+            .locator('#stats tbody td[data-mastery="ok"]')
+            .evaluate((el) => getComputedStyle(el, '::before').content),
+        { message: '宽屏应隐藏卡片模式的列名标签' },
+      )
+      .not.toContain('累计答对');
+  });
 });
 
 test.describe('清空统计', () => {
+  test('清空入口是危险样式，点击展开警告与确认/取消（§4.6.5）', async ({ page }) => {
+    await openApp(page, {
+      storage: { [STORAGE.settings]: settings(), [STORAGE.stats]: { v: 2, n: 5, ok: 4, w: {} } },
+    });
+    await openStats(page);
+
+    const trigger = clearStatsButton(page);
+    await expect(trigger, '「清空统计」应是危险按钮（.btn.btn-danger）').toHaveClass(/btn-danger/);
+    // 危险色取角色层 error：文字与描边同色，与标准次按钮（描边 --outline）区分开
+    const look = await trigger.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, border: s.borderTopColor };
+    });
+    expect(look.border, '危险按钮描边应取危险色').toBe(look.color);
+    const card = page.locator('#stats [data-stats="clear"]');
+    await expect(card, '清空统计应有自己的区块卡片').toBeVisible();
+    await expect(card, '区块标题就是「清空统计」').toContainText('清空统计');
+    await expect(card.locator('[data-act="stats-clear-confirm"]'), '确认前不该出现「确认清空」').toHaveCount(0);
+
+    // 点击展开：警告文案 + 确认清空 / 取消，全部在统计页内完成（沿用 askClear 流程）
+    await askClearStats(page);
+    await expect(
+      page.locator('#stats .confirm'),
+      '确认区应给出清空后果的警告',
+    ).toContainText('清空后累计统计与词条掌握度都会归零');
+    const confirm = clearConfirmButton(page);
+    await expect(confirm, '「确认清空」也应是危险按钮').toHaveClass(/btn-danger/);
+    await expect(clearCancelButton(page), '「取消」应是普通按钮').not.toHaveClass(/btn-danger/);
+
+    await clearCancelButton(page).click();
+    await expect(clearConfirmButton(page), '取消后确认区收起').toHaveCount(0);
+    await expect(clearStatsButton(page), '取消后入口仍在').toBeVisible();
+    expect(await statValue(page, 'total'), '取消后累计不变').toBe('5');
+  });
+
   test('清空需要二次确认，取消后统计不变', async ({ page }) => {
     await openApp(page, {
       storage: {

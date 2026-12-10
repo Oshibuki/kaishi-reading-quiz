@@ -110,6 +110,8 @@ export const I18N = {
     reviewProgress:'复习 {done}/{total}', reviewNext:'下次再见约 {n} 天',
     reviewDoneTitle:'复习完成', reviewDoneSummary:'答对 {k} 条，答错 {b} 条。',
     reviewBack:'返回统计', reviewSeeResults:'查看本次结果',
+    // 复习结算（§4.7）：数字块下的一句去向说明
+    reviewDoneNote:'答错的词会很快回到待复习清单。',
     // 待复习清单（P1）：按调度状态分四组，组名沿用 FSRS 的状态名；空组给一句占位
     reviewListHeading:'待复习清单', reviewGroupNew:'待复习', reviewGroupLearning:'学习中',
     reviewGroupReview:'已稳定', reviewGroupRelearning:'需重学', reviewGroupEmpty:'暂无',
@@ -123,7 +125,9 @@ export const I18N = {
     statsTotal:'累计题数', statsCorrect:'答对题数', statsAccuracy:'正确率',
     statsRoundTotal:'本轮题数', statsRoundFirstOk:'首次答对', statsRoundSkip:'跳过次数',
     statsRoundRedo:'错词重做次数',
-    statsWords:'词条', statsWord:'词条', statsAnswered:'作答次数',
+    statsWord:'词条',
+    // 词条掌握度（§4.6.4）：区块标题与默认页说明；「最近结果」列的文字徽章沿用 masteryOk/Bad
+    statsMastery:'词条掌握度', statsTopN:'默认显示前 {n} 个词条',
     statsOk:'累计答对', statsBad:'累计答错', statsLast:'最近结果', statsStreak:'连续答对',
     masteryOk:'答对', masteryBad:'答错',
     statsSearch:'搜索词条', statsEmpty:'还没有统计数据。', statsNoMatch:'没有匹配的词条。',
@@ -226,6 +230,8 @@ export const I18N = {
     reviewDoneTitle:'Review complete',
     reviewDoneSummary:'{k} correct, {b} wrong.',
     reviewBack:'Back to stats', reviewSeeResults:'See these results',
+    // 复习结算（§4.7）：数字块下的一句去向说明
+    reviewDoneNote:'Words you missed will be due for review again soon.',
     reviewListHeading:'Due for review', reviewGroupNew:'New', reviewGroupLearning:'Learning',
     reviewGroupReview:'Review', reviewGroupRelearning:'Relearning', reviewGroupEmpty:'None',
     reviewOverdueDays:'Overdue {n}d', reviewDueNow:'Due now',
@@ -237,7 +243,9 @@ export const I18N = {
     statsTotal:'Questions answered', statsCorrect:'Correct answers', statsAccuracy:'Accuracy',
     statsRoundTotal:'Questions this round', statsRoundFirstOk:'First-try correct',
     statsRoundSkip:'Skips', statsRoundRedo:'Redo attempts',
-    statsWords:'Words', statsWord:'Word', statsAnswered:'Answered',
+    statsWord:'Word',
+    // 词条掌握度（§4.6.4）：区块标题与默认页说明；「最近结果」列的文字徽章沿用 masteryOk/Bad
+    statsMastery:'Word mastery', statsTopN:'Showing the first {n} words',
     statsOk:'Correct', statsBad:'Wrong', statsLast:'Last result', statsStreak:'Streak',
     masteryOk:'Correct', masteryBad:'Wrong',
     statsSearch:'Search words', statsEmpty:'No stats yet.', statsNoMatch:'No matching words.',

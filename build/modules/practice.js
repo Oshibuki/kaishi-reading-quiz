@@ -346,9 +346,16 @@ export function answerHTML(chTop){
 
 // ---- 结算页（#92 §4.5）：本轮结束 + 首次答对率进度条 + 四个数字块 + 需要再看的词 + 操作。
 export function doneHTML(){
+  // 复习结算（§4.7 ReviewSummary）：标题「复习完成」+ 摘要句 + 答对/答错两个数字块
+  // + 一句去向说明；判定结论仍由朱印口径承载（ADR-0017），这里只有文字与数字。
   if (inReview()) return `<section>
   <h2 class="head sm">${msg('reviewDoneTitle')}</h2>
   <p class="lede">${fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad})}</p>
+  <ul class="cards review-done-cards">
+    <li class="card" data-review-done="ok"><b>${rev.ok}</b><span>${msg('masteryOk')}</span></li>
+    <li class="card" data-review-done="bad"><b>${rev.bad}</b><span>${msg('masteryBad')}</span></li>
+  </ul>
+  <p class="hint" data-review="done-note">${msg('reviewDoneNote')}</p>
   <div class="nav"><button class="btn primary" type="button" data-act="review-back">${msg('reviewBack')}</button></div>
 </section>`;
   const meaning = d => CONTENT_LANG === 'en' ? (senseMeaning(d, 0) || DASH) : senseMeaning(d, 0);
