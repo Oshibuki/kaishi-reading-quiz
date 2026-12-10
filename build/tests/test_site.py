@@ -5,6 +5,7 @@
 """
 import collections
 import gzip
+import hashlib
 import json
 import os
 import posixpath
@@ -857,6 +858,173 @@ class RealDataSiteTest(unittest.TestCase):
         after = {p.relative_to(DATA).as_posix(): p.read_bytes()
                  for p in DATA.rglob('*') if p.is_file()}
         self.assertEqual(after, before)
+
+
+SET_ID = 'eggrolls-jlpt10k'
+
+
+def write_second_set(data_dir, version=None):
+    """在 data/decks/<id>/ 写一份最小的第二练习集（含一条带命名空间的录音键）。"""
+    set_dir = Path(data_dir) / 'decks' / SET_ID
+    audio_dir = set_dir / 'audio' / SET_ID
+    audio_dir.mkdir(parents=True)
+    d = {'w': '高校', 'a': ['こうこう'], 'f': 19,
+         'r': [{'reading': 'こうこう', 'meaning': '高中', 'pos': '名', 'notes': '',
+                'example': '', 'exampleTranslation': '', 'audioKey': SET_ID + '/0',
+                'frequency': 19, 'relations': [], 'extra': {}}]}
+    (set_dir / 'deck.json').write_text(json.dumps([d], ensure_ascii=False, separators=(',', ':')),
+                                       encoding='utf-8')
+    (audio_dir / '0.mp3').write_bytes(MP3 + b'2')
+    registry_dir = Path(data_dir) / 'decks'
+    registry_dir.mkdir(parents=True, exist_ok=True)
+    registry = registry_dir / 'manifest.json'
+    spec = {'version': 1, 'sets': []}
+    if registry.is_file():
+        spec = json.loads(registry.read_text(encoding='utf-8'))
+    spec['sets'].append({'id': SET_ID, 'path': f'decks/{SET_ID}', 'audioNamespace': SET_ID})
+    registry.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    if version is not None:
+        (set_dir / 'version.txt').write_text(version, encoding='utf-8')
+    return set_dir
+
+
+def read_export(text, name):
+    """从生成的 ES Module 文本里读出导出的 JSON 值。"""
+    return json.loads(text.split(f'export const {name}=', 1)[1].split(';\n', 1)[0])
+
+
+class PerSetSiteTest(unittest.TestCase):
+    """每练习集一份数据版本与产物（spec #79 / ticket #82）。默认集布局与版本不变。"""
+
+    def test_default_version_is_unchanged_and_second_set_has_its_own(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            write_second_set(data)
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            default_version = hashlib.sha256((data / 'deck.json').read_bytes()).hexdigest()[:8]
+            index = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            full = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+            self.assertEqual(read_export(index, 'DECK_VERSION'), default_version)
+            self.assertEqual(read_export(full, 'DECK_VERSION'), default_version)
+
+            prefix = 'assets/decks/' + SET_ID
+            set_index = (out / prefix / 'deck-index.js').read_text(encoding='utf-8')
+            set_full = (out / prefix / 'deck.js').read_text(encoding='utf-8')
+            set_version = read_export(set_index, 'DECK_VERSION')
+            self.assertNotEqual(set_version, default_version, '第二集应有独立数据版本')
+            self.assertEqual(len(set_version), 8)
+            self.assertEqual(read_export(set_full, 'DECK_VERSION'), set_version)
+            loader = (out / prefix / 'deck-slices/loader.js').read_text(encoding='utf-8')
+            self.assertEqual(read_export(loader, 'SLICE_VERSION'), set_version)
+            self.assertIn('export const DECK_SET_ID=' + json.dumps(SET_ID), set_index)
+            self.assertIn('export const DECK_SET_ID=' + json.dumps(SET_ID), set_full)
+            self.assertIn('export const AUDIO_NAMESPACE=' + json.dumps(SET_ID), set_index)
+            set_audio = (out / prefix / 'modules' / 'audio.js').read_text(encoding='utf-8')
+            self.assertIn("import {DECK_SET_ID} from '../deck-index.js'", set_audio)
+            self.assertIn("'assets/decks/' + DECK_SET_ID + '/audio/'", set_audio,
+                          '命名集的 audio.js 应按当前集解析录音目录')
+
+    def test_second_set_slices_are_count_aligned_and_namespaced_audio_is_shipped(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            write_second_set(data)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            prefix = out / 'assets' / 'decks' / SET_ID
+            rows = read_export((prefix / 'deck-index.js').read_text(encoding='utf-8'), 'DECK_INDEX')
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0][4], SET_ID + '/0', '索引录音键应带命名空间')
+            slices = sorted((prefix / 'deck-slices').glob('slice-*.js'))
+            self.assertEqual(len(slices), 1)
+            slice_rows = read_export(slices[0].read_text(encoding='utf-8'), 'SLICE')
+            self.assertEqual(len(slice_rows), 1)
+            self.assertEqual(slice_rows[0][0][0]['audioKey'], SET_ID + '/0')
+            self.assertEqual((prefix / 'audio' / SET_ID / '0.mp3').read_bytes(), MP3 + b'2')
+            self.assertFalse((prefix / 'audio' / '0.mp3').exists(),
+                             '命名空间集不应有未命名空间的音频文件')
+
+    def test_unknown_set_id_makes_the_build_fail(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            set_dir = write_second_set(data)
+            self.assertEqual(run_site('--data', data, '--out', td / 'dist').returncode, 0)
+            registry = data / 'decks' / 'manifest.json'
+            spec = json.loads(registry.read_text(encoding='utf-8'))
+            spec['sets'] = []
+            registry.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            r = run_site('--data', data, '--out', td / 'dist2')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('练习集 ID', r.stderr)
+            self.assertFalse((td / 'dist2').exists(), '校验失败不应留下半成品')
+
+    def test_audio_namespace_mismatch_makes_the_build_fail(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            set_dir = write_second_set(data)
+            self.assertEqual(run_site('--data', data, '--out', td / 'dist').returncode, 0)
+            # 只改数据里的录音键，磁盘上的音频目录仍是 eggrolls-jlpt10k/：命名空间错配
+            deck = json.loads((set_dir / 'deck.json').read_text(encoding='utf-8'))
+            deck[0]['r'][0]['audioKey'] = 'wrong-namespace/0'
+            (set_dir / 'deck.json').write_text(json.dumps(deck, ensure_ascii=False, separators=(',', ':')),
+                                               encoding='utf-8')
+            r = run_site('--data', data, '--out', td / 'dist2')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('音频命名空间', r.stderr)
+            self.assertFalse((td / 'dist2').exists())
+
+    def test_version_drift_between_index_and_slice_makes_the_build_fail(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            build_py = td / 'build' / 'build.py'
+            src = build_py.read_text(encoding='utf-8')
+            marker = "def slice_loader_js(slice_count, version):"
+            self.assertIn(marker, src)
+            # 让加载表带一个与索引/分片不同的版本号：构建前的同版本校验必须拦下漂移
+            build_py.write_text(src.replace(
+                marker,
+                "def slice_loader_js(slice_count, version):\n    version = version + 'X'"),
+                encoding='utf-8')
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            cmd = [sys.executable, str(build_py), 'site', '--data', data, '--out', td / 'dist']
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            self.assertNotEqual(r.returncode, 0, '索引与分片版本漂移应让构建失败')
+            self.assertIn('版本', r.stderr)
+
+    def test_committed_default_site_output_is_byte_identical(self):
+        """默认集产物逐字节不变：新增的多练习集产物不能改动默认路径上的任何文件。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            baseline = td / 'baseline'
+            self.assertEqual(run_site('--data', DATA, '--out', baseline).returncode, 0)
+
+            data = td / 'data'
+            shutil.copytree(DATA, data)
+            write_second_set(data)
+            current = td / 'current'
+            self.assertEqual(run_site('--data', data, '--out', current).returncode, 0)
+
+            before = {p.relative_to(baseline).as_posix(): p.read_bytes()
+                      for p in baseline.rglob('*') if p.is_file()}
+            after = {p.relative_to(current).as_posix(): p.read_bytes()
+                     for p in current.rglob('*')
+                     if p.is_file() and not p.relative_to(current).as_posix().startswith('assets/decks/')
+                     and p.relative_to(current).as_posix() != 'assets/decks/manifest.json'}
+            self.assertEqual(after, before, '加入第二集不应改变默认集产物的任何一个字节')
+            self.assertIn('4f89de5e', (current / 'assets' / 'deck-index.js').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

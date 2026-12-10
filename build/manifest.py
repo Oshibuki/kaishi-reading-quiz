@@ -6,6 +6,7 @@
 """
 import collections
 import json
+import re
 import sqlite3
 import tempfile
 import zipfile
@@ -24,6 +25,14 @@ MAPPED_LOGICAL = (
 )
 
 RELATION_KINDS = {'関': 'synonym', '対': 'antonym'}
+
+# Anki 录音标记：义项录音键来自 [sound:文件名]
+SOUND_RE = re.compile(r'\[sound:(.+?)\]')
+
+# 练习集 ID 兼作 data/decks/ 与 dist 里的目录名：只允许路径安全字符；
+# 默认练习集的 ID 是保留名，命名空间练习集不得占用。
+DEFAULT_SET_ID = 'kaishi-1.5k'
+SET_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
 
 
 class ManifestError(ValueError):
@@ -61,6 +70,16 @@ def load_manifest(path):
     # 清单所在目录作为相对 apkg 路径的基准
     data['_dir'] = path.parent.resolve()
     return data
+
+
+def validate_set_id(set_id):
+    """练习集 ID 的合法性校验；不合法时返回可读错误，合法返回 None。"""
+    if not SET_ID_RE.fullmatch(set_id or ''):
+        return (f'练习集 ID 不合法：{set_id!r}'
+                '（只允许字母、数字、点、下划线、连字符，且以字母或数字开头）')
+    if set_id == DEFAULT_SET_ID:
+        return f'练习集 ID {set_id} 是默认练习集的保留 ID，命名空间练习集不得占用'
+    return None
 
 
 def _pick(fields, mapping, key, default=''):
@@ -197,6 +216,50 @@ def read_notes_with_subdeck(apkg_path, mapping, rule, tag_prefix=''):
     return notes
 
 
+def _media_name_index(media):
+    """包内 media 映射兼容两种历史方向：{序号: 文件名}（新式）与 {文件名: 序号}（旧式）。
+
+    全数字键按新式解析（eggrolls 包即此方向）；其余按旧式取值里的序号。
+    """
+    if not media:
+        return {}
+    if all(str(k).isdigit() for k in media):
+        return {str(name): int(idx) for idx, name in media.items()}
+    return {str(name): int(idx) for name, idx in media.items() if str(idx).isdigit()}
+
+
+def resolve_audio(apkg_path, notes, mapping):
+    """把影射录音字段里的 [sound:文件名] 解析成卡包媒体序号键，并抽出 mp3 字节。
+
+    返回 (notes, audio)：命中媒体文件的笔记把第一个影射录音字段改写成序号键（与默认
+    Kaishi 数据的键形状一致），其余录音字段清空；没有命中媒体的 [sound:...] 也清空，
+    义项的录音键为空、运行时回退语音朗读。audio 是 {序号键: mp3 字节}，录音按包内
+    原样复制、不转码：清单导入不需要 ffmpeg。
+    """
+    fields = mapping.get('audioKey') or []
+    if not fields:
+        return notes, {}
+    with zipfile.ZipFile(apkg_path) as z:
+        members = set(z.namelist())
+        media = json.loads(z.read('media').decode('utf-8')) if 'media' in members else {}
+        name_to_idx = _media_name_index(media)
+        audio = {}
+        for note in notes:
+            resolved = None
+            for name in fields:
+                m = SOUND_RE.fullmatch((note.get(name) or '').strip())
+                idx = name_to_idx.get(m.group(1)) if m else None
+                if resolved is None and idx is not None and str(idx) in members:
+                    resolved = str(idx)
+                note[name] = ''
+            if resolved is None:
+                continue
+            note[fields[0]] = resolved
+            if resolved not in audio:
+                audio[resolved] = z.read(resolved)
+    return notes, audio
+
+
 def build_deck(notes, manifest, subdeck=None):
     """按清单把笔记转为词条列表；同词头的多个义项合并为一个词条。"""
     mapping = manifest['fields']
@@ -237,7 +300,6 @@ def build_deck(notes, manifest, subdeck=None):
 
 def re_split_readings(text):
     """「なに・なん」这类分隔读音拆开，去 HTML 标签与首尾空白。"""
-    import re
     from html import unescape
     plain = re.sub(r'<[^>]*>', '', unescape(text))
     return [part.strip() for part in re.split(r'[・／/、，,]', plain) if part.strip()]
