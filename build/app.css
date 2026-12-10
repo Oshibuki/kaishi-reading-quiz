@@ -201,18 +201,12 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
-/* 四主题判定区（工单 05，判定页改版 #91，补强 #104）：旧变量迁到角色令牌，四组合下随
-   data-ui-theme 一起换色。判定结论由题头右侧的 .verdict-tag 承担（文字+图标+填充），
-   朱印（#104 / ADR-0016）作为视觉强调回归，与标签并存；读屏只读标签，不重复播报。 */
 .verdict{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:16px}
 .verdict-body{flex:1 1 220px;min-width:0}
-/* 朱印：沿用旧版形状与 stamp 动画，颜色全部取角色层令牌；四主题下随主题换色。 */
-.seal{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
-.bad .seal{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
-.skip .seal{background:transparent;color:var(--on-surface-variant);box-shadow:inset 0 0 0 2px var(--on-surface-variant)}
+/* 四主题判定区（工单 05，判定页改版 #91，补强 #104、#106）：旧变量迁到角色令牌，
+   四组合下随 data-ui-theme 一起换色。判定结论由题头右上角的朱印独占。
+   朱印沿用旧版形状与 stamp 动画，颜色全部取角色层令牌。 */
 @keyframes stamp{from{transform:rotate(-5deg) scale(1.5);opacity:0}to{transform:rotate(-5deg);opacity:1}}
-@media (prefers-reduced-motion:reduce){.seal{animation:none}}
-.verdict-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 /* 判定页的题头嵌在判定卡里：收掉大画板的留白，色块/短横线仍沿用 .quiz-head 契约 */
 .verdict-head .quiz-head{margin:0;padding:0}
 [data-ui-theme^=anime] .verdict-head .quiz-head{padding:4px 12px}
@@ -222,6 +216,25 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .verdict-head .quiz-head{max-width:100%}
 /* 假名约汉字的 40%（#104 提亮）：二次元题头是 --head-block 色块，用 --on-primary 才达标；
    纸墨题头透明落在 --surface 上，用 --on-surface。ruby 让汉字与假名各自成行。 */
+.verdict-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.verdict-head .quiz-head{flex:0 1 auto;min-width:0;margin:0}
+/* 朱印是判定结论的唯一视觉载体（#106 复审）：右上角、64px、随主题换形状阶。
+   答对实心主色，答错描边主色，跳过用弱描边——三者还各带自己的字形（正/誤/跳）。 */
+.verdict-head .seal{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:var(--shape-xs);background:var(--primary);color:var(--on-primary);font-family:var(--font-zh);font-size:var(--type-title);line-height:1;font-weight:700;transform:rotate(-5deg);animation:stamp .36s cubic-bezier(.2,.8,.3,1)}
+.verdict-head .seal.bad{background:transparent;color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
+.verdict-head .seal.skip{background:transparent;color:var(--on-surface-variant);box-shadow:inset 0 0 0 2px var(--outline)}
+/* 差异对比：你的答案与正确读音并排两行，同一条分隔线上对齐，差异处都标出来。
+   这是判定页的主信息，字号比普通正文大一档，让用户一眼看出错在哪。 */
+.diff-compare{display:flex;flex-direction:column;gap:8px;margin:4px 0 0}
+.diff-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+/* 判定页要一眼看出「你打的」与「正确读音」差在哪：两侧都用正文之上的一档字号，
+   差异字用实底色块压在文字下面，比只改字色显眼得多。 */
+.diff-row .verdict-ans-v{font-size:var(--type-reading);font-weight:700;line-height:1.35}
+.diff-mine mark{background:color-mix(in srgb,var(--error) 22%,transparent);color:var(--error);border-radius:var(--shape-xs);padding:0 3px;font-weight:700}
+.diff-right mark{background:color-mix(in srgb,var(--primary) 18%,transparent);color:var(--primary);border-radius:var(--shape-xs);padding:0 3px;font-weight:700;border-bottom:0}
+.diff-right{color:var(--on-surface)}
+.diff-right mark{background:transparent;color:var(--primary);border-bottom:2px solid var(--primary);border-radius:0;padding:0 2px}
+@media (prefers-reduced-motion:reduce){.verdict-head .seal{animation:none}}
 .verdict-head ruby{ruby-position:over;line-height:1.1}
 .verdict-head rt{font-size:.4em;font-weight:500;color:var(--on-surface);letter-spacing:.06em;font-family:var(--font-zh)}
 [data-ui-theme^=anime] .verdict-head rt{color:var(--on-primary)}
@@ -233,7 +246,6 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 「你的答案」标出的错误假名：与「错在哪」的 mark 同一套表达，不引入新色值 */
 .verdict-ans-v mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
 /* #104：答错时多出的小标签，与「你的答案」同行附近；描边 + 文字，不只靠颜色。 */
-.wrong-tag{display:inline-flex;align-items:center;margin:6px 0 0 8px;padding:2px 8px;border:1px solid var(--error);border-radius:var(--shape-pill);color:var(--error);font-size:var(--type-caption);line-height:16px;font-weight:700}
 /* 独立例句区（#91）：默认 3 条 + 「展开另外 N 条」。每条 = 朗读按钮 + 原句 + 译文。 */
 .examples{margin-top:16px;padding-top:16px;border-top:1px solid var(--outline-variant)}
 .ex-title{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px}
@@ -418,12 +430,7 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 .btn.btn-danger{color:var(--error);border-color:var(--error)}
 /* 判定标签：--error 在四主题与 --primary 同色，所以对错靠填充与图标区分，不靠色相。
    答错用 --error 而不是 --primary：将来两者若分化，错标签自动跟随。 */
-.verdict-tag{display:inline-flex;align-items:center;gap:6px;font-size:var(--type-label);line-height:20px;font-weight:700;padding:6px 14px;border-radius:var(--shape-pill);border:1px solid var(--primary)}
-.verdict-tag.ok{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-.verdict-tag.bad{background:transparent;border-color:var(--error);color:var(--error)}
 /* 跳过既不是对也不是错：用弱化前景描边，与答错的主色描边在明度上也能分开。 */
-.verdict-tag.skip{background:transparent;border-color:var(--on-surface-variant);color:var(--on-surface-variant)}
-.verdict-tag svg{flex:none}
 
 /* ---- 练习设置页改版（#90）：标题、续玩卡、选项卡胶囊、底部操作栏 ----
    全部引用角色层令牌；分段控件沿用 .seg-pill 契约，但选项是原生 radio 藏在

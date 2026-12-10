@@ -65,7 +65,7 @@ def files_of(out):
 
 # UI 改版样式地基的五个组件（#88）；测试与断言共用同一份清单，避免改名后漏检
 UI_BASELINE_SELECTORS = ('.seg-pill', '.action-bar', '.card-emph', '.btn.btn-danger',
-                         '.verdict-tag')
+                         '.diff-compare')
 
 
 def strip_css_comments(css):
@@ -1124,7 +1124,7 @@ class PerSetSiteTest(unittest.TestCase):
         旧的内嵌 .rels 块已随改版删除，这里改查新选择器。
         """
         css = strip_css_comments((ROOT / 'build' / 'app.css').read_text(encoding='utf-8'))
-        wanted = ('.rel-card', '.examples', '.verdict-head rt', '.verdict-tag', '.seal', '.wrong-tag')
+        wanted = ('.rel-card', '.examples', '.verdict-head rt', '.verdict-head .seal', '.diff-compare')
         rules = [(sel, body) for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)]
         for prefix in wanted:
             self.assertTrue(any(sel.strip().startswith(prefix) for sel, _ in rules),
@@ -1155,17 +1155,19 @@ class PerSetSiteTest(unittest.TestCase):
             self.assertIsNone(re.search(r'\brgba?\(', body),
                               f'{sel} 写死了 rgb 色值，应改用角色层令牌')
 
-    def test_pass_fail_tags_differ_by_more_than_hue(self):
+    def test_seal_states_differ_by_more_than_hue(self):
         """对错不只靠颜色（spec #87 Story 15/25）：--error 与 --primary 在四主题同色，
-        所以两个标签必须在填充方式上可分，且答错标签跟随 --error。"""
+        所以朱印三态必须靠填充方式与字形可分（#106 起判定结论由朱印独占）。"""
         css = strip_css_comments((ROOT / 'build' / 'app.css').read_text(encoding='utf-8'))
-        ok = re.search(r'\.verdict-tag\.ok\{([^{}]*)\}', css)
-        bad = re.search(r'\.verdict-tag\.bad\{([^{}]*)\}', css)
-        self.assertIsNotNone(ok, '应有 .verdict-tag.ok 规则')
-        self.assertIsNotNone(bad, '应有 .verdict-tag.bad 规则')
-        self.assertIn('background:var(--primary)', ok.group(1), '答对应实心主色填充')
+        base = re.search(r'\.verdict-head \.seal\{([^{}]*)\}', css)
+        bad = re.search(r'\.verdict-head \.seal\.bad\{([^{}]*)\}', css)
+        skip = re.search(r'\.verdict-head \.seal\.skip\{([^{}]*)\}', css)
+        self.assertIsNotNone(base, '应有 .verdict-head .seal 基础规则')
+        self.assertIsNotNone(bad, '应有 .verdict-head .seal.bad 规则')
+        self.assertIsNotNone(skip, '应有 .verdict-head .seal.skip 规则')
+        self.assertIn('background:var(--primary)', base.group(1), '答对应实心主色填充')
         self.assertIn('background:transparent', bad.group(1), '答错应描边不填充，与答对可区分')
-        self.assertIn('--error', bad.group(1), '答错标签应引用 --error，而非 --primary')
+        self.assertNotEqual(bad.group(1), skip.group(1), '答错与跳过不能只有类名不同')
 
     def test_paper_themes_shrink_capsules_to_the_small_radius(self):
         """纸墨组合的胶囊要收成小圆角（spec #87 §2「不要写死 999px」）。
