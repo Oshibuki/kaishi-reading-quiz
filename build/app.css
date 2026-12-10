@@ -136,9 +136,9 @@ h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-
 /* 练习集选择器与内容语言选择器：顶部导航的轻量下拉，配色只引用角色层令牌 */
 .deck-pick-row{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
 .deck-pick{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
-.deck-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
+.deck-pick select{font:inherit;font-size:var(--type-label);min-height:44px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
 .content-pick{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
-.content-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
+.content-pick select{font:inherit;font-size:var(--type-label);min-height:44px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
 .lede{font-size:var(--type-body);line-height:1.7;margin:24px 0 8px;max-width:68ch}
 /* 首页「怎么练」：唯一的引导卡，和下方设置项拉开层次 */
 .how{margin:24px 0 0;position:relative}
