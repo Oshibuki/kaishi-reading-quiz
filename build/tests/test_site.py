@@ -872,7 +872,10 @@ def write_second_set(data_dir, version=None):
     d = {'w': '高校', 'a': ['こうこう'], 'f': 19,
          'r': [{'reading': 'こうこう', 'meaning': '高中', 'pos': '名', 'notes': '',
                 'example': '', 'exampleTranslation': '', 'audioKey': SET_ID + '/0',
-                'frequency': 19, 'relations': [], 'extra': {}}]}
+                'frequency': 19,
+                'relations': [{'headword': '高等学校', 'reading': '高等学校',
+                               'meaning': '（“高校”的全称）高级中学', 'kind': 'synonym'}],
+                'extra': {}}]}
     (set_dir / 'deck.json').write_text(json.dumps([d], ensure_ascii=False, separators=(',', ':')),
                                        encoding='utf-8')
     (audio_dir / '0.mp3').write_bytes(MP3 + b'2')
@@ -951,6 +954,44 @@ class PerSetSiteTest(unittest.TestCase):
             self.assertEqual((prefix / 'audio' / SET_ID / '0.mp3').read_bytes(), MP3 + b'2')
             self.assertFalse((prefix / 'audio' / '0.mp3').exists(),
                              '命名空间集不应有未命名空间的音频文件')
+
+    def test_relations_ride_along_in_the_shipped_set_data(self):
+        """关系词随结构化义项进入命名集产物（判定页附件的数据来源，spec #79 / ticket #84）：
+        分片与全量词表都带 relations，判定页附件才有数据可展示；默认集义项仍是旧 8 元组。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            write_second_set(data)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            prefix = out / 'assets' / 'decks' / SET_ID
+            slice_rows = read_export((prefix / 'deck-slices' / 'slice-00.js').read_text(encoding='utf-8'), 'SLICE')
+            self.assertEqual(
+                slice_rows[0][0][0]['relations'],
+                [{'headword': '高等学校', 'reading': '高等学校',
+                  'meaning': '（“高校”的全称）高级中学', 'kind': 'synonym'}],
+                '分片义项应带关系词，判定页附件才有数据来源',
+            )
+            full = read_export((prefix / 'deck.js').read_text(encoding='utf-8'), 'DECK')
+            self.assertEqual(full[0]['r'][0]['relations'], slice_rows[0][0][0]['relations'],
+                             '全量词表与分片的关系词应一致')
+
+            default = read_export((out / 'assets' / 'deck.js').read_text(encoding='utf-8'), 'DECK')
+            self.assertEqual(default[0]['r'][0], ['わたし', '释义', '名词', '', '<b>私</b>はアンです。',
+                                                 '我是安。', '1', 19],
+                             '默认集义项保持旧 8 元组，没有关系词')
+
+    def test_relations_attachment_css_uses_role_layer_tokens_only(self):
+        """关系词附件样式只引用角色层令牌（ADR-0006 基线）：不碰 --ai / --rule 旧变量。"""
+        css = (ROOT / 'build' / 'app.css').read_text(encoding='utf-8')
+        rel_rules = [(sel, body) for sel, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+                     if '.rels' in sel]
+        self.assertTrue(rel_rules, '样式表里应存在 .rels 附件规则')
+        for sel, body in rel_rules:
+            self.assertNotIn('--ai', body, f'.rels 规则引用旧变量 --ai：{sel}')
+            self.assertNotIn('--rule', body, f'.rels 规则引用旧变量 --rule：{sel}')
 
     def test_unknown_set_id_makes_the_build_fail(self):
         with tempfile.TemporaryDirectory() as td:
