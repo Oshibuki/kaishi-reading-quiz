@@ -18,6 +18,14 @@
 - 例外：无。紧急修复同样走 PR（可先开 draft 再标 ready）。
 - 理由：PR 提供变更范围、CI 结果与讨论留痕；fast-forward 直推会丢掉这些，且事后无法补 PR（提交已在 `main` 上时 GitHub 拒绝创建无 diff 的 PR）。
 
+## 临时进程清理（硬性）
+
+- **子代理在报告完成前必须杀掉自己启动的所有后台进程**：`static-server.js`、Playwright 的 web server、截图用的临时服务、watcher 等。留下一个不杀就视为未完成。
+- 起服务时记下 PID 与端口（例如 `nohup node tests/e2e/static-server.js --port 45xx --root dist & echo $! > /tmp/<task>-serve.pid`），收尾时按 PID 精确 `kill`，并确认端口已释放。
+- 收尾自检：`ps -eo pid,cmd | grep static-server | grep -v grep` 应无本次任务的残留；`ss -ltn | grep :45` 确认端口不再监听。
+- 不要用「反正下次会复用」当理由留着服务：端口被占会让后续子代理的 Playwright 直接报 `is already used` 而失败，且父 shell 退出后进程会被 systemd 收养、长期滞留。
+- 只杀自己启动的进程：按 PID 与端口定位，不要 `pkill -f static-server` 一把扫掉别人的服务。
+
 ## Agent skills
 
 ### Issue tracker
