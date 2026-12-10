@@ -60,10 +60,27 @@ export async function reviewGroupOrder(page: Page): Promise<string[]> {
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-review-group') ?? ''));
 }
 
-/** 某一组里显示的词头（按显示顺序）。 */
+/** 某一组里显示的词头（按显示顺序；ruby 的假名与退化括号不计入词头文本）。 */
 export async function reviewGroupWords(page: Page, group: ReviewGroup): Promise<string[]> {
-  const cells = reviewGroup(page, group).locator('[lang="ja"]');
-  return (await cells.allInnerTexts()).map((text) => text.trim());
+  const cells = reviewGroup(page, group).locator('[data-review-word]');
+  return cells.evaluateAll((els) =>
+    els.map((el) => {
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+      return (clone.textContent ?? '').trim();
+    }),
+  );
+}
+
+/**
+ * 某一组里某个词条的假名标注（§4.6.3）：词条行用 `<ruby>` 把假名标在汉字上方，
+ * 返回该词行内的 `rt` 文本；纯假名词头不加 ruby（重复标注没有意义），此时为 null。
+ */
+export async function reviewGroupRuby(page: Page, word: string): Promise<string | null> {
+  const rt = reviewList(page)
+    .locator(`[data-review-word="${word}"] ruby rt`)
+    .first();
+  return (await rt.count()) === 0 ? null : (await rt.innerText()).trim();
 }
 
 /** 某一组里某个词条的播放按钮。 */

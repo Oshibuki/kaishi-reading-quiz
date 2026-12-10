@@ -168,9 +168,16 @@ test.describe('跟随系统深浅偏好', () => {
   });
 });
 
-/** 按钮与描边落在真实元素上：次按钮边框、主按钮底色/文字色。 */
+/**
+ * 按钮与描边落在真实元素上：次按钮边框、主按钮底色/文字色。
+ *
+ * #93 起「清空统计」入口改用危险样式（`.btn.btn-danger`，描边随强调色），
+ * 页面上标准的次按钮（描边取 `--outline`）是展开确认区后的「取消」：
+ * 这里先点开确认区再读它，断言的语义（次按钮描边 = 该组合描边色）不变。
+ */
 async function buttonColors(page: Page): Promise<{ outline: string; primary: string; onPrimary: string }> {
-  const outline = await page.locator('#stats [data-act="stats-clear"]').evaluate(
+  await page.locator('#stats [data-act="stats-clear"]').click();
+  const outline = await page.locator('#stats [data-act="stats-clear-cancel"]').evaluate(
     (el) => getComputedStyle(el).borderTopColor,
   );
   const main = page.locator('#stats .btn.primary').first();
@@ -209,7 +216,6 @@ test.describe('按钮与描边随主题组合变化', () => {
         `${combo} 主按钮文字/底色应 ≥4.5:1，实际 ${ratio.toFixed(2)}:1（${actual.onPrimary} / ${actual.primary}）`,
       ).toBeGreaterThanOrEqual(4.5);
 
-      await page.locator('#stats [data-act="stats-clear"]').click();
       const errorBorder = await page
         .locator('#stats .confirm')
         .evaluate((el) => getComputedStyle(el).borderTopColor);

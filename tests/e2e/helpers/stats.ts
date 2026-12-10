@@ -90,9 +90,14 @@ export async function openStats(page: Page): Promise<void> {
 /** 统计页词条列表里当前显示的词头（按显示顺序）。 */
 export async function listWords(page: Page): Promise<string[]> {
   const cells = page.locator('#stats tbody tr th[lang="ja"], #stats tbody tr td[lang="ja"]');
-  const words: string[] = [];
-  for (const cell of await cells.all()) words.push((await cell.innerText()).trim());
-  return words;
+  // 词条列带假名 ruby（§4.6.4）：词头文本不含假名与 <rp> 退化括号
+  return cells.evaluateAll((els) =>
+    els.map((el) => {
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+      return (clone.textContent ?? '').trim();
+    }),
+  );
 }
 
 /** 词条掌握度的四个数字/结果，对应表格里的 `[data-mastery="名字"]`。 */
@@ -109,10 +114,24 @@ export type MasteryRow = { word: string } & Record<MasteryName, string>;
 export async function masteryRows(page: Page): Promise<MasteryRow[]> {
   return page.$$eval('#stats tbody tr', (rows) =>
     rows.map((row) => {
-      const cell = (name: string): string =>
-        (row.querySelector(`[data-mastery="${name}"]`)?.textContent ?? '').trim();
+      // 读数时去掉装饰节点（aria-hidden 的 ✓/✗ 图标）：契约是「最近结果」的文字标签
+      const cell = (name: string): string => {
+        const el = row.querySelector(`[data-mastery="${name}"]`);
+        if (!el) return '';
+        const clone = el.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+        return (clone.textContent ?? '').trim();
+      };
+      // 词条单元格带 ruby：词头文本只取假名之外的部分
+      const wordEl = row.querySelector('[lang="ja"]');
+      let word = '';
+      if (wordEl) {
+        const clone = wordEl.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+        word = (clone.textContent ?? '').trim();
+      }
       return {
-        word: (row.querySelector('[lang="ja"]')?.textContent ?? '').trim(),
+        word,
         ok: cell('ok'),
         bad: cell('bad'),
         last: cell('last'),

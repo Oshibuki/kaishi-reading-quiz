@@ -361,18 +361,46 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .review-words>li{border-top:1px solid var(--outline-variant);padding:8px 0}
 .review-row{display:flex;align-items:center;gap:12px}
 .review-list .review-word{display:inline;margin:0;color:var(--on-surface);font-family:var(--font-ja);font-size:var(--type-body);line-height:1.5;font-weight:400}
+/* 清单词条的假名 ruby（§4.6.3）：假名标在汉字上方，约 1/3 字号、弱化前景，
+   与判定页题头 ruby 同一形态；纯假名词头没有 ruby，不受影响。 */
+.review-word ruby{ruby-position:over}
+.review-word rt{font-size:.72em;font-weight:400;color:var(--on-surface-variant);letter-spacing:.04em;font-family:var(--font-zh)}
 /* 到期标记靠行尾：只做提示，字号小一档但仍用正文色族的弱化色 */
 .review-list .review-due{display:inline;margin:0 0 0 auto;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;font-variant-numeric:tabular-nums}
 .review-none{margin:0 0 8px}
 .review-none,#review-list-title,.review-word,.review-group-sum{overflow-wrap:anywhere}
 .srch{margin:12px 0 0}
 .srch input{font:inherit;font-size:var(--type-body);min-height:56px;width:100%;max-width:100%;color:var(--on-surface);background:var(--surface-card);border:1px solid var(--outline-variant);border-radius:var(--shape-xs);padding:0 16px}
+/* #93 统计页改版（DESIGN §4.6）：区块自上而下是错词复习（强调卡）、累计/本轮数字块、
+   待复习清单、词条掌握度、清空统计。数字块与区块标题是这一页自己的形态，
+   既有 .cards / .card / .chart 不动（图表区块按 §4.6 注记保持原样）。 */
+.stats-nums{margin:0 0 24px}
+.stats-h{font-size:var(--type-subtitle);line-height:28px;font-weight:700;margin:0 0 8px;color:var(--on-surface)}
+.stats-cards{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.stats-mastery-top{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap}
+.stats-mastery .srch{margin:0;flex:1 1 220px;max-width:320px}
+.stats-mastery-note{margin:8px 0 0}
+/* 翻页行：说明在左、控件在右；极窄时整体折行，不撑出横向滚动 */
+.pager .pager-nums{display:flex;align-items:center;gap:12px;margin-left:auto;flex-wrap:wrap}
+/* 词条列的假名 ruby：与清单同款，假名弱化标在词头上方（§4.6.4 表与窄屏卡片都用） */
+.tbl th[scope=row] ruby{ruby-position:over}
+.tbl th[scope=row] rt{font-size:.6em;font-weight:400;color:var(--on-surface-variant);font-family:var(--font-zh)}
+/* 最近结果的文字徽章（§4.6.4）：文字 + ✓/✗ 图标形状给出判定，颜色只是加强通道——
+   四主题里 --error 与 --primary 同为强调色，徽章靠文字与图标区分答对/答错。
+   底色取角色层混合，与卡片表面的边界对比在四组合下都 ≥3:1。 */
+.stats-chip{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 10px;border:1px solid color-mix(in srgb,var(--primary) 35%,var(--surface-card));border-radius:var(--shape-full);font-size:var(--type-label);line-height:20px;font-weight:500;white-space:nowrap;background:color-mix(in srgb,var(--primary) 12%,var(--surface-card));color:var(--primary)}
+.stats-chip.bad{border-color:color-mix(in srgb,var(--error) 35%,var(--surface-card));background:color-mix(in srgb,var(--error) 12%,var(--surface-card));color:var(--error)}
+.stats-chip i{font-style:normal;font-weight:700}
+.stats-clear{margin:24px 0 0}
+.stats-clear .confirm{margin:0}
+/* 清空统计危险按钮沿用 .btn.btn-danger（#88 基础件），这里不再重复声明颜色。 */
 .tbl-wrap{margin:12px 0 0;overflow-x:auto}
 .tbl{width:100%;margin:0;border-collapse:collapse;table-layout:fixed;min-width:28em}
 .tbl th,.tbl td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--outline-variant);font-size:var(--type-label);line-height:20px;overflow-wrap:anywhere}
 .tbl thead th{color:var(--on-surface-variant);font-size:var(--type-caption);line-height:16px;font-weight:500;border-bottom-width:1px}
 .tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums;width:4.2em}
-.tbl td.last,.tbl th.last{width:5.2em}
+/* 「最近结果」列要放得下「✓ 答对」徽章不换行 */
+.tbl td.last,.tbl th.last{width:6.4em}
 .pager{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 .confirm{margin-top:16px;padding:16px;border:1px solid var(--error);border-radius:var(--shape-md);background:var(--surface-card)}
 .confirm .hint{margin:0}
@@ -482,8 +510,10 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
   .answer > .nav{grid-area:nav;align-self:start;margin-top:24px}
 }
 
-/* 窄屏统计：表格改成堆叠列表，从 data-label 取列名，避免 6 列横向滚动 */
-@media (max-width:600px){
+/* 窄屏统计（§4.6.4 / #93）：表格改成堆叠卡片列表，从 data-label 取列名，
+   避免横向滚动。断点按改版口径走容器查询（719px，与底栏同一形制判定），
+   容器挂在 html 上（见文件头）：分栏或窄于视口的宿主同样得到卡片形制。 */
+@container (max-width:719px){
   .tbl-wrap{overflow:visible}
   .tbl{min-width:0;table-layout:auto}
   .tbl thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%)}
