@@ -39,7 +39,7 @@ playwright.config.ts        测试配置（无头、超时、静态服务器根�
 tests/e2e/static-server.js  只读静态服务器
 tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置、语言/内容语言开关与练习集选择器
 tests/e2e/helpers/request-tracking.ts  请求清单与网络静置（first-screen / deck-slices 共用）
-tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与滚动、导航行位置
+tests/e2e/helpers/nav.ts    导航：三个视图、当前项、切换与滚动、两层结构、外观菜单与分段选项
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
 tests/e2e/helpers/stats.ts  统计页：点导航项进入、按名字读数、词条列表与掌握度、搜索与翻页、清空统计
 tests/e2e/helpers/challenge.ts  自由挑战：入口与结束条件、进度/剩余时间、结算统计、手动结束
@@ -75,22 +75,25 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
 而不是只看「内容区非空」，避免恢复判定/结算页时停在中间态。
 需要「正确答案」时分片用例从轻量索引读读音（全量词表被阻断时不能再拿它当夹具），回退用例仍从 `dist/assets/deck.js` 读。
 
-`language*.spec.ts` 验证中英文切换：导航里单枚语言图标按钮显示当前界面语言（中文态「中」、英文态「A」）、
-点击一次循环切换、可读名称与提示说明当前语言及点击动作、没有两态按钮的 `aria-pressed`；以及英文模式下
+`language*.spec.ts` 验证中英文切换：「外观与语言」菜单的界面语言组里直接选中英各一枚（不再点按循环）、
+选中态用 `aria-checked` 表达、菜单按钮名与组名选项文案都跟随界面语言；以及英文模式下
 各页与页脚文案、词头与读音保持日语、状态不丢、选择记忆、缺少英文内容时的占位符，与首次访问按浏览器语言
 选择（用 `test.use({ locale })` 覆盖默认的 `zh-CN`）。
 `layout.spec.ts` 在 320 / 768 / 1440 三个宽度下检查英文长文本与页脚不横向溢出。
-`footer.spec.ts` 验证页脚的仓库链接：三个视图都可见、指向仓库根目录、在新标签页打开并带
-`rel="noopener noreferrer"`，以及链接文案与无障碍名称跟随界面语言。
+`footer.spec.ts` 验证页脚：仓库链接在三个视图都可见、指向仓库根目录、在新标签页打开并带
+`rel="noopener noreferrer"`，链接文案与无障碍名称跟随界面语言；以及「相关资源」空槽位
+（`nav[aria-label="相关资源"]`，当前不含链接、名称随语言变）、窄容器下页脚居中纵向排列且链接 ≥44px、
+宽屏两端对齐。
 `home.spec.ts` 验证中文首页设置与「怎么练」引导卡，包括引导卡只出现在设置子页、
 不进入答题/判定/结算与自由挑战。
 `nav.spec.ts` 验证顶部导航：三个导航项的文案与 `aria-current`、点「统计」直达统计视图、
 「自由挑战」独占条件表单、答题中点「练习」回到同一题、来回切视图不丢本轮进度、
 点当前项是 no-op、切视图后内容区回顶部、切语言后导航文案更新而视图与输入都不丢、
 从正在朗读的判定页切到统计会停掉朗读、挑战在后台到点时不掐断当前视图的朗读、
-挑战计时切走后继续走到点切回即见结算、三个宽度下滚动后导航行贴顶（宽屏整条头部固定、
-窄屏只剩导航行）、答完一题进入答案页后宽屏头部仍是一整行（导航条不因累计统计变长而折行）、
-窄容器下导航项整项折行，以及刷新恢复视图与旧会话（没有 `view` 字段）的迁移。
+挑战计时切走后继续走到点切回即见结算；桌面两层（第一层品牌+累计+外观按钮、第二层三个标签+练习集
+选择器）与窄容器底部标签栏（固定视口底、64px 高、选中项顶部 3px 主色线、`body` 让出高度）；
+答完一题进入答案页后宽屏头部仍是两层且标签同行（不因累计统计变长而折行）、
+窄容器下标签整项折行，以及刷新恢复视图与旧会话（没有 `view` 字段）的迁移。
 `stats.spec.ts` 验证统计页：统计只有导航项一个入口（首页、练习结算页与挑战结算页都没有「查看统计」，
 统计视图也没有「返回」按钮）、累计/本轮数字、旧结构（`w[词]` 为数字）自动迁移、
 异形词归并到规范词头、中英文标签切换、词条列表的 Top 50 与搜索翻页、刷新后仍在；
@@ -116,8 +119,10 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
 预置纸墨值首屏生效、中英文文案与无障碍名称同步，以及切风格不丢当前视图、题目、进度与已输入内容。
 `theme-tokens.spec.ts` 验证四组合角色色值落到真实元素、主题三态持久化与跟随系统，
 以及次按钮描边对底色 ≥3.2:1（ADR-0006）、主按钮文字过 AA。
-`nav-controls.spec.ts` 验证主题、风格、语言三枚图标开关的可读名称、44px 触控目标、键盘操作与循环切换、
-四组合形状阶圆角、窄屏隐藏累计统计、导航项不溢出。
+`nav-controls.spec.ts` 验证「外观与语言」菜单：按钮开合与可读名称（带当前主题态）、三组单选分段控件的
+选中态与直接选择（主题三态 / 视觉风格两态 / 界面语言两态都一步到位，保留 `data-art-toggle` /
+`data-theme-toggle` / `data-lang-toggle` 委托入口）、44px 触控目标、键盘选中与 Esc 收起、点外部收起、
+选择刷新后保持、四组合形状阶圆角、窄屏隐藏累计统计、菜单与选项不溢出。
 `answer-four-theme.spec.ts`、`verdict-done-four-theme.spec.ts`、`stats-challenge-four-theme.spec.ts`、
 `review-four-theme.spec.ts` 分别覆盖答题、判定/结算、统计/自由挑战、复习流程在四组合与
 320 / 390 / 720 / 1440 宽度下的色值、对比度、布局与触控目标。
@@ -144,8 +149,9 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
 | `progress(page)` / `missedWords(page)` | 本轮进度 / 结算页错词 |
 | `deckWords(page, n)` / `acceptedReadings(page, word)` | 词表夹具 |
 | `deckEntry(page, word)` | 词条完整数据（含英文义项 `e`），用于断言英文文案来源 |
-| `setLanguage(page, 'en')` / `langToggle(page)` | 切到目标界面语言并等待 `<html lang>` 同步（已是目标语言则不点击）/ 单枚循环语言按钮 |
-| `artButton(page)` / `toggleArt(page)` | 视觉风格开关按钮 / 点击切到另一种皮肤 |
+| `setLanguage(page, 'en')` / `segOption(page, 'lang', 'en')` | 切到目标界面语言并等待 `<html lang>` 同步（已是目标语言则不操作）/ 外观菜单里界面语言组的单个选项 |
+| `appearanceButton(page)` / `appearanceMenu(page)` / `openAppearanceMenu(page)` | 「外观与语言」按钮 / 展开后的菜单 / 打开菜单（已展开时不重复点） |
+| `artButton(page)` / `toggleArt(page)` / `expectArt(page, art)` | 视觉风格组的选项 / 经菜单切到另一种皮肤 / 断言皮肤属性与该组选中态一致 |
 | `readArt(page)` / `expectArt(page, art)` | 读当前皮肤（`anime` / `paper`）/ 断言皮肤与 `aria-pressed` 一致 |
 | `readToken(page, '--token')` | 读取 documentElement 上 CSS 令牌的计算值（trim 前后空格、缺失抛错） |
 | `uiStrings(page)` / `cjkStrings(texts)` | 收集界面文案（跳过日语内容与语言开关）/ 找出其中的中日文字符 |

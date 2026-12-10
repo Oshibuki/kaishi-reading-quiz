@@ -144,23 +144,51 @@ export type Language = 'zh' | 'en';
 /** 视觉风格：二次元或纸墨。 */
 export type Art = 'anime' | 'paper';
 
-/** 顶部语言开关：单枚循环按钮，可见字形是当前界面语言。 */
+/**
+ * 「外观与语言」按钮：打开菜单的那一枚（三个开关已合并进菜单）。
+ *
+ * 语言/风格/主题不再各有一枚循环按钮，测试统一从这里进菜单再选目标值；
+ * 需要直接点某个选项的用例用 `segOption`。
+ */
+export function appearanceButton(page: Page): Locator {
+  return page.locator('#appearance-btn');
+}
+
+/** 外观与语言菜单。 */
+export function appearanceMenu(page: Page): Locator {
+  return page.locator('#appearance-menu');
+}
+
+/** 菜单里某个分段选项：group 是 art / theme / lang，value 是目标取值。 */
+export function segOption(page: Page, group: 'art' | 'theme' | 'lang', value: string): Locator {
+  const attr = { art: 'data-art-toggle', theme: 'data-theme-toggle', lang: 'data-lang-toggle' }[group];
+  return appearanceMenu(page).locator(`[${attr}="${value}"]`);
+}
+
+/** 打开菜单；已展开时不重复点（避免又收起）。 */
+export async function openAppearanceMenu(page: Page): Promise<void> {
+  if (!(await appearanceMenu(page).isVisible())) await appearanceButton(page).click();
+  await expect(appearanceMenu(page), '外观与语言菜单应展开').toBeVisible();
+}
+
+/** 界面语言选项按钮（中文 / English）。 */
 export function langToggle(page: Page): Locator {
   return page.locator('[data-lang-toggle]');
 }
 
-/** 切到目标界面语言并等待 `<html lang>` 同步；已是目标语言时不点击（按钮是循环开关）。 */
+/** 切到目标界面语言并等待 `<html lang>` 同步；已是目标语言时不操作（菜单里直接选）。 */
 export async function setLanguage(page: Page, lang: Language): Promise<void> {
   const want = lang === 'en' ? 'en' : 'zh-CN';
   if ((await page.locator('html').getAttribute('lang')) !== want) {
-    await langToggle(page).click();
+    await openAppearanceMenu(page);
+    await segOption(page, 'lang', lang).click();
   }
   await expect(page.locator('html'), `切到 ${lang} 后 <html lang> 应同步`).toHaveAttribute('lang', want);
 }
 
-/** 顶部工具条里的视觉风格开关按钮。 */
+/** 视觉风格选项按钮（二次元 / 纸墨）。 */
 export function artButton(page: Page): Locator {
-  return page.locator('[data-art-toggle]');
+  return page.locator('[data-art-toggle="anime"]');
 }
 
 /** 当前视觉风格：页面脚本在启动时把偏好同步到 `<html data-art>`。 */
@@ -169,18 +197,22 @@ export async function readArt(page: Page): Promise<Art | null> {
   return value === 'anime' || value === 'paper' ? value : null;
 }
 
-/** 断言当前视觉风格与开关状态一致（皮肤属性 + aria-pressed）。 */
+/** 断言当前视觉风格与菜单选中态一致（皮肤属性 + 对应选项 aria-checked）。 */
 export async function expectArt(page: Page, art: Art): Promise<void> {
   await expect(page.locator('html'), `当前皮肤应为 ${art}`).toHaveAttribute('data-art', art);
+  await openAppearanceMenu(page);
   await expect(
-    artButton(page),
-    `皮肤为 ${art} 时开关 aria-pressed 应为 ${art === 'anime'}`,
-  ).toHaveAttribute('aria-pressed', String(art === 'anime'));
+    segOption(page, 'art', art),
+    `皮肤为 ${art} 时该选项应选中`,
+  ).toHaveAttribute('aria-checked', 'true');
 }
 
-/** 点击视觉风格开关，切到另一种皮肤。 */
+/** 通过外观菜单切到另一种皮肤。 */
 export async function toggleArt(page: Page): Promise<void> {
-  await artButton(page).click();
+  const current = (await page.locator('html').getAttribute('data-art')) === 'paper' ? 'paper' : 'anime';
+  const next = current === 'anime' ? 'paper' : 'anime';
+  await openAppearanceMenu(page);
+  await segOption(page, 'art', next).click();
 }
 
 /**

@@ -5,7 +5,10 @@ import {
   STORAGE,
   readStored,
   setLanguage,
-  artButton,
+  appearanceButton,
+  appearanceMenu,
+  openAppearanceMenu,
+  segOption,
   expectArt,
   readArt,
   toggleArt,
@@ -33,19 +36,24 @@ const otherState = async (page: Page) => ({
   language: await readStored(page, STORAGE.language),
 });
 
-test.describe('视觉风格开关的默认值与持久化', () => {
-  test('首次加载默认二次元，开关 aria-pressed=true 且没有持久化偏好', async ({ page }) => {
+test.describe('视觉风格选项的默认值与持久化', () => {
+  test('首次加载默认二次元，菜单里二次元选中且没有持久化偏好', async ({ page }) => {
     await openApp(page);
 
     expect(await readArt(page), '首次加载应默认二次元皮肤').toBe('anime');
     await expectArt(page, 'anime');
 
-    const text = await artButton(page).innerText();
-    expect(text, `开关文案应为「二次元风格」，实际：${text}`).toBe('二次元风格');
-    const pressed = await artButton(page).getAttribute('aria-pressed');
-    expect(pressed, `默认二次元时 aria-pressed 应为 true，实际：${pressed}`).toBe('true');
-    const ariaLabel = await artButton(page).getAttribute('aria-label');
-    expect(ariaLabel, `无障碍名称应为「视觉风格开关」，实际：${ariaLabel}`).toBe('视觉风格开关');
+    // 视觉风格组是两枚单选选项，中文文案是「二次元 / 纸墨」
+    await expect(segOption(page, 'art', 'anime'), '二次元选项文案').toHaveText('二次元');
+    await expect(segOption(page, 'art', 'paper'), '纸墨选项文案').toHaveText('纸墨');
+    await expect(
+      segOption(page, 'art', 'anime'),
+      '默认二次元时该选项应选中',
+    ).toHaveAttribute('aria-checked', 'true');
+    await expect(
+      segOption(page, 'art', 'paper'),
+      '默认不该选中纸墨',
+    ).toHaveAttribute('aria-checked', 'false');
     expect(
       await readStored<string>(page, STORAGE.art),
       '首次加载不应凭空写入视觉风格偏好',
@@ -74,53 +82,58 @@ test.describe('视觉风格开关的默认值与持久化', () => {
     await expectArt(page, 'anime');
   });
 
-  test('预置纸墨值时首次加载即纸墨，开关 aria-pressed=false', async ({ page }) => {
+  test('预置纸墨值时首次加载即纸墨，菜单里纸墨选中', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.art]: 'paper' } });
 
     expect(await readArt(page), `预置 ${STORAGE.art}=paper 后应直接是纸墨皮肤`).toBe('paper');
     await expectArt(page, 'paper');
-    const pressed = await artButton(page).getAttribute('aria-pressed');
-    expect(pressed, `纸墨时 aria-pressed 应为 false，实际：${pressed}`).toBe('false');
-    await expect(artButton(page), '纸墨时开关文案仍是皮肤名').toHaveText('二次元风格');
+    await expect(
+      segOption(page, 'art', 'paper'),
+      '预置纸墨后该选项应选中',
+    ).toHaveAttribute('aria-checked', 'true');
+    await expect(
+      segOption(page, 'art', 'anime'),
+      '纸墨时不该选中二次元',
+    ).toHaveAttribute('aria-checked', 'false');
   });
 });
 
-test.describe('视觉风格开关的语言同步', () => {
-  test('中英文切换后开关文案与无障碍名称同步，风格本身不变', async ({ page }) => {
+test.describe('视觉风格选项的语言同步', () => {
+  test('中英文切换后组名与选项文案同步，风格本身不变', async ({ page }) => {
     await openApp(page);
 
-    await expect(artButton(page), '中文文案').toHaveText('二次元风格');
-    await expect(artButton(page), '中文无障碍名称').toHaveAttribute('aria-label', '视觉风格开关');
+    await openAppearanceMenu(page);
+    await expect(page.locator('#seg-art-label'), '中文组名').toHaveText('视觉风格');
+    await expect(segOption(page, 'art', 'anime'), '中文选项').toHaveText('二次元');
+    await expect(segOption(page, 'art', 'paper'), '中文选项').toHaveText('纸墨');
 
     await setLanguage(page, 'en');
 
-    const enText = await artButton(page).innerText();
-    expect(enText, `英文文案应为 Anime style，实际：${enText}`).toBe('Anime style');
-    const enLabel = await artButton(page).getAttribute('aria-label');
-    expect(enLabel, `英文无障碍名称应为 Visual style，实际：${enLabel}`).toBe('Visual style');
+    await openAppearanceMenu(page);
+    await expect(page.locator('#seg-art-label'), '英文组名').toHaveText('Visual style');
+    await expect(segOption(page, 'art', 'anime'), '英文选项').toHaveText('Anime');
+    await expect(segOption(page, 'art', 'paper'), '英文选项').toHaveText('Paper');
     await expectArt(page, 'anime');
 
     await setLanguage(page, 'zh');
 
-    const zhText = await artButton(page).innerText();
-    expect(zhText, `切回中文后文案应为「二次元风格」，实际：${zhText}`).toBe('二次元风格');
-    await expect(artButton(page), '切回中文后无障碍名称').toHaveAttribute(
-      'aria-label',
-      '视觉风格开关',
-    );
+    await openAppearanceMenu(page);
+    await expect(page.locator('#seg-art-label'), '切回中文后组名').toHaveText('视觉风格');
+    await expect(segOption(page, 'art', 'anime'), '切回中文后选项').toHaveText('二次元');
     await expectArt(page, 'anime');
   });
 
-  test('纸墨风格下切语言只改文案与名称，不改 aria-pressed 与已保存偏好', async ({ page }) => {
+  test('纸墨风格下切语言只改文案，不改选中态与已保存偏好', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.art]: 'paper' } });
     await expectArt(page, 'paper');
 
     await setLanguage(page, 'en');
 
-    const enText = await artButton(page).innerText();
-    expect(enText, `纸墨风格下英文文案仍应是皮肤名，实际：${enText}`).toBe('Anime style');
-    const pressed = await artButton(page).getAttribute('aria-pressed');
-    expect(pressed, `切语言不应改变 aria-pressed，实际：${pressed}`).toBe('false');
+    await openAppearanceMenu(page);
+    await expect(segOption(page, 'art', 'paper'), '英文界面下纸墨选项仍应选中').toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     expect(await readStored<string>(page, STORAGE.art), '切语言不应改写已保存的视觉风格').toBe(
       'paper',
     );
@@ -216,28 +229,49 @@ test.describe('theme-color 元信息跟随四组合', () => {
     await expect(meta(page), '浅色二次元初始底色').toHaveAttribute('content', '#FDF4F7');
     await toggleArt(page);
     await expect(meta(page), '切到浅色纸墨应换底色').toHaveAttribute('content', '#FAF7F0');
-    await page.locator('[data-theme-toggle]').click();
+    // 菜单里直接选主题，不必按循环顺序点
+    await openAppearanceMenu(page);
+    await segOption(page, 'theme', 'light').click();
     await expect(meta(page), '手动浅色仍是浅色纸墨底色').toHaveAttribute('content', '#FAF7F0');
-    await page.locator('[data-theme-toggle]').click();
+    await openAppearanceMenu(page);
+    await segOption(page, 'theme', 'dark').click();
     await expect(meta(page), '切到深色纸墨应换底色').toHaveAttribute('content', '#1B1917');
   });
 });
 
-test.describe('视觉风格开关的窄屏布局', () => {
+test.describe('外观菜单的窄屏布局', () => {
   for (const width of WIDTHS) {
-    test(`${width}px 下开关按钮不横向溢出`, async ({ page }) => {
+    test(`${width}px 下菜单与选项不横向溢出`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await openApp(page);
 
       const check = async (label: string): Promise<void> => {
-        await expect(artButton(page), `${label} 在 ${width}px 下应可见`).toBeVisible();
-        const box = await artButton(page).boundingBox();
-        expect(box, `${label} 在 ${width}px 下应有包围盒`).not.toBeNull();
-        const right = Math.round(box!.x + box!.width);
+        await openAppearanceMenu(page);
+        // 外观按钮本身（打开菜单的那一枚）始终在视口内
+        const btn = await appearanceButton(page).boundingBox();
+        expect(btn, `${label} 在 ${width}px 下外观按钮应有包围盒`).not.toBeNull();
         expect(
-          right,
-          `${label} 在 ${width}px 下右边界应不超出视口，实际：${right}`,
+          Math.round(btn!.x + btn!.width),
+          `${label} 在 ${width}px 下外观按钮右边界应不超出视口`,
         ).toBeLessThanOrEqual(width);
+        // 菜单与里面每个选项也都在视口内
+        for (const [name, locator] of [
+          ['菜单', appearanceMenu(page)],
+          ['视觉风格选项', segOption(page, 'art', 'anime')],
+          ['主题选项', segOption(page, 'theme', 'system')],
+          ['语言选项', segOption(page, 'lang', 'zh')],
+        ] as const) {
+          const box = await locator.boundingBox();
+          expect(box, `${label} 在 ${width}px 下${name}应有包围盒`).not.toBeNull();
+          expect(
+            Math.round(box!.x),
+            `${label} 在 ${width}px 下${name}不该伸出视口左侧`,
+          ).toBeGreaterThanOrEqual(0);
+          expect(
+            Math.round(box!.x + box!.width),
+            `${label} 在 ${width}px 下${name}右边界应不超出视口`,
+          ).toBeLessThanOrEqual(width);
+        }
         expect(
           await documentOverflow(page),
           `${label} 在 ${width}px 下页面不应横向溢出`,

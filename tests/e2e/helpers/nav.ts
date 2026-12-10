@@ -31,6 +31,78 @@ export function navItem(page: Page, view: ViewName): Locator {
   return page.locator(`#nav [data-view="${view}"]`);
 }
 
+/** 桌面导航第一层：品牌 + 累计统计 + 「外观与语言」按钮。 */
+export function topRow(page: Page): Locator {
+  return page.locator('#top-row');
+}
+
+/** 桌面导航第二层：三个视图标签 + 练习集选择器。 */
+export function navRow(page: Page): Locator {
+  return page.locator('#nav-row');
+}
+
+/** 「外观与语言」按钮：打开菜单的那一枚。 */
+export function appearanceButton(page: Page): Locator {
+  return page.locator('#appearance-btn');
+}
+
+/** 外观与语言菜单（默认收起）。 */
+export function appearanceMenu(page: Page): Locator {
+  return page.locator('#appearance-menu');
+}
+
+/** 菜单里三组的组名。 */
+export type SegGroup = 'art' | 'theme' | 'lang';
+
+/** 各组承载委托入口的属性名；选项值挂在同名属性上。 */
+export const SEG_HOOK: Record<SegGroup, string> = {
+  art: 'data-art-toggle',
+  theme: 'data-theme-toggle',
+  lang: 'data-lang-toggle',
+};
+
+/** 菜单里某一组的某个分段选项。 */
+export function segOption(page: Page, group: SegGroup, value: string): Locator {
+  return appearanceMenu(page).locator(`[${SEG_HOOK[group]}="${value}"]`);
+}
+
+/** 断言某一组选中的是 `value`，且组内只有它被选中（单选）。 */
+export async function expectSegSelected(
+  page: Page,
+  group: SegGroup,
+  value: string,
+  values: readonly string[],
+): Promise<void> {
+  await expect(
+    segOption(page, group, value),
+    `「${group}」组应选中 ${value}`,
+  ).toHaveAttribute('aria-checked', 'true');
+  for (const other of values.filter((v) => v !== value)) {
+    await expect(
+      segOption(page, group, other),
+      `「${group}」组的 ${other} 不该被选中`,
+    ).toHaveAttribute('aria-checked', 'false');
+  }
+}
+
+/** 打开外观与语言菜单（已展开时是 no-op）。 */
+export async function openAppearance(page: Page): Promise<void> {
+  await appearanceButton(page).click();
+  await expect(appearanceMenu(page), '点「外观与语言」后菜单应展开').toBeVisible();
+  await expect(appearanceButton(page), '展开后按钮应标出 aria-expanded').toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+}
+
+/** 收起外观与语言菜单（已收起时是 no-op）。 */
+export async function closeAppearance(page: Page): Promise<void> {
+  if (await appearanceMenu(page).isVisible()) {
+    await appearanceButton(page).click();
+  }
+  await expect(appearanceMenu(page), '菜单应收起').toBeHidden();
+}
+
 /** 当前带 `aria-current="page"` 的导航项；没有时为 null。 */
 export async function currentView(page: Page): Promise<ViewName | null> {
   const marked = page.locator('#nav [aria-current="page"]');
