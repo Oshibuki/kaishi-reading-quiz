@@ -1,13 +1,14 @@
 // 流程控制：练习、复习、自由挑战三个状态机与视图切换，以及渲染调用关系。
 // 依赖方向：只调用渲染层（draw）与状态层写入口；不碰视图 HTML。
-import {$, hira, mmss, plain} from './util.js';
-import {BY_WORD, pool, ordered, ensureWord, ensureWords, prefetchWords} from './deck.js';
+import {$, hira, mmss, plain, LS} from './util.js';
+import {BY_WORD, pool, ordered, ensureWord, ensureWords, prefetchWords,
+  activateDeck, allDecks, DECK_SET_ID} from './deck.js';
 import {view, phase, chPhase, Q, cur, rev, revPhase, chal, chTimer, total, firstOk, roundSkip,
   roundRedo, missed, inReview, write, S, CH, asCur, addMissed, recordAnswer, cardShown,
   practiceSubView, isView, atAnswer, wordRec, chDue, chExpired, resetStats,
-  statsPage, restoreSession, lastCard, pauseSaving, resumeSaving} from './state.js';
+  statsPage, restoreSession, lastCard, pauseSaving, resumeSaving, switchDeckState} from './state.js';
 import {msg, fmt, senseSentence, applyLang} from './i18n.js';
-import {dueKeys, dueCount as dueCountNow, cardOf, rememberWrong, revJudge} from './fsrs.js';
+import {dueKeys, dueCount as dueCountNow, cardOf, rememberWrong, revJudge, reloadDeckFsrs} from './fsrs.js';
 import {wordOf} from './deck-storage.js';
 import {stop, playWord, playKey, say} from './audio.js';
 import {applyArt} from './theme.js';
@@ -271,11 +272,39 @@ export async function gotoView(target){
   draw();
 }
 
+// ---- 练习集切换：先加载目标集的索引/分片加载表，再整体换存储段与视图状态，最后重绘。
+// 数据加载失败时保留当前集与当前页（提示由 draw 的 dataError 给出），不半途换状态。
+export async function switchDeck(id){
+  if (id === DECK_SET_ID || !allDecks().some(d => d.id === id)) return;
+  stop();
+  document.documentElement.dataset.booted = '';
+  try {
+    await activateDeck(id);
+  } catch (e) {
+    write.ui({dataError: String(e && e.message || e)});
+    document.documentElement.dataset.booted = '1';
+    return draw();
+  }
+  switchDeckState(id);
+  reloadDeckFsrs();
+  LS.s('kaishi-deck', id);
+  applyLang();
+  draw();
+  document.documentElement.dataset.booted = '1';
+}
+
 // ---- 启动：恢复会话 → 语言与风格 → 数据就绪 → 首帧渲染。
 // 恢复到判定页/结算页（练习与复习）时这些页要显示义项：先等词条分片再渲染，
 // 否则首帧会画在没数据的词条上。异步边界只在这一层，其余渲染仍同步。
 export async function boot(){
   try {
+    // 偏好里的练习集不是默认集时先异步加载该集索引，再按新集恢复会话
+    const savedDeck = LS.g('kaishi-deck', null);
+    if (savedDeck && savedDeck !== DECK_SET_ID && allDecks().some(d => d.id === savedDeck)) {
+      await activateDeck(savedDeck);
+      switchDeckState(savedDeck, false);
+      reloadDeckFsrs();
+    }
     restoreSession();
     applyLang();
     applyArt();

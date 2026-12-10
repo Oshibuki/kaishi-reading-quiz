@@ -17,6 +17,8 @@ export const I18N = {
     langZhTitle:'点击切换到中文', langEnTitle:'点击切换到英文',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
+    deckPick:'练习集', deckSample:'（样本）',
+    relLabel:'关系词', relSynonym:'关联词', relAntonym:'反义词',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
     howTitle:'怎么练',
     howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
@@ -122,6 +124,8 @@ export const I18N = {
     langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
     langZhTitle:'Click to switch to Chinese', langEnTitle:'Click to switch to English',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
+    deckPick:'Deck', deckSample:' (sample)',
+    relLabel:'Related', relSynonym:'Related', relAntonym:'Opposite',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     howTitle:'How it works',
     howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
@@ -251,6 +255,8 @@ export function applyLang(){
   document.title = msg('title');
   $('#title').textContent = msg('h1');
   $('#sub').textContent = msg('sub');
+  const pickLabel = $('#deck-pick-label');
+  if (pickLabel) pickLabel.textContent = msg('deckPick');
   // 单枚语言按钮：可见字形、可读名称与提示都描述当前界面语言，提示兼说下一次点击的动作
   const langBtn = $('#lang-btn');
   if (langBtn) {

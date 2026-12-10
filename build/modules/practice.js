@@ -159,6 +159,15 @@ export function answerHTML(chTop){
   ${hasSentence ? `<p class="sent" lang="ja">${sentence}</p><p class="sent-zh">${sentenceMeaning}</p><button class="link" type="button" data-act="say" data-k="${k}">${msg('readSentence')}</button>` : ''}
 </li>`;
   }).join('');
+  // 关系词（关联词 / 反义词）：只在判定页作附件展示，不参与出题、判题与复习调度
+  const relItems = (d.relations || []).flatMap((relsOfSense, k) => relsOfSense.map(rel => {
+    const kind = rel.kind === 'antonym' ? msg('relAntonym') : msg('relSynonym');
+    const reading = rel.reading && rel.reading !== rel.headword ? ` ${esc(rel.reading)}` : '';
+    return `<li><span class="meta">${esc(kind)}</span> <span lang="ja">${esc(rel.headword)}${reading}</span>${rel.meaning ? `<span class="sent-zh">${esc(rel.meaning)}</span>` : ''}</li>`;
+  }));
+  const relations = relItems.length
+    ? `<div class="rels"><p class="meta">${msg('relLabel')}</p><ul>${relItems.join('')}</ul></div>`
+    : '';
   const gap = en ? ' ' : '　';
   const inChallenge = view === 'challenge';
   const inRev = inReview();
@@ -188,6 +197,7 @@ export function answerHTML(chTop){
   <div class="answer-senses">
     ${nadeBlockHTML(d)}
     <ol class="rd-list">${rows}</ol>
+    ${relations}
   </div>
   ${nav}
 </section>`;

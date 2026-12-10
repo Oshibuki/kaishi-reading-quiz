@@ -3,7 +3,7 @@
 // 读状态直接引用导出的实时绑定；所有赋值都经 write 下的入口，保证只有一个所有者。
 import {LS} from './util.js';
 import {canon, BY_WORD} from './deck.js';
-import {canonKey, deckKey, getPart, setPart, persist} from './deck-storage.js';
+import {canonKey, deckKey, getPart, setPart, persist, setDeckId} from './deck-storage.js';
 
 // ---- 偏好：语言 / 视觉风格 / 主题 / 出题设置 / 自由挑战条件
 // 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
@@ -97,6 +97,25 @@ export function normalizeStats(raw){
 const loadedStats = normalizeStats(getPart().stats);
 export let ST = loadedStats.st;
 if (loadedStats.changed) { setPart({stats: ST}); persist(); }
+
+// 切换练习集：存储段、累计统计与轮次状态一起换成目标集的那一份。
+// 词条身份与 canonKey 都读 deck-storage 的当前 ID，所以必须先切 ID 再读统计。
+export function switchDeckState(id, save = true){
+  if (save) saveSession(); // 先把当前集的续玩进度落盘（启动时还没恢复会话，不能写）
+  setDeckId(id);
+  const normalized = normalizeStats(getPart().stats);
+  ST = normalized.st;
+  if (normalized.changed) { setPart({stats: ST}); persist(); }
+  // 当前轮重置：切换练习集不把一集的题目带进另一集
+  total = 0; Q = []; cur = null; lastCard = null; lastResult = null; missed = [];
+  firstOk = 0; roundSkip = 0; roundRedo = 0;
+  phase = 'home'; view = 'practice';
+  rev = null; revPhase = null;
+  chal = null; chTimer = 0; chPhase = 'form';
+  statsQuery = ''; statsPage = 1; askClear = false;
+  announcedKey = null; announcedDue = null; liveOverride = null; dataError = null;
+  restoreSession();
+}
 
 // ---- 纯 UI 状态：搜索词、分页、清空确认与读屏播报缓存
 export const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡

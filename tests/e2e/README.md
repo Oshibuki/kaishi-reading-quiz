@@ -54,7 +54,8 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
                             answer-four-theme / verdict-done-four-theme /
                             stats-challenge-four-theme / review-four-theme /
                             speech / verdict-feedback / nadeshiko /
-                            multi-deck-storage（按练习集隔离的存储与一次性迁移）
+                            multi-deck-storage（按练习集隔离的存储与一次性迁移）/
+                            multi-deck-switch（练习集选择器与 eggrolls 端到端可练）
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、

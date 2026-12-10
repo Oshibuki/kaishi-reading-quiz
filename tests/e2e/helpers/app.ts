@@ -22,11 +22,15 @@ export const V2_KEY = 'kaishi-v2';
 /** 默认练习集 ID（当前唯一一个练习集）。 */
 export const DECK_ID = 'kaishi-1.5k';
 
+/** 第二个练习集（eggrolls 小样本，构建时生成到 dist/assets/decks/<id>/）。 */
+export const SECOND_DECK_ID = 'eggrolls-sample';
+
 /** 词条复合身份：练习集 ID 与规范词头用 \x1f 连接（页面同一口径）。 */
-export const deckKey = (word: string): string => `${DECK_ID}\x1f${word}`;
+export const deckKey = (word: string, deckId: string = DECK_ID): string => `${deckId}\x1f${word}`;
 
 /** 复合身份拆出规范词头（用于按词表索引查表与界面显示）。 */
-export const wordOf = (key: string): string => key.slice(DECK_ID.length + 1);
+export const wordOf = (key: string, deckId: string = DECK_ID): string =>
+  key.startsWith(deckId + '\x1f') ? key.slice(deckId.length + 1) : key.slice(DECK_ID.length + 1);
 
 /** byDeck 里某个练习集的一段存储。 */
 export type DeckPart = { stats?: StoredStats | null; fsrs?: StoredFsrs | null; session?: StoredSession | null };
@@ -39,19 +43,36 @@ export async function readV2(page: Page): Promise<V2State | null> {
   return readStored<V2State>(page, V2_KEY);
 }
 
-/** 默认练习集的累计统计（kaishi-v2 的 byDeck[kaishi-1.5k].stats）。 */
-export async function v2Stats(page: Page): Promise<StoredStats | null> {
-  return (await readV2(page))?.byDeck?.[DECK_ID]?.stats ?? null;
+/** 顶部练习集选择器（列出默认集与 eggrolls 样本）。 */
+export function deckSelect(page: Page): Locator {
+  return page.locator('[data-deck-select]');
 }
 
-/** 默认练习集的续玩会话（kaishi-v2 的 byDeck[kaishi-1.5k].session）。 */
-export async function v2Session(page: Page): Promise<StoredSession | null> {
-  return (await readV2(page))?.byDeck?.[DECK_ID]?.session ?? null;
+/** 当前选中的练习集 ID（读选择器的值）。 */
+export async function currentDeck(page: Page): Promise<string> {
+  return (await deckSelect(page).inputValue()) || DECK_ID;
 }
 
-/** 默认练习集的调度卡（kaishi-v2 的 byDeck[kaishi-1.5k].fsrs）。 */
-export async function v2Fsrs(page: Page): Promise<StoredFsrs | null> {
-  return (await readV2(page))?.byDeck?.[DECK_ID]?.fsrs ?? null;
+/** 切换到指定练习集：选择器触发加载该集的词表索引、统计、调度与会话。 */
+export async function selectDeck(page: Page, deckId: string): Promise<void> {
+  await deckSelect(page).selectOption(deckId);
+  await expect(page.locator('html[data-booted="1"]'), '切集后应完成首帧渲染')
+    .toHaveAttribute('data-booted', '1');
+}
+
+/** 某个练习集的累计统计（kaishi-v2 的 byDeck[<id>].stats）。 */
+export async function v2Stats(page: Page, deckId: string = DECK_ID): Promise<StoredStats | null> {
+  return (await readV2(page))?.byDeck?.[deckId]?.stats ?? null;
+}
+
+/** 某个练习集的续玩会话（kaishi-v2 的 byDeck[<id>].session）。 */
+export async function v2Session(page: Page, deckId: string = DECK_ID): Promise<StoredSession | null> {
+  return (await readV2(page))?.byDeck?.[deckId]?.session ?? null;
+}
+
+/** 某个练习集的调度卡（kaishi-v2 的 byDeck[<id>].fsrs）。 */
+export async function v2Fsrs(page: Page, deckId: string = DECK_ID): Promise<StoredFsrs | null> {
+  return (await readV2(page))?.byDeck?.[deckId]?.fsrs ?? null;
 }
 
 /**

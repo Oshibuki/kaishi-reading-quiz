@@ -45,9 +45,17 @@ function loadCards(raw){
 }
 // 迁移进 byDeck 的旧裸词头键在首次加载时归一成复合身份并写回：之后读写都走复合身份
 const rawCards = getPart().fsrs && getPart().fsrs.cards;
-const FS = loadCards(getPart().fsrs);
+let FS = loadCards(getPart().fsrs);
 const saveCards = () => { setPart({fsrs: {v: FS_V, cards: Object.fromEntries([...FS].map(([k, c]) => [k, outCard(c)]))}}); persist(); };
 if (rawCards && Object.keys(rawCards).some(k => !isCompositeKey(k))) saveCards();
+
+// 切换练习集后重新读取目标集的调度卡：复合身份的 ID 已由 deck-storage 切换。
+export function reloadDeckFsrs(){
+  const raw = getPart().fsrs;
+  FS = loadCards(raw);
+  const cards = raw && raw.cards;
+  if (cards && Object.keys(cards).some(k => !isCompositeKey(k))) saveCards();
+}
 
 // ---- 调度器懒加载
 // 首次真正评分才 import；失败不缓存失败结果，让下一次评分能重试。

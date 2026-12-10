@@ -269,7 +269,8 @@ def read_set_registry(data_dir):
         path_rel = entry.get('path', f'decks/{set_id}')
         if Path(path_rel).name != set_id or '..' in Path(path_rel).parts:
             raise ValueError(f'练习集数据路径与 ID 不匹配：{set_id} / {path_rel}')
-        sets[set_id] = {'audioNamespace': namespace, 'path': path_rel}
+        sets[set_id] = {'audioNamespace': namespace, 'path': path_rel,
+                        'name': entry.get('name'), 'sample': bool(entry.get('sample'))}
     return sets
 
 
@@ -567,6 +568,8 @@ def site_outputs(data_dir):
         files[f'{MODULES_TARGET}/{module.name}'] = module.read_bytes()
     if registry_blob is not None:
         files[f'{SET_OUTPUT_PREFIX}/manifest.json'] = registry_blob
+    # 运行时登记表始终生成：无第二集时只列默认集，保持模块图稳定
+    files[f'{SET_OUTPUT_PREFIX}/registry.js'] = deck_registry_js(registry).encode('utf-8')
 
     default_dir = data
     has_default = (default_dir / 'deck.json').is_file()
@@ -637,6 +640,38 @@ def site_outputs(data_dir):
     return files, n_deck, n_audio, default_version
 
 
+def deck_registry_js(registry):
+    """运行时练习集登记表：只含 ID、显示名与模块路径，不含任何词表数据。
+
+    默认集用静态导入路径，命名集用动态导入路径；首屏只加载选中集的索引，
+    不会因为多一个练习集就多下载一份词表。registry 为 None 时不生成该文件，
+    保持无第二集时的产物清单逐字节不变。
+    """
+    lines = ['// 构建期生成的练习集登记表：运行时只用它定位各集的索引 / 分片加载表。']
+    lines.append(f'export const DEFAULT_DECK_ID={js_json(DEFAULT_SET_ID)};')
+    entries = [{
+        'id': DEFAULT_SET_ID,
+        'name': {'zh': 'Kaishi 1.5k', 'en': 'Kaishi 1.5k'},
+        'indexUrl': '../deck-index.js',
+        'loaderUrl': '../deck-slices/loader.js',
+        'fullUrl': '../deck.js',
+        'audioNamespace': '',
+        'sample': False,
+    }]
+    for set_id in sorted(registry or {}):
+        entries.append({
+            'id': set_id,
+            'name': registry[set_id].get('name') or {'zh': set_id, 'en': set_id},
+            'indexUrl': f'../decks/{set_id}/deck-index.js',
+            'loaderUrl': f'../decks/{set_id}/deck-slices/loader.js',
+            'fullUrl': f'../decks/{set_id}/deck.js',
+            'audioNamespace': registry[set_id]['audioNamespace'],
+            'sample': bool(registry[set_id].get('sample')),
+        })
+    lines.append('export const DECKS=' + js_json(entries) + ';')
+    return '\n'.join(lines) + '\n'
+
+
 def set_audio_module(set_id):
     """命名空间练习集的 audio.js：从本集 index 导入 DECK_SET_ID，按集解析音频目录。
 
@@ -645,30 +680,22 @@ def set_audio_module(set_id):
     """
     src = (MODULES_SOURCE / 'audio.js').read_text(encoding='utf-8')
     src = src.replace("import {LANG} from './state.js';",
-                      "import {LANG} from '../../modules/state.js';\n"
-                      "import {DECK_SET_ID} from '../deck-index.js';")
+                      "import {LANG} from '../../modules/state.js';")
     src = src.replace("import {plain} from './util.js';",
                       "import {plain} from '../../modules/util.js';")
     src = src.replace("import {senseSentence} from './i18n.js';",
                       "import {senseSentence} from '../../modules/i18n.js';")
-    old = "const audioUrl = key => 'assets/audio/' + key + '.mp3';"
-    new = "const audioUrl = (key, old) => old ? 'assets/audio/' + key + '.mp3' : 'assets/decks/' + DECK_SET_ID + '/audio/' + key + '.mp3';"
+    # 共享 audio.js 从 deck.js 取当前集 ID；本副本固定从本集 index 取，
+    # 并显式写出命名空间的地址解析，便于构建期核对录音目录。
+    old_import = "import {DECK_SET_ID} from './deck.js';"
+    new_import = "import {DECK_SET_ID} from '../deck-index.js';"
+    if old_import not in src:
+        raise ValueError('audio.js 的练习集上下文接缝已变化，无法生成命名空间集副本')
+    src = src.replace(old_import, new_import)
+    old = "  ? 'assets/audio/' + key + '.mp3'\n  : 'assets/decks/' + DECK_SET_ID + '/audio/' + key + '.mp3';"
+    new = "  ? 'assets/audio/' + key + '.mp3'\n  : 'assets/decks/' + DECK_SET_ID + '/audio/' + key + '.mp3';"
     if old not in src:
         raise ValueError('audio.js 的录音地址接缝已变化，无法生成命名空间集副本')
-    src = src.replace(old, new)
-    # 旧录音路径回退：命名空间路径取不到时按去掉前缀的键再取一次 assets/audio/
-    play_old = "    const a = new Audio(audioUrl(key)); curAudio = a;\n    a.onended = () => res(true); a.onerror = () => res(false);\n"
-    play_new = ("    const a = new Audio(audioUrl(key)); curAudio = a;\n"
-                "    a.onended = () => res(true);\n"
-                "    a.onerror = () => {\n"
-                "      const flat = String(key).startsWith(DECK_SET_ID + '/') ? String(key).slice(DECK_SET_ID.length + 1) : String(key);\n"
-                "      const old = new Audio(audioUrl(flat, true)); curAudio = old;\n"
-                "      old.onended = () => res(true); old.onerror = () => res(false);\n"
-                "      old.play().catch(() => res(false));\n"
-                "    };\n")
-    if play_old not in src:
-        raise ValueError('audio.js 的播放接缝已变化，无法生成命名空间集副本')
-    src = src.replace(play_old, play_new)
     return src.encode('utf-8')
 
 

@@ -6,7 +6,7 @@ import {cycleLang as cycleLangText} from './modules/i18n.js';
 import {applyArt, setArt, cycleTheme} from './modules/theme.js';
 import {draw, liveText} from './modules/render.js';
 import {onAct, onSubmitQuiz, onStatsSearch, onChallengeForm, onSettingsForm,
-  onKeydown, onVisible, gotoView, chEndIfExpired, boot} from './modules/flow.js';
+  onKeydown, onVisible, gotoView, chEndIfExpired, boot, switchDeck} from './modules/flow.js';
 
 // ---- events：委托到流程模块；挑战过期守卫在委托最前面统一拦下
 document.addEventListener('click', e => {
@@ -45,6 +45,8 @@ document.addEventListener('input', e => {
   onStatsSearch(e.target.value);
 });
 document.addEventListener('change', e => {
+  const sel = e.target.closest('[data-deck-select]');
+  if (sel) { switchDeck(sel.value); return; }
   const f = e.target.form;
   if (!f) return;
   if (f.id === 'ch-opts') return onChallengeForm(f);

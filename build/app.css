@@ -99,10 +99,16 @@ body{background:var(--surface);color:var(--on-surface);font-family:var(--font-zh
   .nav-bar{order:2;flex:1 1 auto;flex-wrap:nowrap;position:static;margin:0;padding:0;border:0;background:var(--surface)}
   .nav-item{white-space:nowrap}
   .tally{order:3;margin-left:auto}
+  /* 练习集选择器独占第二行：头部第一行放不下品牌、导航与累计统计再加一个下拉，
+     塞进同一行会把导航条挤成两行（导航布局用例钉住整条头部一行）。 */
+  .deck-pick{order:4;flex-basis:100%}
 }
 h1{font-family:var(--font-zh);font-size:var(--type-title);line-height:32px;font-weight:700;letter-spacing:0;margin:0;overflow-wrap:anywhere}
 .sub,.tally,.meta,.hint,.sent-zh{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px;margin:0}
 .tally{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 练习集选择器：顶部导航的轻量下拉，配色只引用角色层令牌 */
+.deck-pick{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
+.deck-pick select{font:inherit;font-size:var(--type-label);min-height:32px;max-width:min(170px,38vw);padding:2px 6px;background:var(--surface);color:var(--on-surface);border:1px solid var(--outline-variant);border-radius:var(--shape-sm)}
 /* 图标开关：主题、风格、界面语言各一枚圆角图标按钮，共用 44×44 触控目标。
    配色只引用角色层令牌；界面语言沿用 ADR-0009 的「中 / A」字形，不引入图标资源。 */
 .icon-btn{font:inherit;line-height:1;display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;background:transparent;border:1px solid transparent;border-radius:var(--shape-sm);color:var(--on-surface);cursor:pointer}
@@ -201,6 +207,11 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 @media (prefers-reduced-motion:reduce){.seal{animation:none}.bar i{transition:none}}
 .rd-list{list-style:none;margin:0;padding:0}
 .rd-list>li{border-top:1px solid var(--outline-variant);padding:16px 0 24px}
+/* 关系词附件：判定页底部的小列表，节奏与义项列表一致 */
+.rels{margin-top:16px;padding-top:16px;border-top:1px solid var(--outline-variant)}
+.rels ul{list-style:none;margin:8px 0 0;padding:0}
+.rels li{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:6px 0}
+.rels li .sent-zh{margin-left:0}
 .row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .kana{font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.25;font-weight:400}
 .icon{width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--outline-variant);background:var(--surface-card);color:var(--primary);cursor:pointer;font-size:var(--type-label);flex:none;transition:background-color .15s}

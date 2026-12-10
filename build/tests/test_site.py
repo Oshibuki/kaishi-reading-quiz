@@ -80,6 +80,7 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/deck-slices/loader.js',
                 'assets/deck-slices/slice-00.js',
                 'assets/deck.js',
+                'assets/decks/registry.js',
                 'assets/modules/audio.js',
                 'assets/modules/challenge.js',
                 'assets/modules/deck-storage.js',
@@ -653,7 +654,7 @@ class ModuleGraphTest(unittest.TestCase):
         # 入口 + 模块 + 被导入的数据模块（索引、全量词表、分片加载表与各分片）与 vendor 产物
         # （后几类无出边，是图里的叶子）
         roots = ['assets/app.js', 'assets/deck-index.js', 'assets/deck.js',
-                 'assets/deck-slices/loader.js'] + sorted(
+                 'assets/decks/registry.js', 'assets/deck-slices/loader.js'] + sorted(
             p.relative_to(out).as_posix() for p in (out / 'assets' / 'deck-slices').glob('slice-*.js'))
         roots += sorted(p.relative_to(out).as_posix() for p in (out / 'assets' / 'modules').glob('*.js'))
         roots += sorted(p.relative_to(out).as_posix()
@@ -1017,12 +1018,13 @@ class PerSetSiteTest(unittest.TestCase):
             current = td / 'current'
             self.assertEqual(run_site('--data', data, '--out', current).returncode, 0)
 
-            before = {p.relative_to(baseline).as_posix(): p.read_bytes()
-                      for p in baseline.rglob('*') if p.is_file()}
-            after = {p.relative_to(current).as_posix(): p.read_bytes()
-                     for p in current.rglob('*')
-                     if p.is_file() and not p.relative_to(current).as_posix().startswith('assets/decks/')
-                     and p.relative_to(current).as_posix() != 'assets/decks/manifest.json'}
+            def default_only(root):
+                return {p.relative_to(root).as_posix(): p.read_bytes()
+                        for p in root.rglob('*')
+                        if p.is_file() and not p.relative_to(root).as_posix().startswith('assets/decks/')}
+
+            before = default_only(baseline)
+            after = default_only(current)
             self.assertEqual(after, before, '加入第二集不应改变默认集产物的任何一个字节')
             self.assertIn('4f89de5e', (current / 'assets' / 'deck-index.js').read_text(encoding='utf-8'))
 
