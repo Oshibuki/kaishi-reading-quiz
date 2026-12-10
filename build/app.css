@@ -308,6 +308,30 @@ input.num{font:inherit;font-size:var(--type-body);min-height:48px;width:4.6em;te
 .foot-link{gap:8px;text-decoration:none}
 .foot-link svg{flex:none}
 
+/* ---- UI 改版样式地基（#88）：分段控件、底部操作栏、强调卡片、危险按钮、对错标签 ----
+   只引用角色层令牌。胶囊圆角走组件令牌 --shape-pill：默认等于 --shape-full，
+   纸墨组合收成 --shape-sm（ADR-0009 形状阶随主题），只影响这些新组件，
+   不去改共享的 --shape-full，免得顺带改掉 .bar / .review-badge 等既有胶囊。 */
+:root{--shape-pill:var(--shape-full)}
+[data-ui-theme^=paper]{--shape-pill:var(--shape-sm)}
+/* 分段控件：一组单选胶囊。选中项实心主色，未选中描边。 */
+.seg-pill{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;border:0}
+.seg-pill>button{font:inherit;font-size:var(--type-label);line-height:20px;min-height:44px;padding:0 18px;border:1px solid var(--outline);border-radius:var(--shape-pill);background:var(--surface-card);color:var(--on-surface);cursor:pointer}
+.seg-pill>button[aria-pressed=true],.seg-pill>button[aria-checked=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary);font-weight:700}
+/* 底部操作栏：与出稿一致用 sticky 贴底（滚动时钉在视口底，内容短时停在文档流末尾），
+   内边距让出安全区；左右负边距对齐 .wrap 的 24px 内边距。 */
+.action-bar{position:sticky;bottom:0;z-index:9;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:24px -24px 0;padding:12px 24px calc(12px + env(safe-area-inset-bottom,0px));background:var(--surface-card);border-top:1px solid var(--outline-variant)}
+/* 强调卡片：2px 主色边框，用于未完成一轮等需要优先注意的区块 */
+.card-emph{border:2px solid var(--primary);border-radius:var(--shape-md);padding:16px 20px;background:var(--surface-card)}
+/* 危险按钮：在 .btn 基础上只换颜色与描边，盒子与禁用态沿用 .btn。
+   用法 <button class="btn btn-danger">，不重复整份 .btn 契约。 */
+.btn.btn-danger{color:var(--error);border-color:var(--error)}
+/* 判定标签：--error 在四主题与 --primary 同色，所以对错靠填充与图标区分，不靠色相。
+   答错用 --error 而不是 --primary：将来两者若分化，错标签自动跟随。 */
+.verdict-tag{display:inline-flex;align-items:center;gap:6px;font-size:var(--type-label);line-height:20px;font-weight:700;padding:6px 14px;border-radius:var(--shape-pill);border:1px solid var(--primary)}
+.verdict-tag.ok{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.verdict-tag.bad{background:transparent;border-color:var(--error);color:var(--error)}
+
 /* ≥1024：只有练习设置页加宽成两列；:has 不会把答题和统计的阅读列一起撑宽 */
 @media (min-width:1024px){
   body:has(#opts) .wrap{max-width:960px}
