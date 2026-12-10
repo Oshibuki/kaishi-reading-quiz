@@ -3,9 +3,10 @@
 // 判定页需要的「挑战顶部 HTML」由渲染层作为参数注入，本模块不调用挑战视图。
 import {$, esc, plain, hira} from './util.js';
 import {toRomaji, diffOps, diffSegments, diffSides, errType, closestReading} from './kana.js';
-import {LANG, S, view, phase, total, Q, cur, missed, firstOk, inReview, rev, revPhase,
+import {LANG, CONTENT_LANG, S, view, phase, total, Q, cur, missed, firstOk, inReview, rev, revPhase,
   cardShown, resultShown} from './state.js';
-import {msg, fmt, countText, DASH, senseEn, headText} from './i18n.js';
+import {msg, fmt, countText, DASH, senseEn, senseMeaning, senseNotes, senseSentenceMeaning,
+  sensePos, headText} from './i18n.js';
 import {noJaVoice} from './audio.js';
 import {canon, pool} from './deck.js';
 import {cardOf} from './fsrs.js';
@@ -144,13 +145,16 @@ export function answerHTML(chTop){
   const title = L.kind === 'skip' ? msg('verdictSkip') : L.ok ? msg('verdictOk') : msg('verdictBad');
   const you = L.kind === 'skip' ? '' : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${esc(L.typed)}</span></p>`;
   const rows = d.r.map((r, k) => {
-    const e = en ? senseEn(d, k) : null;
-    const mean = en ? ((e && e.meaning) || DASH) : r[1];
-    const pos = en ? '' : r[2];
-    const notes = en ? ((e && e.notes) || DASH) : r[3];
-    const sentenceMeaning = en ? ((e && e.sentenceMeaning) || DASH) : r[5];
-    const hasSentence = en ? !!((e && e.sentence) || r[4]) : !!r[4];
-    const sentence = en ? ((e && e.sentence) || DASH) : r[4];
+    // 释义文本按内容语言选择（简/繁/英）；英文缺失显示 — 且不回退中文，
+    // 简繁缺失时回退到简体释义（构建期已声明该集支持繁体，繁体字段缺失属数据缺项）
+    const mean = CONTENT_LANG === 'en' ? (senseMeaning(d, k) || DASH) : senseMeaning(d, k);
+    const pos = sensePos(d, k);
+    const notes = CONTENT_LANG === 'en' ? (senseNotes(d, k) || DASH) : senseNotes(d, k);
+    const sentenceMeaning = CONTENT_LANG === 'en'
+      ? (senseSentenceMeaning(d, k) || DASH) : senseSentenceMeaning(d, k);
+    const hasSentence = CONTENT_LANG === 'en'
+      ? !!((senseEn(d, k) || {}).sentence || r[4]) : !!r[4];
+    const sentence = CONTENT_LANG === 'en' ? ((senseEn(d, k) || {}).sentence || DASH) : r[4];
     return `<li>
   <div class="row"><span class="kana" lang="ja">${r[0]}</span><button class="icon" type="button" data-act="play" data-k="${k}" aria-label="${msg('playReading')}">▶</button></div>
   <p class="mean">${mean}</p>
@@ -206,7 +210,7 @@ export function answerHTML(chTop){
 // ---- 结算页
 export function doneHTML(){
   const en = LANG === 'en', gap = en ? ' · ' : '　';
-  const meaning = d => en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
+  const meaning = d => CONTENT_LANG === 'en' ? (senseMeaning(d, 0) || DASH) : senseMeaning(d, 0);
   if (inReview()) return `<section>
   <h2 class="head sm">${msg('reviewDoneTitle')}</h2>
   <p class="lede">${fmt('reviewDoneSummary', {n: rev.total, k: rev.ok, b: rev.bad})}</p>

@@ -2,7 +2,7 @@
 // 渲染在 modules/render.js，流程控制在 modules/flow.js；入口只做路由，不含视图、状态机或数据加载逻辑。
 import {$} from './modules/util.js';
 import {view, ART} from './modules/state.js';
-import {cycleLang as cycleLangText} from './modules/i18n.js';
+import {cycleLang as cycleLangText, setContentLang} from './modules/i18n.js';
 import {applyArt, setArt, cycleTheme} from './modules/theme.js';
 import {draw, liveText} from './modules/render.js';
 import {onAct, onSubmitQuiz, onStatsSearch, onChallengeForm, onSettingsForm,
@@ -47,6 +47,15 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const sel = e.target.closest('[data-deck-select]');
   if (sel) { switchDeck(sel.value); return; }
+  const cl = e.target.closest('[data-content-lang-select]');
+  if (cl) {
+    // 内容语言与界面语言正交：只动释义语种，重绘当前视图并保留正在输入的内容
+    setContentLang(cl.value);
+    draw();
+    const typed = $('#in') ? $('#in').value : null;
+    if (typed) { const i = $('#in'); if (i) { i.value = typed; i.focus(); } }
+    return;
+  }
   const f = e.target.form;
   if (!f) return;
   if (f.id === 'ch-opts') return onChallengeForm(f);

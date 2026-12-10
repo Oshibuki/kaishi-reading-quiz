@@ -864,15 +864,15 @@ class RealDataSiteTest(unittest.TestCase):
 SET_ID = 'eggrolls-jlpt10k'
 
 
-def write_second_set(data_dir, version=None):
+def write_second_set(data_dir, version=None, content_languages=None):
     """在 data/decks/<id>/ 写一份最小的第二练习集（含一条带命名空间的录音键）。"""
     set_dir = Path(data_dir) / 'decks' / SET_ID
     audio_dir = set_dir / 'audio' / SET_ID
     audio_dir.mkdir(parents=True)
     d = {'w': '高校', 'a': ['こうこう'], 'f': 19,
-         'r': [{'reading': 'こうこう', 'meaning': '高中', 'pos': '名', 'notes': '',
-                'example': '', 'exampleTranslation': '', 'audioKey': SET_ID + '/0',
-                'frequency': 19,
+         'r': [{'reading': 'こうこう', 'meaning': '高中', 'meaningTC': '高中', 'pos': '名', 'notes': '',
+                'example': '', 'exampleTranslation': '', 'exampleTranslationTC': '',
+                'audioKey': SET_ID + '/0', 'frequency': 19,
                 'relations': [{'headword': '高等学校', 'reading': '高等学校',
                                'meaning': '（“高校”的全称）高级中学', 'kind': 'synonym'}],
                 'extra': {}}]}
@@ -885,7 +885,10 @@ def write_second_set(data_dir, version=None):
     spec = {'version': 1, 'sets': []}
     if registry.is_file():
         spec = json.loads(registry.read_text(encoding='utf-8'))
-    spec['sets'].append({'id': SET_ID, 'path': f'decks/{SET_ID}', 'audioNamespace': SET_ID})
+    entry = {'id': SET_ID, 'path': f'decks/{SET_ID}', 'audioNamespace': SET_ID}
+    if content_languages is not None:
+        entry['contentLanguages'] = content_languages
+    spec['sets'].append(entry)
     registry.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if version is not None:
         (set_dir / 'version.txt').write_text(version, encoding='utf-8')
@@ -1045,6 +1048,46 @@ class PerSetSiteTest(unittest.TestCase):
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
             self.assertNotEqual(r.returncode, 0, '索引与分片版本漂移应让构建失败')
             self.assertIn('版本', r.stderr)
+
+    def test_each_set_declares_its_supported_content_languages(self):
+        """内容语言能力声明随产物下发（spec #79 / ticket #85）：每集索引与全量词表
+        都导出 CONTENT_LANGUAGES；默认集声明英文+简体，命名集按登记表声明。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            write_second_set(data, content_languages=['zh-CN', 'zh-TW'])
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            default_index = (out / 'assets' / 'deck-index.js').read_text(encoding='utf-8')
+            self.assertIn('export const CONTENT_LANGUAGES=', default_index,
+                          '默认集索引应导出内容语言声明')
+            self.assertEqual(read_export(default_index, 'CONTENT_LANGUAGES'),
+                             ['en', 'zh-CN'], '默认集应声明英文优先 + 简体中文')
+
+            default_full = (out / 'assets' / 'deck.js').read_text(encoding='utf-8')
+            self.assertEqual(read_export(default_full, 'CONTENT_LANGUAGES'), ['en', 'zh-CN'])
+
+            prefix = 'assets/decks/' + SET_ID
+            set_index = (out / prefix / 'deck-index.js').read_text(encoding='utf-8')
+            self.assertEqual(read_export(set_index, 'CONTENT_LANGUAGES'),
+                             ['zh-CN', 'zh-TW'], '命名集应按登记表声明简繁两种内容语言')
+            set_full = (out / prefix / 'deck.js').read_text(encoding='utf-8')
+            self.assertEqual(read_export(set_full, 'CONTENT_LANGUAGES'), ['zh-CN', 'zh-TW'])
+
+    def test_unknown_content_language_in_registry_makes_the_build_fail(self):
+        """登记表里的内容语言声明不受支持时构建失败，不让非法声明下发到运行时。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            write_second_set(data, content_languages=['zh-CN', 'fr'])
+            r = run_site('--data', data, '--out', td / 'dist')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('内容语言', r.stderr)
+            self.assertFalse((td / 'dist').exists(), '校验失败不应留下半成品')
 
     def test_committed_default_site_output_is_byte_identical(self):
         """默认集产物逐字节不变：新增的多练习集产物不能改动默认路径上的任何文件。"""

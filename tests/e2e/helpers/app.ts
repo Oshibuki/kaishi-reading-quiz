@@ -6,6 +6,7 @@ export const STORAGE = {
   stats: 'kaishi-stats',
   session: 'kaishi-session',
   language: 'kaishi-lang',
+  contentLang: 'kaishi-content-lang',
   art: 'kaishi-art',
   theme: 'kaishi-theme',
   challenge: 'kaishi-challenge',
@@ -48,14 +49,39 @@ export function deckSelect(page: Page): Locator {
   return page.locator('[data-deck-select]');
 }
 
+/** 顶部内容语言选择器（只列当前练习集声明支持的语种）。 */
+export function contentLangSelect(page: Page): Locator {
+  return page.locator('[data-content-lang-select]');
+}
+
+/** 当前选中的内容语言（读选择器的值）。 */
+export async function currentContentLang(page: Page): Promise<string> {
+  return (await contentLangSelect(page).inputValue()) || '';
+}
+
+/** 内容语言选项值列表（按声明顺序）。 */
+export async function contentLangOptions(page: Page): Promise<string[]> {
+  return contentLangSelect(page).locator('option').evaluateAll((els) =>
+    els.map((el) => (el as HTMLOptionElement).value));
+}
+
+/** 切到目标内容语言并等待选择器同步；已在该语言时不操作。 */
+export async function setContentLang(page: Page, lang: string): Promise<void> {
+  await contentLangSelect(page).selectOption(lang);
+  await expect(contentLangSelect(page)).toHaveValue(lang);
+}
+
 /** 当前选中的练习集 ID（读选择器的值）。 */
 export async function currentDeck(page: Page): Promise<string> {
   return (await deckSelect(page).inputValue()) || DECK_ID;
 }
 
-/** 切换到指定练习集：选择器触发加载该集的词表索引、统计、调度与会话。 */
+/** 切换到指定练习集：选择器触发加载该集的词表索引、统计、调度与会话。
+ *  等选择器的值真正变成目标集（switchDeck 完成后 renderDeckSelect 同步），
+ *  而不是 data-booted——切换前页面已 boot 过，旧标记会立刻满足断言。 */
 export async function selectDeck(page: Page, deckId: string): Promise<void> {
   await deckSelect(page).selectOption(deckId);
+  await expect(deckSelect(page), '切集后选择器应同步到目标练习集').toHaveValue(deckId);
   await expect(page.locator('html[data-booted="1"]'), '切集后应完成首帧渲染')
     .toHaveAttribute('data-booted', '1');
 }

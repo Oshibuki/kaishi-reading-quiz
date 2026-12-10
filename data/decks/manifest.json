@@ -9,7 +9,11 @@
         "zh": "Eggrolls 样本 · N5",
         "en": "Eggrolls sample · N5"
       },
-      "sample": true
+      "sample": true,
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ]
     }
   ]
 }

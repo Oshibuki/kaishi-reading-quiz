@@ -2,7 +2,7 @@
 // 只依赖工具层与词表访问层；不碰界面文案、主题渲染、调度卡算法、音频、视图 HTML 与流程。
 // 读状态直接引用导出的实时绑定；所有赋值都经 write 下的入口，保证只有一个所有者。
 import {LS} from './util.js';
-import {canon, BY_WORD} from './deck.js';
+import {canon, BY_WORD, CONTENT_LANGS} from './deck.js';
 import {canonKey, deckKey, getPart, setPart, persist, setDeckId} from './deck-storage.js';
 
 // ---- 偏好：语言 / 视觉风格 / 主题 / 出题设置 / 自由挑战条件
@@ -11,6 +11,15 @@ export let LANG = (() => {
   const saved = LS.g('kaishi-lang', null);
   if (saved === 'zh' || saved === 'en') return saved;
   return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
+})();
+// 内容语言与界面语言正交：界面语言管文案，内容语言管释义语种（spec #79 / ticket #85）。
+// 取值按当前练习集构建期声明的 CONTENT_LANGS 校验；没存过选择时跟随界面语言
+//（界面语言本身就是受支持的内容语言时），否则落到第一可用语种。
+export let CONTENT_LANG = (() => {
+  const saved = LS.g('kaishi-content-lang', null);
+  if (saved && CONTENT_LANGS.includes(saved)) return saved;
+  const uiMatched = LANG === 'en' ? 'en' : 'zh-CN';
+  return CONTENT_LANGS.includes(uiMatched) ? uiMatched : (CONTENT_LANGS[0] || 'zh-CN');
 })();
 // 视觉风格默认开二次元；data-art 只影响表现层，与系统深色偏好正交
 export let ART = (() => {
@@ -103,6 +112,8 @@ if (loadedStats.changed) { setPart({stats: ST}); persist(); }
 export function switchDeckState(id, save = true){
   if (save) saveSession(); // 先把当前集的续玩进度落盘（启动时还没恢复会话，不能写）
   setDeckId(id);
+  // 内容语言降级：目标集不支持当前内容语言时切到第一可用语种（ADR-0013 的文档记录取舍）
+  if (!CONTENT_LANGS.includes(CONTENT_LANG)) write.contentLang(CONTENT_LANGS[0]);
   const normalized = normalizeStats(getPart().stats);
   ST = normalized.st;
   if (normalized.changed) { setPart({stats: ST}); persist(); }
@@ -246,7 +257,21 @@ export function restoreSession(){
 
 // ---- 唯一的写入口：跨模块赋值都从这里走，避免条目各自持有状态副本
 export const write = {
-  lang(v){ LANG = v; LS.s('kaishi-lang', v); },
+  lang(v){ LANG = v; LS.s('kaishi-lang', v);
+    // 内容语言还没被用户显式选择过时跟随界面语言（默认集旧行为：内容随界面走）；
+    // 显式选过之后就与界面语言解耦，各自独立切换
+    if (!LS.g('kaishi-content-lang', null)) {
+      const uiMatched = v === 'en' ? 'en' : 'zh-CN';
+      if (CONTENT_LANGS.includes(uiMatched)) CONTENT_LANG = uiMatched;
+    }
+  },
+  // 内容语言只接受当前练习集声明支持的语种；等于当前值也照写（显式选择的标记要落盘，
+  // 否则界面语言切换时会把内容语言又拖走）
+  contentLang(v){
+    if (v && CONTENT_LANGS.includes(v)) {
+      CONTENT_LANG = v; LS.s('kaishi-content-lang', v);
+    }
+  },
   art(v){ ART = v; LS.s('kaishi-art', v); },
   theme(v){ THEME = v; LS.s('kaishi-theme', v); },
   settings(v){ S = v; LS.s('kaishi-set', v); },

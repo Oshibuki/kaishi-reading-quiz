@@ -82,7 +82,7 @@ class ManifestFieldMappingTest(unittest.TestCase):
             self.assertEqual(deck[0]['r'][0]['pos'], '名')
 
     def test_unmapped_native_fields_are_kept_in_extra(self):
-        """VocabPitch/VocabDefTC/NoteID/Alt1 等未影射字段进入 extra，不再静默丢弃。"""
+        """VocabPitch/NoteID/Alt1 等未影射字段进入 extra，不再静默丢弃。"""
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             apkg_path = td / 'eggrolls.apkg'
@@ -95,10 +95,10 @@ class ManifestFieldMappingTest(unittest.TestCase):
             deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
             extra = deck[0]['r'][0]['extra']
             self.assertEqual(extra['VocabPitch'], '⓪')
-            self.assertEqual(extra['VocabDefTC'], '高中')
             self.assertEqual(extra['NoteID'], 'uuid-高校')
             self.assertIn('SentType1', extra)
             self.assertNotIn('VocabKanji', extra, '已影射字段不应重复出现在 extra')
+            self.assertNotIn('VocabDefTC', extra, '繁体释义已影射到 meaningTC，不应留在 extra')
 
 
 class ManifestSubdeckTest(unittest.TestCase):
@@ -154,12 +154,13 @@ class StructuredSenseTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
             sense = deck[0]['r'][0]
-            expected_keys = {'reading', 'meaning', 'pos', 'notes', 'example',
-                             'exampleTranslation', 'audioKey', 'frequency',
-                             'relations', 'extra'}
+            expected_keys = {'reading', 'meaning', 'meaningTC', 'pos', 'notes', 'example',
+                              'exampleTranslation', 'exampleTranslationTC', 'audioKey',
+                              'frequency', 'relations', 'extra'}
             self.assertEqual(set(sense), expected_keys)
             self.assertEqual(sense['example'], '高校を使う。')
             self.assertEqual(sense['exampleTranslation'], '用高中。')
+            self.assertEqual(sense['exampleTranslationTC'], '用高中。')
             self.assertEqual(sense['frequency'], 19)
             self.assertEqual(sense['relations'], [{
                 'headword': '高等学校', 'reading': '高等学校',
@@ -202,6 +203,62 @@ class LegacyShapeCompatibilityTest(unittest.TestCase):
             self.assertEqual(len(entry['r'][0]), 8)
             self.assertEqual(entry['r'][0], ['した', '下面', '名词', '',
                                              '<b>下</b>を見る。', '看下面。', None, 10])
+
+
+class ContentLanguageDeclarationTest(unittest.TestCase):
+    """内容语言能力声明（spec #79 / ticket #85）：清单声明支持的释义语种，
+    构建期校验声明合法、繁体声明有对应影射，声明随产物下发到运行时。"""
+
+    def test_content_languages_must_be_known_codes(self):
+        """内容语言只能是简/繁/英：未知语种要可读地失败，不静默写数据。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path)
+            text = json.loads(manifest_path.read_text(encoding='utf-8'))
+            text['capabilities']['contentLanguages'] = ['fr']
+            manifest_path.write_text(json.dumps(text, ensure_ascii=False), encoding='utf-8')
+
+            r = run_data('--manifest', manifest_path, '--out', td / 'data')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('内容语言', r.stderr)
+            self.assertNotIn('Traceback', r.stderr)
+
+    def test_declared_traditional_chinese_requires_meaningTC_mapping(self):
+        """声明支持繁体却没影射 VocabDefTC：构建期就要失败，不能等运行时显示空白。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'eggrolls.apkg'
+            make_eggrolls_apkg(apkg_path)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path, source={'apkg': str(apkg_path)},
+                           fields={'headword': ['VocabKanji'], 'reading': ['VocabFurigana'],
+                                   'meaning': ['VocabDefSC'], 'pos': ['VocabPoS'],
+                                   'notes': ['VocabPlus'], 'example': ['SentKanji1'],
+                                   'exampleTranslation': ['SentDefSC1'],
+                                   'audioKey': ['VocabAudio'], 'frequency': ['Order']})
+
+            r = run_data('--manifest', manifest_path, '--out', td / 'data')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('meaningTC', r.stderr)
+            self.assertNotIn('Traceback', r.stderr)
+
+    def test_traditional_meaning_and_translation_come_from_mapped_fields(self):
+        """繁体释义与例句译文按影映射进结构化义项：运行时才有东西可显示。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'eggrolls.apkg'
+            make_eggrolls_apkg(apkg_path)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+
+            r = run_data('--manifest', manifest_path, '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            sense = deck[0]['r'][0]
+            self.assertEqual(sense['meaningTC'], '高中', '繁体释义应来自 VocabDefTC')
+            self.assertEqual(sense['exampleTranslationTC'], '用高中。',
+                             '繁体例句译文应来自 SentDefTC1')
 
 
 def make_eggrolls_apkg(path):

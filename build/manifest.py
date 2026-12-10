@@ -20,9 +20,12 @@ REQUIRED_MAPPINGS = ('headword', 'reading', 'meaning')
 
 # 已影射的逻辑字段；其余原生字段进 extra。
 MAPPED_LOGICAL = (
-    'headword', 'reading', 'meaning', 'pos', 'notes', 'example',
-    'exampleTranslation', 'audioKey', 'frequency',
+    'headword', 'reading', 'meaning', 'meaningTC', 'pos', 'notes', 'example',
+    'exampleTranslation', 'exampleTranslationTC', 'audioKey', 'frequency',
 )
+
+# 内容语言能力声明的合法取值：简体中文 / 繁体中文 / 英文。
+CONTENT_LANGUAGES = ('zh-CN', 'zh-TW', 'en')
 
 RELATION_KINDS = {'関': 'synonym', '対': 'antonym'}
 
@@ -63,6 +66,19 @@ def load_manifest(path):
     rule = data['subdeck'].get('rule') if isinstance(data['subdeck'], dict) else None
     if rule not in ('first_tag_segment', 'card_deck', 'all'):
         raise ManifestError(f'清单的子卡组规则不受支持：{rule}：{path}')
+    # 内容语言能力声明：声明的语种必须是简/繁/英之一，且繁体声明要有繁体影射，
+    # 否则构建期就失败，不让「声明支持繁体却没数据」漂移到运行时显示空白。
+    capabilities = data['capabilities']
+    if not isinstance(capabilities, dict):
+        raise ManifestError(f'清单的 capabilities 应是对象：{path}')
+    langs = capabilities.get('contentLanguages')
+    if not isinstance(langs, list) or not langs or not all(isinstance(x, str) for x in langs):
+        raise ManifestError(f'清单的 contentLanguages 应是非空字符串数组：{path}')
+    unknown = [x for x in langs if x not in CONTENT_LANGUAGES]
+    if unknown:
+        raise ManifestError(f'清单的内容语言不受支持：{", ".join(unknown)}（可选 {", ".join(CONTENT_LANGUAGES)}）：{path}')
+    if 'zh-TW' in langs and not (fields.get('meaningTC') or []):
+        raise ManifestError(f'清单声明支持繁体中文但 fields 缺少 meaningTC 影射：{path}')
     shape = data.get('output', {}).get('senseShape', 'structured')
     if shape not in ('structured', 'tuple'):
         raise ManifestError(f'清单的义项形状不受支持：{shape}：{path}')
@@ -142,7 +158,12 @@ def _extra(fields, mapping):
 
 
 def sense_from_note(note, mapping, structured=True):
-    """按影射产出一条义项：结构化对象或兼容旧 8 元组。"""
+    """按影射产出一条义项：结构化对象或兼容旧 8 元组。
+
+    繁体字段（meaningTC / exampleTranslationTC）只在清单影射了它们时才产出：
+    没有繁体声明的卡包保持原有形状，不凭空多出空键。
+    """
+    has_tc = bool(mapping.get('meaningTC') or mapping.get('exampleTranslationTC'))
     reading = clean(_pick(note, mapping, 'reading'))
     if not structured:
         return [reading, clean(_pick(note, mapping, 'meaning')),
@@ -151,7 +172,7 @@ def sense_from_note(note, mapping, structured=True):
                 clean(_pick(note, mapping, 'exampleTranslation')),
                 _pick(note, mapping, 'audioKey') or None,
                 int(_pick(note, mapping, 'frequency', '99999') or 99999)]
-    return {
+    sense = {
         'reading': reading,
         'meaning': clean(_pick(note, mapping, 'meaning')),
         'pos': clean(_pick(note, mapping, 'pos')),
@@ -163,6 +184,10 @@ def sense_from_note(note, mapping, structured=True):
         'relations': _relations(note, mapping),
         'extra': _extra(note, mapping),
     }
+    if has_tc:
+        sense['meaningTC'] = clean(_pick(note, mapping, 'meaningTC'))
+        sense['exampleTranslationTC'] = clean(_pick(note, mapping, 'exampleTranslationTC'))
+    return sense
 
 
 def read_notes_with_subdeck(apkg_path, mapping, rule, tag_prefix=''):
