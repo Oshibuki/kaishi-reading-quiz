@@ -1,14 +1,14 @@
 // 渲染编排：整页绘制（pageHTML / draw）、导航条与统计列表的局部重绘（renderNav /
 // renderStatsList）、语言应用与读屏播报（#live region 更新）。
 // 只读状态层、文案层、视图层与调度卡只读查询；不反向依赖流程模块。
-import {$} from './util.js';
+import {$, esc} from './util.js';
 import {view, phase, chPhase, inReview, revPhase, rev, chal, total, firstOk, ST, announcedKey,
   announcedDue, liveOverride, dataError, cur, atQuiz, atAnswer, cardShown, resultShown, write, saveSession,
-  S, asCur} from './state.js';
-import {msg, fmt, NAV_KEY} from './i18n.js';
+  S, asCur, CONTENT_LANG} from './state.js';
+import {msg, fmt, NAV_KEY, contentLangs, contentLangOption} from './i18n.js';
 import {dueCount} from './fsrs.js';
 import {prefetchWord, playSeq} from './audio.js';
-import {BY_WORD, pool} from './deck.js';
+import {BY_WORD, pool, allDecks, DECK_SET_ID} from './deck.js';
 import {homeHTML, quizHTML, answerHTML, doneHTML} from './practice.js';
 import {statsHTML, statsListHTML} from './stats.js';
 import {chFormHTML, chQuizHTML, chDoneHTML, chTopHTML} from './challenge.js';
@@ -89,10 +89,38 @@ export function draw(play){
   const live = $('#live');
   if (live && text && (forced || play || key !== announcedKey)) live.textContent = text;
   write.ui({announcedKey: key, liveOverride: null, announcedDue: due});
+  renderDeckSelect();
+  renderContentLangSelect();
   renderNav();
   if (atQuiz()) { $('#in').focus(); prefetchWord(cur && cur.d); }
   if (!(chal && view === 'challenge')) saveSession();
   if (S.auto && play && atAnswer() && cardShown()) playSeq(cardShown());
+}
+
+// 练习集选择器在页面外壳里：选项来自构建期登记表，只列 ID 与显示名（无词表数据）。
+// 重绘只改选中项，不覆盖用户正在进行的切换；样本集在名字后加可本地化标记。
+export function renderDeckSelect(){
+  const sel = document.querySelector('[data-deck-select]');
+  if (!sel) return;
+  const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
+  const options = allDecks().map(d => {
+    const name = (d.name && d.name[lang]) || d.id;
+    const label = name + (d.sample ? msg('deckSample') : '');
+    return `<option value="${esc(d.id)}"${d.id === DECK_SET_ID ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+  if (sel.innerHTML !== options) sel.innerHTML = options;
+  if (sel.value !== DECK_SET_ID) sel.value = DECK_SET_ID;
+}
+
+// 内容语言选择器：选项只列当前练习集声明支持的语种（构建期 CONTENT_LANGS），
+// 请求的语种不在声明里时由状态层降级到第一可用，选择器跟着显示降级后的值。
+export function renderContentLangSelect(){
+  const sel = document.querySelector('[data-content-lang-select]');
+  if (!sel) return;
+  const options = contentLangs().map(l =>
+    `<option value="${esc(l)}"${l === CONTENT_LANG ? ' selected' : ''}>${esc(contentLangOption(l))}</option>`).join('');
+  if (sel.innerHTML !== options) sel.innerHTML = options;
+  if (sel.value !== CONTENT_LANG) sel.value = CONTENT_LANG;
 }
 
 // 导航条在页面外壳里，不进 #app：切换视图与重绘内容都不会动它，

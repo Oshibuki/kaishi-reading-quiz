@@ -2,7 +2,8 @@
 // 只依赖工具层与词表访问层；不碰界面文案、主题渲染、调度卡算法、音频、视图 HTML 与流程。
 // 读状态直接引用导出的实时绑定；所有赋值都经 write 下的入口，保证只有一个所有者。
 import {LS} from './util.js';
-import {canon, BY_WORD} from './deck.js';
+import {canon, BY_WORD, CONTENT_LANGS} from './deck.js';
+import {canonKey, deckKey, getPart, setPart, persist, setDeckId} from './deck-storage.js';
 
 // ---- 偏好：语言 / 视觉风格 / 主题 / 出题设置 / 自由挑战条件
 // 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
@@ -10,6 +11,15 @@ export let LANG = (() => {
   const saved = LS.g('kaishi-lang', null);
   if (saved === 'zh' || saved === 'en') return saved;
   return /^en\b|^en-/i.test(navigator.language || '') ? 'en' : 'zh';
+})();
+// 内容语言与界面语言正交：界面语言管文案，内容语言管释义语种（spec #79 / ticket #85）。
+// 取值按当前练习集构建期声明的 CONTENT_LANGS 校验；没存过选择时跟随界面语言
+//（界面语言本身就是受支持的内容语言时），否则落到第一可用语种。
+export let CONTENT_LANG = (() => {
+  const saved = LS.g('kaishi-content-lang', null);
+  if (saved && CONTENT_LANGS.includes(saved)) return saved;
+  const uiMatched = LANG === 'en' ? 'en' : 'zh-CN';
+  return CONTENT_LANGS.includes(uiMatched) ? uiMatched : (CONTENT_LANGS[0] || 'zh-CN');
 })();
 // 视觉风格默认开二次元；data-art 只影响表现层，与系统深色偏好正交
 export let ART = (() => {
@@ -80,7 +90,7 @@ export function normalizeStats(raw){
       rec = norm.rec;
       if (norm.stale) changed = true;
     } else { changed = true; continue; }
-    const k = canon(key);
+    const k = canonKey(key);
     if (k !== key) changed = true;
     const prev = st.w[k];
     if (prev) {
@@ -93,9 +103,30 @@ export function normalizeStats(raw){
   }
   return {st, changed};
 }
-const loadedStats = normalizeStats(LS.g('kaishi-stats', null));
+const loadedStats = normalizeStats(getPart().stats);
 export let ST = loadedStats.st;
-if (loadedStats.changed) LS.s('kaishi-stats', ST);
+if (loadedStats.changed) { setPart({stats: ST}); persist(); }
+
+// 切换练习集：存储段、累计统计与轮次状态一起换成目标集的那一份。
+// 词条身份与 canonKey 都读 deck-storage 的当前 ID，所以必须先切 ID 再读统计。
+export function switchDeckState(id, save = true){
+  if (save) saveSession(); // 先把当前集的续玩进度落盘（启动时还没恢复会话，不能写）
+  setDeckId(id);
+  // 内容语言降级：目标集不支持当前内容语言时切到第一可用语种（ADR-0013 的文档记录取舍）
+  if (!CONTENT_LANGS.includes(CONTENT_LANG)) write.contentLang(CONTENT_LANGS[0]);
+  const normalized = normalizeStats(getPart().stats);
+  ST = normalized.st;
+  if (normalized.changed) { setPart({stats: ST}); persist(); }
+  // 当前轮重置：切换练习集不把一集的题目带进另一集
+  total = 0; Q = []; cur = null; lastCard = null; lastResult = null; missed = [];
+  firstOk = 0; roundSkip = 0; roundRedo = 0;
+  phase = 'home'; view = 'practice';
+  rev = null; revPhase = null;
+  chal = null; chTimer = 0; chPhase = 'form';
+  statsQuery = ''; statsPage = 1; askClear = false;
+  announcedKey = null; announcedDue = null; liveOverride = null; dataError = null;
+  restoreSession();
+}
 
 // ---- 纯 UI 状态：搜索词、分页、清空确认与读屏播报缓存
 export const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
@@ -109,8 +140,8 @@ export let liveOverride = null;
 export let dataError = null;
 
 // ---- 状态派生查询：只读，不改变任何状态
-// 某个词头的掌握度记录（按规范词头归并）
-export const wordRec = w => ST.w[canon(w)] || emptyRec();
+// 某个词头的掌握度记录（按 (练习集ID, 规范词头) 复合身份归并）
+export const wordRec = w => ST.w[deckKey(canon(w))] || emptyRec();
 export const inReview = () => view === 'stats' && !!revPhase;
 export const atAnswer = () => inReview() ? revPhase === 'answer' : (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
 export const atQuiz = () => inReview() ? revPhase === 'quiz' : (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
@@ -140,20 +171,20 @@ export function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
 export function recordAnswer(d, ok){
   ST.n++;
   // 只有答对/答错进入 mastery；跳过与「不再出现」不写掌握度，也不动 last/streak
-  const key = canon(d.w), rec = ST.w[key] || (ST.w[key] = emptyRec());
+  const key = deckKey(canon(d.w)), rec = ST.w[key] || (ST.w[key] = emptyRec());
   if (ok) { ST.ok++; rec.ok++; rec.streak++; rec.last = 'ok'; }
   else { rec.bad++; rec.streak = 0; rec.last = 'bad'; }
-  LS.s('kaishi-stats', ST);
+  setPart({stats: ST}); persist();
 }
 // 清空只动累计统计与词条掌握度：当前题目、会话进度与设置都不受影响
 export function resetStats(){
   ST = newStats();
-  LS.s('kaishi-stats', ST);
+  setPart({stats: ST}); persist();
   askClear = false;
   statsQuery = ''; statsPage = 1;
 }
 
-// ---- 会话保存与恢复：只记词头与计数，调度卡本身仍在 kaishi-fsrs 里，不在会话里重复存。
+// ---- 会话保存与恢复：只记词头与计数，调度卡本身仍在按集存储的 fsrs 段里，不在会话里重复存。
 // 启动（boot）走到异步数据等待前先关掉保存：那一小段窗口里外部可能已经清掉存储
 // （测试的清空+刷新），晚到的保存会把旧进度又写回去。同步启动与启动后的照常保存。
 let savingEnabled = true;
@@ -161,10 +192,11 @@ export const pauseSaving = () => { savingEnabled = false; };
 export const resumeSaving = () => { savingEnabled = true; };
 export function saveSession(){
   if (!savingEnabled) return;
-  LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
+  setPart({session: {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
     Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult,
     rev: rev && {keys: rev.keys.slice(), i: rev.i, ok: rev.ok, bad: rev.bad, total: rev.total, last: rev.last, lr: rev.lr},
-    revPhase});
+    revPhase}});
+  persist();
 }
 // 刷新后能恢复的练习子页。自由挑战不持久化，挑战的子页一个都不在其中
 const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done'];
@@ -195,7 +227,7 @@ function restoreReview(s){
 }
 
 export function restoreSession(){
-  const s = LS.g('kaishi-session', null);
+  const s = getPart().session;
   if (!s) return;
   const find = w => BY_WORD.get(w);
   if (Array.isArray(s.Q)) {
@@ -225,7 +257,21 @@ export function restoreSession(){
 
 // ---- 唯一的写入口：跨模块赋值都从这里走，避免条目各自持有状态副本
 export const write = {
-  lang(v){ LANG = v; LS.s('kaishi-lang', v); },
+  lang(v){ LANG = v; LS.s('kaishi-lang', v);
+    // 内容语言还没被用户显式选择过时跟随界面语言（默认集旧行为：内容随界面走）；
+    // 显式选过之后就与界面语言解耦，各自独立切换
+    if (!LS.g('kaishi-content-lang', null)) {
+      const uiMatched = v === 'en' ? 'en' : 'zh-CN';
+      if (CONTENT_LANGS.includes(uiMatched)) CONTENT_LANG = uiMatched;
+    }
+  },
+  // 内容语言只接受当前练习集声明支持的语种；等于当前值也照写（显式选择的标记要落盘，
+  // 否则界面语言切换时会把内容语言又拖走）
+  contentLang(v){
+    if (v && CONTENT_LANGS.includes(v)) {
+      CONTENT_LANG = v; LS.s('kaishi-content-lang', v);
+    }
+  },
   art(v){ ART = v; LS.s('kaishi-art', v); },
   theme(v){ THEME = v; LS.s('kaishi-theme', v); },
   settings(v){ S = v; LS.s('kaishi-set', v); },

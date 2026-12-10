@@ -1,14 +1,20 @@
 import { test, expect } from '@playwright/test';
 import {
   cjkStrings,
+  deckKey,
+  DECK_ID,
   expectHome,
   openApp,
   readStored,
+  seedV2Part,
   setLanguage,
   settings,
   STORAGE,
   tally,
   uiStrings,
+  V2_KEY,
+  v2Session,
+  v2Stats,
   type StoredSession,
   type StoredStats,
 } from './helpers/app';
@@ -283,15 +289,15 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await expectChallengeDone(page);
 
     await expect(tally(page)).toHaveText('累计 2 题 · 正确率 50%');
-    const stats = await readStored<StoredStats>(page, STORAGE.stats);
+    const stats = await v2Stats(page);
     expect(stats).toMatchObject({ n: 2, ok: 1 });
-    expect(stats?.w[okWord], '答对的词条应记入掌握度').toEqual({
+    expect(stats?.w[deckKey(okWord)], '答对的词条应记入掌握度').toEqual({
       ok: 1,
       bad: 0,
       last: 'ok',
       streak: 1,
     });
-    expect(stats?.w[badWord], '答错的词条应记入掌握度').toEqual({
+    expect(stats?.w[deckKey(badWord)], '答错的词条应记入掌握度').toEqual({
       ok: 0,
       bad: 1,
       last: 'bad',
@@ -335,7 +341,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await submitAnswer(page, 's');
     await nextCard(page);
 
-    const saved = await readStored<StoredSession>(page, STORAGE.session);
+    const saved = await v2Session(page);
     expect(
       saved?.Q.length,
       `挑战进行中练习作答也应写进 kaishi-session，实际剩余题数：${saved?.Q.length}`,
@@ -366,7 +372,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await startChallenge(page);
     await openStats(page);
 
-    const saved = await readStored<StoredSession>(page, STORAGE.session);
+    const saved = await v2Session(page);
     expect(
       saved?.view,
       `挑战进行中切视图也要把当前视图落盘，实际 kaishi-session.view：${saved?.view}`,
@@ -393,18 +399,15 @@ test.describe('自由挑战：统计与续玩会话', () => {
       last: null,
       lr: null,
     };
-    await page.evaluate(
-      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
-      [STORAGE.session, seeded] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: seeded });
     await reloadApp(page);
 
-    const before = await readStored<StoredSession>(page, STORAGE.session);
+    const before = await v2Session(page);
     await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
 
     await startChallenge(page);
     // 挑战期间的一个快照：此后挑战不再写会话，结束时应当一字不差
-    const during = await readStored<StoredSession>(page, STORAGE.session);
+    const during = await v2Session(page);
     expect(
       { Q: during?.Q, total: during?.total, firstOk: during?.firstOk },
       '进挑战视图不应动到已有的续玩进度',
@@ -415,7 +418,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await challengeAnswerWrong(page);
     await endChallenge(page);
 
-    expect(await readStored<StoredSession>(page, STORAGE.session), '挑战不应改写续玩会话').toEqual(
+    expect(await v2Session(page), '挑战不应改写续玩会话').toEqual(
       during,
     );
   });
@@ -436,48 +439,43 @@ test.describe('自由挑战：统计与续玩会话', () => {
       last: null,
       lr: null,
     };
+    await seedV2Part(page, { stats: null, fsrs: null, session: seeded });
     await page.evaluate(
-      ([session, chal]) => {
-        localStorage.setItem(session[0], JSON.stringify(session[1]));
-        localStorage.setItem(chal[0], JSON.stringify(chal[1]));
-      },
-      [
-        [STORAGE.session, seeded],
-        [STORAGE.challenge, challenge({ countN: 200, timeOn: true, timeSec: 3 })],
-      ] as const,
+      ([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
+      [STORAGE.challenge, challenge({ countN: 200, timeOn: true, timeSec: 3 })] as const,
     );
     await reloadApp(page);
     await expect(resumeLabel(page)).toContainText('继续上一轮 · 已完成 2 / 4');
-    const beforeChallenge = await readStored<StoredSession>(page, STORAGE.session);
+    const beforeChallenge = await v2Session(page);
 
     await startChallenge(page);
     // 进挑战视图只会把「当前视图」记成 challenge（刷新后回到条件表单要用它），
     // 轮次进度本身不动；挑战跑起来后会话只剩 `view` 会随导航更新
-    expect(await readStored<StoredSession>(page, STORAGE.session), '进挑战视图不该动轮次进度').toMatchObject({
+    expect(await v2Session(page), '进挑战视图不该动轮次进度').toMatchObject({
       view: 'challenge',
       phase: beforeChallenge?.phase,
       total: beforeChallenge?.total,
       firstOk: beforeChallenge?.firstOk,
       Q: beforeChallenge?.Q,
     });
-    const baseline = await readStored<StoredSession>(page, STORAGE.session);
+    const baseline = await v2Session(page);
 
     await challengeAnswerCorrectly(page);
-    expect(await readStored(page, STORAGE.session), '挑战答题不该改写会话').toEqual(baseline);
+    expect(await v2Session(page), '挑战答题不该改写会话').toEqual(baseline);
 
     // 切到统计会记下「当前视图」（刷新要回到统计），轮次进度仍然一字不动
     await gotoView(page, 'stats');
     await expectStats(page);
     const inStats = { ...baseline, view: 'stats' };
-    expect(await readStored(page, STORAGE.session), '挑战中切到统计只该更新当前视图').toEqual(inStats);
+    expect(await v2Session(page), '挑战中切到统计只该更新当前视图').toEqual(inStats);
 
     // 停在统计视图等计时到点，挑战在后台结算
     await page.waitForTimeout(3500);
-    expect(await readStored(page, STORAGE.session), '到点结算不该改写会话').toEqual(inStats);
+    expect(await v2Session(page), '到点结算不该改写会话').toEqual(inStats);
 
     await gotoView(page, 'challenge');
     await expectChallengeDone(page);
-    expect(await readStored(page, STORAGE.session), '看到结算页也不该改写会话').toEqual(inStats);
+    expect(await v2Session(page), '看到结算页也不该改写会话').toEqual(inStats);
   });
 
   test('挑战中进统计视图后时间到时，切回「自由挑战」仍看到本次结算', async ({ page }) => {
@@ -515,10 +513,7 @@ test.describe('自由挑战：统计与续玩会话', () => {
       last: null,
       lr: null,
     } as unknown as StoredSession;
-    await page.evaluate(
-      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
-      [STORAGE.session, seeded] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: seeded });
     await reloadApp(page);
 
     await expectStats(page);
@@ -527,10 +522,13 @@ test.describe('自由挑战：统计与续玩会话', () => {
     await expect(page.locator('#ch-done'), '刷新后没有挑战可回，不应显示挑战结算页').toHaveCount(0);
 
     // 直接以挑战页面作为恢复目标时也不应崩：挑战不持久化，回首页
-    await page.evaluate((key) => {
-      const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
-      localStorage.setItem(key, JSON.stringify({ ...raw, phase: 'chdone' }));
-    }, STORAGE.session);
+    await page.evaluate(([key, deckId]) => {
+      const v2 = JSON.parse(localStorage.getItem(key) ?? '{}');
+      const part = v2.byDeck?.[deckId] ?? {};
+      part.session = { ...(part.session ?? {}), phase: 'chdone' };
+      v2.byDeck = { ...v2.byDeck, [deckId]: part };
+      localStorage.setItem(key, JSON.stringify(v2));
+    }, [V2_KEY, DECK_ID] as const);
     await reloadApp(page);
     await expectHome(page);
   });

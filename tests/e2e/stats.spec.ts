@@ -8,6 +8,11 @@ import {
   uiStrings,
   cjkStrings,
   STORAGE,
+  DECK_ID,
+  deckKey,
+  seedV2Part,
+  v2Session,
+  v2Stats,
   type StoredSession,
   type StoredStats,
   type WordStats,
@@ -229,11 +234,8 @@ test.describe('统计页的词条列表', () => {
     const words = await deckWords(page, 60);
     // 每个词的作答次数不同，排序才有确定的顺序
     const w: Record<string, { ok: number; bad: number }> = {};
-    words.forEach((word, i) => { w[word] = { ok: i + 1, bad: 0 }; });
-    await page.evaluate(
-      ([key, stats]) => localStorage.setItem(key, JSON.stringify(stats)),
-      [STORAGE.stats, { v: 2, n: 0, ok: 0, w }] as const,
-    );
+    words.forEach((word, i) => { w[deckKey(word)] = { ok: i + 1, bad: 0 }; });
+    await seedV2Part(page, { stats: { v: 2, n: 0, ok: 0, w }, fsrs: null, session: null });
     await reloadApp(page);
     await openStats(page);
 
@@ -311,21 +313,21 @@ test.describe('统计的存储结构', () => {
       },
     });
 
-    const stored = await readStored<StoredStats>(page, STORAGE.stats);
+    const stored = await v2Stats(page);
     expect(stored, '迁移后应保留累计题数与答对数').toMatchObject({ n: 12, ok: 7 });
-    expect(stored?.w['私'], '旧的数字应变成答对次数，历史不丢').toEqual({
+    expect(stored?.w[deckKey('私')], '旧的数字应变成答对次数，历史不丢').toEqual({
       ok: 5,
       bad: 0,
       last: null,
       streak: 0,
     });
-    expect(stored?.w['連れてくる'], '异形词应归并到规范词头').toEqual({
+    expect(stored?.w[deckKey('連れてくる')], '异形词应归并到规范词头').toEqual({
       ok: 2,
       bad: 0,
       last: null,
       streak: 0,
     });
-    expect(stored?.w['連れて来る'], '归并后不应留下异形词的键').toBeUndefined();
+    expect(stored?.w[deckKey('連れて来る')], '归并后不应留下异形词的键').toBeUndefined();
 
     await openStats(page);
     expect(await statsNumbers(page)).toMatchObject({
@@ -338,7 +340,7 @@ test.describe('统计的存储结构', () => {
 
     // 迁移只做一次：刷新后仍是同一份数据
     await reloadApp(page);
-    expect(await readStored<StoredStats>(page, STORAGE.stats)).toEqual(stored);
+    expect(await v2Stats(page)).toEqual(stored);
   });
 
   test('v2 记录缺少 last/streak 时补齐缺省值，已有值不动且迁移只写一次', async ({ page }) => {
@@ -355,14 +357,14 @@ test.describe('统计的存储结构', () => {
       },
     });
 
-    const stored = await readStored<StoredStats>(page, STORAGE.stats);
-    expect(stored?.w['私'], '缺失的最近结果与连续答对应补成未知与 0').toEqual({
+    const stored = await v2Stats(page);
+    expect(stored?.w[deckKey('私')], '缺失的最近结果与连续答对应补成未知与 0').toEqual({
       ok: 2,
       bad: 1,
       last: null,
       streak: 0,
     });
-    expect(stored?.w['学校'], '已有掌握度的记录不应被重置').toEqual({
+    expect(stored?.w[deckKey('学校')], '已有掌握度的记录不应被重置').toEqual({
       ok: 1,
       bad: 1,
       last: 'ok',
@@ -371,7 +373,7 @@ test.describe('统计的存储结构', () => {
 
     // 幂等：补齐后再刷新，存储内容也不再变化
     await reloadApp(page);
-    expect(await readStored<StoredStats>(page, STORAGE.stats), '补齐缺省值只应写一次').toEqual(stored);
+    expect(await v2Stats(page), '补齐缺省值只应写一次').toEqual(stored);
   });
 });
 
@@ -449,10 +451,7 @@ test.describe('旧的统计返回目的地', () => {
       last: null,
       lr: null,
     } as unknown as StoredSession;
-    await page.evaluate(
-      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
-      [STORAGE.session, legacy] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: legacy });
 
     await reloadApp(page);
     await expectQuiz(page);
@@ -466,7 +465,7 @@ test.describe('旧的统计返回目的地', () => {
     // 带着 from 也不会把人带去统计视图：练习视图照旧
     await expect(page.locator('#stats'), '旧会话的 from 不该把人带进统计视图').toHaveCount(0);
     expect(
-      await readStored<StoredSession>(page, STORAGE.session),
+      await v2Session(page),
       '重新写下的会话里不再有 from 字段',
     ).not.toHaveProperty('from');
   });
@@ -520,14 +519,19 @@ test.describe('词条掌握度', () => {
     await startRound(page);
     const word = await currentHeadword(page);
 
-    // 预置一条已有掌握度记录，再跳过这个词
+    // 预置一条已有掌握度记录，再跳过这个词（直接写按集存储：迁移早已跑过）
     await page.evaluate(
-      ([key, w]) =>
-        localStorage.setItem(
-          key,
-          JSON.stringify({ v: 2, n: 4, ok: 3, w: { [w]: { ok: 3, bad: 1, last: 'bad', streak: 0 } } }),
-        ),
-      [STORAGE.stats, word] as const,
+      ([deckId, w]) => {
+        const v2 = JSON.parse(localStorage.getItem('kaishi-v2') ?? '{}');
+        const deck = v2.byDeck?.[deckId] ?? {};
+        deck.stats = {
+          v: 2, n: 4, ok: 3,
+          w: { [`${deckId}\x1f${w}`]: { ok: 3, bad: 1, last: 'bad', streak: 0 } },
+        };
+        v2.byDeck = { ...v2.byDeck, [deckId]: deck };
+        localStorage.setItem('kaishi-v2', JSON.stringify(v2));
+      },
+      [DECK_ID, word] as const,
     );
     await reloadApp(page);
     await expectQuiz(page);
@@ -574,12 +578,9 @@ test.describe('统计页的掌握度表格', () => {
     const words = await deckWords(page, 60);
     const w: Record<string, WordStats> = {};
     words.forEach((word, i) => {
-      w[word] = { ok: i + 1, bad: 0, last: 'ok', streak: i + 1 };
+      w[deckKey(word)] = { ok: i + 1, bad: 0, last: 'ok', streak: i + 1 };
     });
-    await page.evaluate(
-      ([key, stats]) => localStorage.setItem(key, JSON.stringify(stats)),
-      [STORAGE.stats, { v: 2, n: 0, ok: 0, w }] as const,
-    );
+    await seedV2Part(page, { stats: { v: 2, n: 0, ok: 0, w }, fsrs: null, session: null });
     await reloadApp(page);
     await openStats(page);
 
@@ -671,7 +672,7 @@ test.describe('清空统计', () => {
     await openStats(page);
     const numbersBefore = await statsNumbers(page);
     const rowsBefore = await masteryRows(page);
-    const storedBefore = await readStored<StoredStats>(page, STORAGE.stats);
+    const storedBefore = await v2Stats(page);
 
     // 第一下只是要求确认：统计这时还没被清掉
     await askClearStats(page);
@@ -682,7 +683,7 @@ test.describe('清空统计', () => {
     await expect(clearConfirmButton(page), '取消后确认区应消失').toHaveCount(0);
     expect(await statsNumbers(page), '取消后累计不变').toEqual(numbersBefore);
     expect(await masteryRows(page), '取消后掌握度不变').toEqual(rowsBefore);
-    expect(await readStored<StoredStats>(page, STORAGE.stats), '取消后存储不变').toEqual(storedBefore);
+    expect(await v2Stats(page), '取消后存储不变').toEqual(storedBefore);
   });
 
   test('确认后清空累计与掌握度，不影响当前会话、当前题目与设置', async ({ page }) => {
@@ -694,7 +695,7 @@ test.describe('清空统计', () => {
     await goHome(page);
 
     await openStats(page);
-    const sessionBefore = await readStored<StoredSession>(page, STORAGE.session);
+    const sessionBefore = await v2Session(page);
     expect(sessionBefore?.Q.length, '此时会话里应还剩两题').toBe(2);
 
     await clearStats(page);
@@ -706,7 +707,7 @@ test.describe('清空统计', () => {
     });
     expect(await masteryRows(page), '清空后不应留下词条掌握度').toEqual([]);
     await expect(page.getByText('还没有统计数据。')).toBeVisible();
-    expect(await readStored<StoredStats>(page, STORAGE.stats), '存储里只留空的统计结构').toEqual({
+    expect(await v2Stats(page), '存储里只留空的统计结构').toEqual({
       v: 2,
       n: 0,
       ok: 0,
@@ -714,7 +715,7 @@ test.describe('清空统计', () => {
     });
 
     // 清空只动统计：会话与设置原封不动
-    expect(await readStored<StoredSession>(page, STORAGE.session), '清空统计不应改动会话').toEqual(
+    expect(await v2Session(page), '清空统计不应改动会话').toEqual(
       sessionBefore,
     );
     expect(await readStored(page, STORAGE.settings), '清空统计不应改动设置').toEqual(
@@ -758,17 +759,21 @@ test.describe('掌握度表格的数据规模', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
 
     // 用词表铺满 1476 条掌握度（DECK 是测试夹具，见 helpers/quiz.ts）
-    const total = await page.evaluate(async (key) => {
+    const total = await page.evaluate(async (deckId) => {
       const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
         DECK: { w: string }[];
       };
       const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
       DECK.forEach((entry, i) => {
-        w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
+        w[`${deckId}\x1f${entry.w}`] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
       });
-      localStorage.setItem(key, JSON.stringify({ v: 2, n: 0, ok: 0, w }));
+      const v2 = JSON.parse(localStorage.getItem('kaishi-v2') ?? '{}');
+      const deck = v2.byDeck?.[deckId] ?? {};
+      deck.stats = { v: 2, n: 0, ok: 0, w };
+      v2.byDeck = { ...v2.byDeck, [deckId]: deck };
+      localStorage.setItem('kaishi-v2', JSON.stringify(v2));
       return DECK.length;
-    }, STORAGE.stats);
+    }, DECK_ID);
     expect(total, '构建产物应包含 1476 个词条').toBe(1476);
 
     await reloadApp(page);

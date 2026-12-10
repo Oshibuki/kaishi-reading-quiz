@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, expectHome, settings, STORAGE, readStored, tally, type StoredSession, type StoredStats } from './helpers/app';
+import { openApp, expectHome, settings, STORAGE, deckKey, tally, v2Stats, v2Session, type StoredSession, type StoredStats } from './helpers/app';
 import {
   acceptedReadings,
   correctReadingsLine,
@@ -27,7 +27,7 @@ test.describe('开始一轮与答对', () => {
     await expect(page.locator('h2.head[lang="ja"]')).toHaveText(/\S+/);
     expect(await progress(page)).toEqual({ done: 0, total: 10, remaining: 10 });
 
-    const session = await readStored<StoredSession>(page, STORAGE.session);
+    const session = await v2Session(page);
     expect(session?.phase).toBe('quiz');
     expect(session?.total).toBe(10);
     expect(session?.Q).toHaveLength(10);
@@ -49,9 +49,9 @@ test.describe('开始一轮与答对', () => {
     await expect(page.locator('.mean').first()).not.toBeEmpty();
 
     await expect(tally(page)).toHaveText('累计 1 题 · 正确率 100%');
-    const stats = await readStored<StoredStats>(page, STORAGE.stats);
+    const stats = await v2Stats(page);
     expect(stats).toMatchObject({ n: 1, ok: 1 });
-    expect(stats?.w[word], '词条掌握度按规范词头记录答对与最近结果').toEqual({
+    expect(stats?.w[deckKey(word)], '词条掌握度按复合身份记录答对与最近结果').toEqual({
       ok: 1,
       bad: 0,
       last: 'ok',

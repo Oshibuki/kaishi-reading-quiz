@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openApp, settings, STORAGE, type Art } from './helpers/app';
+import { deckKey, openApp, seedV2Part, settings, STORAGE, type Art } from './helpers/app';
 import { gotoView } from './helpers/nav';
 import { openStats } from './helpers/stats';
 import {
@@ -33,10 +33,7 @@ async function openReview(
   });
   const words = await deckWords(page, cards);
   const seeded = Object.fromEntries(words.map((w) => [w, fsrsCard()]));
-  await page.evaluate(
-    ({ key, value }) => localStorage.setItem(key, value),
-    { key: STORAGE.fsrs, value: JSON.stringify(fsrsWith(seeded)) },
-  );
+  await seedV2Part(page, { stats: null, fsrs: fsrsWith(seeded), session: null });
   await reloadApp(page);
   await openStats(page);
   await startReview(page);
@@ -195,9 +192,9 @@ test.describe('复习差异文案按契约 §2.5 可见且不改外观', () => {
   test('文案改动不影响复习调度：答对推后 due 且待复习数减一', async ({ page }) => {
     await openReview(page, 'anime-light', 'light', 'light', 390, 1);
     const word = await currentHeadword(page);
-    const before = (await storedCards(page))![word];
+    const before = (await storedCards(page))![deckKey(word)];
     await submitAnswer(page, (await deckEntry(page, word)).a[0]);
-    const after = (await storedCards(page))![word];
+    const after = (await storedCards(page))![deckKey(word)];
     expect(dueMs(after), `答对后 due 应推后，原 ${dueMs(before)}、现 ${dueMs(after)}`).toBeGreaterThan(dueMs(before));
     await nextCard(page);
     await reviewBack(page);

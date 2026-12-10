@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, settings, STORAGE } from './helpers/app';
+import { deckKey, openApp, seedV2Part, settings, STORAGE } from './helpers/app';
 import { trackRequests, settled } from './helpers/request-tracking';
 import { act, startRound, submitAnswer, WRONG_READING } from './helpers/quiz';
 import { gotoView } from './helpers/nav';
@@ -50,11 +50,9 @@ test.describe('首屏只加载轻量词表索引', () => {
     const words = index.DECK_INDEX.filter(([w]) => /[\u3400-\u9fff\uf900-\ufaff]/.test(w))
       .slice(0, 55).map(([w]) => w);
     const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
-    for (const word of words) w[word] = { ok: 1, bad: 0, last: 'ok', streak: 1 };
-    // 测试里不裸写存储键：统一走 STORAGE.stats（见 helpers/app.ts），键作为参数传给浏览器上下文
-    await page.evaluate(([key, entry]) => {
-      localStorage.setItem(key, JSON.stringify(entry));
-    }, [STORAGE.stats, { v: 2, n: words.length, ok: words.length, w }] as const);
+    for (const word of words) w[deckKey(word)] = { ok: 1, bad: 0, last: 'ok', streak: 1 };
+    // 测试里不裸写存储键：统一走 seedV2Part（见 helpers/app.ts）
+    await seedV2Part(page, { stats: { v: 2, n: words.length, ok: words.length, w }, fsrs: null, session: null });
     await page.reload({ waitUntil: 'load' });
     await settled(page);
     await gotoView(page, 'stats');

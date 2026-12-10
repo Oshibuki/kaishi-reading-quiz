@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, expectHome, settings, STORAGE, readStored, type StoredSession } from './helpers/app';
+import { openApp, expectHome, seedV2Part, settings, STORAGE, v2Session, v2Stats, type StoredSession } from './helpers/app';
 import {
   acceptedReadings,
   answerCorrectly,
@@ -100,10 +100,7 @@ test.describe('结算与继续上一轮', () => {
       last: null,
       lr: null,
     };
-    await page.evaluate(
-      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
-      [STORAGE.session, session] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: session });
     await reloadApp(page);
 
     await expectHome(page);
@@ -139,10 +136,10 @@ test.describe('结算与继续上一轮', () => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     await startRound(page);
 
-    const session = await readStored<StoredSession>(page, STORAGE.session);
+    const session = await v2Session(page);
     expect(session?.Q).toHaveLength(10);
     expect(session?.Q.every(([w]) => typeof w === 'string' && w.length > 0)).toBe(true);
     expect(session?.missed).toEqual([]);
-    expect(await readStored(page, STORAGE.stats)).toBeNull();
+    expect(await v2Stats(page), '作答前累计统计还没写过').toBeNull();
   });
 });

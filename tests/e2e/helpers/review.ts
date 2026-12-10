@@ -1,7 +1,10 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { readStored, STORAGE } from './app';
+import {v2Fsrs, type StoredCard, type StoredFsrs} from './app';
 import { expectQuiz } from './quiz';
 import { expectStats } from './stats';
+
+// 调度卡类型已随 kaishi-v2 迁移到 helpers/app.ts，这里转出保持既有导入不变
+export type { StoredCard, StoredFsrs };
 
 /**
  * 错词复习的对外契约：
@@ -17,24 +20,6 @@ import { expectStats } from './stats';
  * 用例只断言这些外部行为，不读页面内部的卡片变量。
  */
 
-/** `kaishi-fsrs` 里的一张调度卡（日期为 epoch 毫秒；读取兼容 ISO 字符串的是页面）。 */
-export type StoredCard = {
-  due: number | string;
-  stability: number;
-  difficulty: number;
-  elapsed_days: number;
-  scheduled_days: number;
-  learning_steps: number;
-  reps: number;
-  lapses: number;
-  state: number;
-  last_review: number | string | null;
-};
-
-export type StoredFsrs = {
-  v: number;
-  cards: Record<string, StoredCard>;
-};
 
 /** 空卡表：还没有任何错词时的调度状态。 */
 export const EMPTY_FSRS: StoredFsrs = { v: 1, cards: {} };
@@ -69,9 +54,9 @@ export async function dueCount(page: Page): Promise<number> {
   return Number(text);
 }
 
-/** 读取整个调度状态；没有这条键时为 null。 */
+/** 读取默认练习集的整个调度状态（kaishi-v2 的 byDeck）；没有这条键时为 null。 */
 export async function storedFsrs(page: Page): Promise<StoredFsrs | null> {
-  return readStored<StoredFsrs>(page, STORAGE.fsrs);
+  return v2Fsrs(page);
 }
 
 /** 调度状态里的卡，按词头索引；没有建过卡时为 null。 */

@@ -2,8 +2,8 @@
 // 只读状态、词表、文案与调度卡；不反向依赖渲染或流程模块。
 // 挑战顶部 HTML 由本模块导出，渲染层把它作为参数注入判定页（practice.answerHTML）。
 import {mmss, esc} from './util.js';
-import {LANG, CH, CH_TIMES, CH_ACCS, chReady, chAccuracy, chal, cur, view, chPhase} from './state.js';
-import {msg, fmt, countText, DASH, senseEn, headText} from './i18n.js';
+import {LANG, CONTENT_LANG, CH, CH_TIMES, CH_ACCS, chReady, chAccuracy, chal, cur, view, chPhase} from './state.js';
+import {msg, fmt, countText, DASH, senseMeaning, headText} from './i18n.js';
 import {pool} from './deck.js';
 import {answerFieldsHTML} from './practice.js';
 
@@ -68,7 +68,7 @@ export function chDoneHTML(){
   const acc = chal.total ? chAccuracy() + '%' : DASH;
   const card = (k, v, label) => `<li class="card"><b data-chal="${k}">${v}</b><span>${label}</span></li>`;
   const list = chal.missed.map(d => {
-    const meaning = en ? ((senseEn(d, 0) || {}).meaning || DASH) : d.r[0][1];
+    const meaning = CONTENT_LANG === 'en' ? (senseMeaning(d, 0) || DASH) : senseMeaning(d, 0);
     return `<li><span lang="ja">${headText(d)}</span>${gap}<span lang="ja">${d.a.join('・')}</span>${gap}<span class="meta">${meaning}</span></li>`;
   }).join('');
   return `<section id="ch-done">

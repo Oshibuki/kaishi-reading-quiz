@@ -4,18 +4,19 @@ import {$, esc} from './util.js';
 import {ST, statsQuery, statsPage, STATS_PAGE, askClear, chal, total, firstOk, roundSkip, roundRedo,
   write} from './state.js';
 import {BY_WORD} from './deck.js';
+import {wordOf} from './deck-storage.js';
 import {dueKeys, dueCount, allCards, RAGroups} from './fsrs.js';
 import {msg, fmt, countText, DASH} from './i18n.js';
 
-// 列表只依赖统计键：词头按规范词头显示，作答次数多的在前，同次数按词频
+// 列表只依赖统计键：词头按规范词头显示（复合身份拆出词头），作答次数多的在前，同次数按词频
 function statsRows(){
   const q = statsQuery.trim().toLowerCase();
   const rows = [];
   for (const key of Object.keys(ST.w)) {
-    const rec = ST.w[key], d = BY_WORD.get(key), n = rec.ok + rec.bad;
+    const rec = ST.w[key], w = wordOf(key), d = BY_WORD.get(w), n = rec.ok + rec.bad;
     if (!n) continue;
-    if (q && !(key.toLowerCase().includes(q) || (d && d.ew && d.ew.toLowerCase().includes(q)))) continue;
-    rows.push({w: key, n, f: d ? d.f : Infinity, ok: rec.ok, bad: rec.bad, last: rec.last, streak: rec.streak});
+    if (q && !(w.toLowerCase().includes(q) || (d && d.ew && d.ew.toLowerCase().includes(q)))) continue;
+    rows.push({w, n, f: d ? d.f : Infinity, ok: rec.ok, bad: rec.bad, last: rec.last, streak: rec.streak});
   }
   rows.sort((a, b) => (b.n - a.n) || (a.f - b.f) || (a.w < b.w ? -1 : a.w > b.w ? 1 : 0));
   return rows;
@@ -81,9 +82,9 @@ function reviewListHTML(){
   const groups = REVIEW_GROUPS.map(g => ({...g, rows: []}));
   for (const [key, card] of allCards()) {
     if (!due.has(key)) continue;
-    const d = BY_WORD.get(key);
+    const w = wordOf(key), d = BY_WORD.get(w);
     const g = groups.find(x => x.state === card.state) || groups[0];
-    g.rows.push({key, due: card.due.getTime(), f: d ? d.f : Infinity});
+    g.rows.push({key: w, due: card.due.getTime(), f: d ? d.f : Infinity});
   }
   const body = groups.map(g => {
     g.rows.sort((a, b) => (a.due - b.due) || (a.f - b.f) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));

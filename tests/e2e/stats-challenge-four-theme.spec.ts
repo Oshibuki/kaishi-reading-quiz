@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openApp, settings, STORAGE, tally, type Art } from './helpers/app';
+import { deckKey, openApp, seedV2Part, settings, STORAGE, tally, type Art } from './helpers/app';
 import { openStats, statValue, statsNumbers } from './helpers/stats';
 import { deckWords, reloadApp } from './helpers/quiz';
 import { overflowAt } from './helpers/layout';
@@ -254,10 +254,7 @@ test.describe('累计统计的可见性与复习入口', () => {
       },
     });
     const [word] = await deckWords(page, 1);
-    await page.evaluate(
-      ({ key, value }) => localStorage.setItem(key, value),
-      { key: STORAGE.fsrs, value: JSON.stringify(fsrsWith({ [word]: fsrsCard() })) },
-    );
+    await seedV2Part(page, { stats: null, fsrs: fsrsWith({ [deckKey(word)]: fsrsCard() }), session: null });
     await reloadApp(page);
     await openStats(page);
     await expect(reviewEntry(page), '统计页应保留复习入口').toBeVisible();

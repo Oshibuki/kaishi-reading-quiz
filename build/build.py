@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import apkg
+import manifest as deck_manifest
 from apkg import find_collection, read_notes_from_db
 from merge import ALIASES, attach_english, group_english
 from text import clean, js_json, read_page_data
@@ -118,6 +119,74 @@ def load_zh_apkg(apkg_path, bitrate):
 AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
 
 
+def load_from_manifest(manifest_path, subdeck=None, set_id=None):
+    """按练习集清单读取卡包，生成词条与录音字节。
+
+    先按子卡组筛掉不属于本集的笔记，再把影射录音字段里的 [sound:文件名] 解析成
+    媒体序号键；命名空间练习集（--set-id）给键加上 <set-id>/ 前缀，默认 Kaishi
+    路径不带 set_id、键形状不变。最后只保留词条真正引用的录音，让练习集的音频
+    目录与数据一一对应。
+    """
+    spec = deck_manifest.load_manifest(manifest_path)
+    source = spec['source']['apkg']
+    apkg_path = Path(source)
+    if not apkg_path.is_absolute():
+        apkg_path = spec['_dir'] / apkg_path
+    notes = deck_manifest.read_notes_with_subdeck(
+        apkg_path, spec['fields'], spec['subdeck']['rule'],
+        spec['subdeck'].get('tagPrefix', ''))
+    if subdeck is not None:
+        notes = [n for n in notes if n.get('_subdeck') == subdeck]
+    notes, audio = deck_manifest.resolve_audio(apkg_path, notes, spec['fields'])
+    deck = deck_manifest.build_deck(notes, spec)
+    if set_id is not None:
+        for e in deck:
+            for s in e['r']:
+                key = s['audioKey'] if isinstance(s, dict) else (s[6] if len(s) > 6 else None)
+                if key:
+                    namespaced = f'{set_id}/{key}'
+                    if isinstance(s, dict):
+                        s['audioKey'] = namespaced
+                    else:
+                        s[6] = namespaced
+        audio = {f'{set_id}/{key}': blob for key, blob in audio.items()}
+    used = referenced_audio_keys(deck)
+    return deck, {key: blob for key, blob in audio.items() if key in used}
+
+
+def referenced_audio_keys(deck):
+    """词条里实际引用的录音键；结构化义项与旧 8 元组都认。"""
+    keys = set()
+    for e in deck:
+        for s in e['r']:
+            key = s['audioKey'] if isinstance(s, dict) else (s[6] if len(s) > 6 else None)
+            if key:
+                keys.add(str(key))
+    return keys
+
+
+def audio_rel_path(key):
+    """录音键 → 源数据/产物里的相对路径：带命名空间的分目录，旧键保持平铺。"""
+    return f'audio/{key}.mp3'
+
+
+def write_data(deck, audio, out_dir):
+    """把词条与录音写成可提交的源数据：deck.json 与 audio/<key>.mp3（命名空间键分目录）。"""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'deck.json').write_text(dump_deck(deck), encoding='utf-8')
+    for key, blob in audio.items():
+        target = out / audio_rel_path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(blob)
+    # 清理不再出现在数据里的旧录音，让 audio/ 与数据一一对应
+    audio_dir = out / 'audio'
+    if audio_dir.exists():
+        for stale in audio_dir.rglob('*.mp3'):
+            if stale.relative_to(audio_dir).with_suffix('').as_posix() not in audio:
+                stale.unlink()
+
+
 def decode_audio(key, url):
     """把页面里的录音 data URL 还原成 mp3 字节；键同时是文件名，只接受数字。"""
     if not re.fullmatch(r'\d+', key):
@@ -125,20 +194,6 @@ def decode_audio(key, url):
     if not url.startswith(AUDIO_DATA_URL_PREFIX):
         raise ValueError(f'录音 {key} 不是 base64 编码的 mp3 data URL')
     return base64.b64decode(url[len(AUDIO_DATA_URL_PREFIX):])
-
-
-def write_data(deck, audio, out_dir):
-    """把词条与录音写成可提交的源数据：deck.json 与 audio/<key>.mp3。"""
-    out = Path(out_dir)
-    audio_dir = out / 'audio'
-    audio_dir.mkdir(parents=True, exist_ok=True)
-    (out / 'deck.json').write_text(dump_deck(deck), encoding='utf-8')
-    for key, blob in audio.items():
-        (audio_dir / f'{key}.mp3').write_bytes(blob)
-    # 清理不再出现在数据里的旧录音，让 audio/ 与数据一一对应
-    for stale in audio_dir.glob('*.mp3'):
-        if stale.stem not in audio:
-            stale.unlink()
 
 
 def dump_deck(deck):
@@ -177,11 +232,130 @@ def data_version(data_dir):
     return hashlib.sha256(raw).hexdigest()[:8]
 
 
-def deck_js(deck, version):
+DEFAULT_SET_ID = 'kaishi-1.5k'
+# 默认集的内容语言声明：英文优先（英文义项来自构建附加的 e），中文为简体。
+# 命名空间练习集按各自清单/登记表声明，没有声明时按中文包口径回退到简体。
+DEFAULT_CONTENT_LANGUAGES = ['en', 'zh-CN']
+# 每集产物前缀：默认集沿用 assets/（字节不变），命名空间练习集住 assets/decks/<id>/。
+SET_OUTPUT_PREFIX = 'assets/decks'
+SET_REGISTRY = 'decks/manifest.json'
+
+
+def read_set_registry(data_dir):
+    """读取构建期练习集登记表 data/decks/manifest.json。
+
+    返回 {id: {'audioNamespace': ..., 'path': ...}}，并校验 ID 唯一、合法、路径安全。
+    登记表不存在时返回 None，表示没有命名空间练习集（默认集仍由 data 根表示）。
+    """
+    path = Path(data_dir) / SET_REGISTRY
+    if not path.is_file():
+        return None
+    try:
+        spec = json.loads(path.read_text(encoding='utf-8'))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ValueError(f'练习集登记表不是合法 JSON：{path}：{e}')
+    if not isinstance(spec, dict) or not isinstance(spec.get('sets'), list):
+        raise ValueError(f'练习集登记表格式错误（需要 sets 数组）：{path}')
+    sets = {}
+    for entry in spec['sets']:
+        if not isinstance(entry, dict) or not isinstance(entry.get('id'), str):
+            raise ValueError(f'练习集登记表条目缺少 id：{path}')
+        set_id = entry['id']
+        err = deck_manifest.validate_set_id(set_id)
+        if err:
+            raise ValueError(err)
+        if set_id in sets:
+            raise ValueError(f'练习集 ID 重复：{set_id}')
+        namespace = entry.get('audioNamespace', set_id)
+        if namespace != set_id:
+            raise ValueError(f'音频命名空间与练习集不匹配：{set_id} / {namespace}')
+        langs = entry.get('contentLanguages')
+        if langs is None:
+            langs = ['zh-CN']   # 登记表没声明时按中文包口径：构建期声明仍是唯一入口
+        elif not isinstance(langs, list) or not langs or not all(
+                isinstance(x, str) and x in deck_manifest.CONTENT_LANGUAGES for x in langs):
+            raise ValueError(f'练习集 {set_id} 的内容语言声明不受支持：{langs}：{path}')
+        path_rel = entry.get('path', f'decks/{set_id}')
+        if Path(path_rel).name != set_id or '..' in Path(path_rel).parts:
+            raise ValueError(f'练习集数据路径与 ID 不匹配：{set_id} / {path_rel}')
+        sets[set_id] = {'audioNamespace': namespace, 'path': path_rel,
+                        'name': entry.get('name'), 'sample': bool(entry.get('sample')),
+                        'contentLanguages': list(langs)}
+    return sets
+
+
+def register_set(data_dir, set_id, content_languages=None):
+    """把本次 --set-id 导入登记到 data/decks/manifest.json（重复 ID 直接失败）。
+
+    内容语言声明随本次导入的清单一并登记：site 构建据此把声明烘进该集产物。
+    """
+    data = Path(data_dir)
+    path = data / SET_REGISTRY
+    spec = {'version': 1, 'sets': []}
+    if path.is_file():
+        spec = json.loads(path.read_text(encoding='utf-8'))
+    sets = read_set_registry(data) or {}
+    if set_id in sets:
+        sys.exit(f'练习集 ID 重复：{set_id}')
+    entry = {'id': set_id, 'path': f'decks/{set_id}', 'audioNamespace': set_id}
+    if content_languages:
+        entry['contentLanguages'] = list(content_languages)
+    spec.setdefault('sets', []).append(entry)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+def audio_keys(deck):
+    """一套数据里实际引用的录音键（结构化义项与旧 8 元组都认）。"""
+    keys = set()
+    for e in deck:
+        for s in e.get('r') or []:
+            key = s['audioKey'] if isinstance(s, dict) else (s[6] if len(s) > 6 else None)
+            if key:
+                keys.add(str(key))
+    return keys
+
+
+def check_set_namespace(set_id, deck, audio_rels, registry):
+    """校验练习集 ID 已知、录音键命名空间与集合目录一致；任一错配都让构建失败。"""
+    if not set_id:
+        return
+    if set_id not in (registry or {}):
+        raise ValueError(f'练习集 ID 不在清单中：{set_id}')
+    prefix = set_id + '/'
+    for key in audio_keys(deck):
+        if not str(key).startswith(prefix):
+            raise ValueError(f'音频命名空间与练习集不匹配：{key}（应为 {set_id}/… ）')
+    for rel in audio_rels:
+        name = rel.rsplit('audio/', 1)[-1]
+        if not name.startswith(prefix):
+            raise ValueError(f'音频命名空间与练习集不匹配：{rel}（应为 {set_id}/… ）')
+
+
+def deck_js(deck, version, set_id=None, content_languages=None):
     """全量词表模块：DECK / ALIASES 与数据版本号。判定页与回退路径按需加载它。"""
-    return (f'export const DECK_VERSION={js_json(version)};\n'
-            f'export const DECK={js_json(deck)};\n'
+    header = f'export const DECK_VERSION={js_json(version)};\n'
+    if set_id:
+        header += f'export const DECK_SET_ID={js_json(set_id)};\n'
+    header += f'export const CONTENT_LANGUAGES={js_json(content_languages or DEFAULT_CONTENT_LANGUAGES)};\n'
+    return (header + f'export const DECK={js_json(deck)};\n'
             f'export const ALIASES={js_json(ALIASES)};\n')
+
+
+def sense_audio_key(sense):
+    """旧 8 元组与结构化义项都认的首义项录音键。"""
+    if isinstance(sense, dict):
+        return sense.get('audioKey')
+    return sense[6] if len(sense) > 6 else None
+
+
+def first_sense_reading(senses):
+    """从分片的「义项数组」里取首义项读音：旧 8 元组取第 0 项，
+    结构化义项取 reading 字段（再按同样的分隔符逐字比对）。"""
+    sense = senses[0] if isinstance(senses, list) and senses else senses
+    if isinstance(sense, dict):
+        return sense.get('reading') or ''
+    return sense[0] if sense else ''
 
 
 def deck_index_rows(deck):
@@ -192,18 +366,24 @@ def deck_index_rows(deck):
     rows = []
     for d in deck:
         ew = d.get('ew')
-        key = d['r'][0][6] if d.get('r') else None
+        key = sense_audio_key(d['r'][0]) if d.get('r') else None
         rows.append([d['w'], d['a'], d['f'], ew if ew and ew != d['w'] else '', key])
     return rows
 
 
-def deck_index_js(deck, version):
+def deck_index_js(deck, version, set_id=None, audio_namespace=None, content_languages=None):
     """轻量词表索引模块：首页、统计、待复习清单与开始一轮只依赖它，首屏不再下载全量词表。
 
     ALIASES 一并放在索引里：规范词头归并只此一份，且只有一条别名，体积可忽略。
+    命名空间练习集额外导出 ID 与录音命名空间，供运行时按集解析音频 URL；
+    每集都导出内容语言声明 CONTENT_LANGUAGES：运行时据此只显示该集支持的语种。
     """
-    return (f'export const DECK_VERSION={js_json(version)};\n'
-            f'export const ALIASES={js_json(ALIASES)};\n'
+    header = f'export const DECK_VERSION={js_json(version)};\n'
+    if set_id:
+        header += (f'export const DECK_SET_ID={js_json(set_id)};\n'
+                   f'export const AUDIO_NAMESPACE={js_json(audio_namespace or set_id)};\n')
+    header += f'export const CONTENT_LANGUAGES={js_json(content_languages or DEFAULT_CONTENT_LANGUAGES)};\n'
+    return (header + f'export const ALIASES={js_json(ALIASES)};\n'
             f'export const DECK_INDEX={js_json(deck_index_rows(deck))};\n')
 
 
@@ -261,7 +441,7 @@ def check_data_consistency(deck, index_rows, slices):
             raise ValueError(f'第 {n} 片首词义项与索引不对齐')
         # 逐字比对首义项读音与索引受容读音；多读音用同样的分隔符拆开，
         # 只比首字符无法发现「なに」被写成「なん」这类漂移
-        first_readings = re.split(r'[・／/、，,]', rows[0][0][0][0])
+        first_readings = re.split(r'[・／/、，,]', first_sense_reading(rows[0][0]))
         if first_readings != index_rows[n * SLICE_SIZE][1]:
             raise ValueError(f'第 {n} 片首词读音与索引不对齐')
 
@@ -270,7 +450,7 @@ def check_data_consistency(deck, index_rows, slices):
 # 层号即依赖方向的约束：只能从高层 import 低层（或同层），反向即违规。
 MODULE_LAYERS = {
     'util.js': 0, 'kana.js': 0,
-    'deck.js': 1,
+    'deck.js': 1, 'deck-storage.js': 1,
     'state.js': 2,
     'i18n.js': 3, 'theme.js': 3, 'fsrs.js': 3, 'audio.js': 3,
     'practice.js': 4, 'stats.js': 4, 'challenge.js': 4,
@@ -378,6 +558,7 @@ def site_outputs(data_dir):
 
     读输入与模块图校验都放在动输出目录之前：缺文件、入口残留占位符、
     模块目录为空、依赖方向违规或存在环等错误都不会留下半成品。
+    默认集产物路径逐字节不变；命名空间练习集另写 assets/decks/<id>/。
     """
     data = Path(data_dir)
     shell = (HERE / 'index.html').read_text(encoding='utf-8')
@@ -390,37 +571,170 @@ def site_outputs(data_dir):
     if not modules:
         raise ValueError(f'缺少模块目录：{MODULES_SOURCE}')
     page = site_page(shell)
-    deck = json.loads((data / 'deck.json').read_text(encoding='utf-8'))
-    audio = sorted(p.name for p in (data / 'audio').glob('*.mp3'))
     fsrs = FSRS_SOURCE.read_bytes()
-    version = data_version(data)
+    registry = read_set_registry(data)
+    registry_path = data / SET_REGISTRY
+    registry_blob = registry_path.read_bytes() if registry_path.is_file() else None
 
     files = {
         'index.html': page.encode('utf-8'),
         'assets/app.css': css.encode('utf-8'),
         'assets/app.js': app.encode('utf-8'),
-        'assets/deck-index.js': deck_index_js(deck, version).encode('utf-8'),
-        'assets/deck.js': deck_js(deck, version).encode('utf-8'),
         f'assets/vendor/{FSRS_SOURCE.name}': fsrs,
     }
     for module in modules:
         files[f'{MODULES_TARGET}/{module.name}'] = module.read_bytes()
-    # 词条分片：判定页按需加载，每片只存义项与英文义项；显式加载表不拼接路径
-    slice_count = (len(deck) + SLICE_SIZE - 1) // SLICE_SIZE
-    slices = [slice_rows(deck, n) for n in range(slice_count)]
-    for n, rows in enumerate(slices):
-        files[f'{SLICE_DIR}/slice-{n:02d}.js'] = slice_js(rows, version, n).encode('utf-8')
-    files[f'{SLICE_DIR}/loader.js'] = slice_loader_js(slice_count, version).encode('utf-8')
-    # 录音逐段读进清单：比对时以内容为准，源文件的 mtime 变了但内容没变也不写
-    for name in audio:
-        files[f'assets/audio/{name}'] = (data / 'audio' / name).read_bytes()
+    if registry_blob is not None:
+        files[f'{SET_OUTPUT_PREFIX}/manifest.json'] = registry_blob
+    # 运行时登记表始终生成：无第二集时只列默认集，保持模块图稳定
+    files[f'{SET_OUTPUT_PREFIX}/registry.js'] = deck_registry_js(registry).encode('utf-8')
+
+    default_dir = data
+    has_default = (default_dir / 'deck.json').is_file()
+    sets = [(None, default_dir, '', DEFAULT_CONTENT_LANGUAGES)] if has_default else []
+    if registry is not None:
+        for set_id, spec in sorted(registry.items()):
+            sets.append((set_id, data / spec['path'], spec['audioNamespace'],
+                        spec['contentLanguages']))
+        # 存在登记文件却还有未登记的数据目录：漂移/漏登记必须失败，不能静默跳过
+        decks_root = data / 'decks'
+        if decks_root.is_dir():
+            for path in decks_root.iterdir():
+                if path.is_dir() and (path / 'deck.json').is_file() and path.name not in registry:
+                    raise ValueError(f'练习集 ID 不在清单中：{path.name}')
+
+    n_deck = n_audio = 0
+    default_version = None
+    for set_id, set_dir, namespace, content_languages in sets:
+        deck = json.loads((set_dir / 'deck.json').read_text(encoding='utf-8'))
+        version = data_version(set_dir)
+        if set_id is None:
+            default_version = version
+            prefix = ''
+            index_rel = 'assets/deck-index.js'
+            full_rel = 'assets/deck.js'
+            slice_dir = SLICE_DIR
+        else:
+            prefix = f'{SET_OUTPUT_PREFIX}/{set_id}'
+            index_rel = f'{prefix}/deck-index.js'
+            full_rel = f'{prefix}/deck.js'
+            slice_dir = f'{prefix}/deck-slices'
+            files[f'{prefix}/modules/audio.js'] = set_audio_module(set_id)
+        # 每集三份数据同版本，并校验练习集 ID 与音频命名空间；内容语言声明随产物下发
+        index_blob = deck_index_js(deck, version, set_id, namespace, content_languages).encode('utf-8')
+        full_blob = deck_js(deck, version, set_id, content_languages).encode('utf-8')
+        files[index_rel] = index_blob
+        files[full_rel] = full_blob
+
+        slice_count = (len(deck) + SLICE_SIZE - 1) // SLICE_SIZE
+        slices = [slice_rows(deck, n) for n in range(slice_count)]
+        for n, rows in enumerate(slices):
+            files[f'{slice_dir}/slice-{n:02d}.js'] = slice_js(rows, version, n).encode('utf-8')
+        files[f'{slice_dir}/loader.js'] = slice_loader_js(slice_count, version).encode('utf-8')
+        # 构建期同版本校验：加载表导出的 SLICE_VERSION 必须与本集索引版本一致，
+        # 任一侧漂移都立刻失败，不等运行时回退。
+        loader_text = files[f'{slice_dir}/loader.js'].decode('utf-8')
+        loader_version = json.loads(loader_text.split('export const SLICE_VERSION=', 1)[1]
+                                    .split(';\n', 1)[0])
+        if loader_version != version:
+            raise ValueError(f'{set_id or "默认集"} 索引与分片版本不一致：{version} / {loader_version}')
+
+        audio_rels = []
+        for path in sorted((set_dir / 'audio').rglob('*.mp3')):
+            rel = path.relative_to(set_dir).as_posix()
+            audio_rels.append(rel)
+            files[f'{prefix}/{rel}' if prefix else 'assets/' + rel] = path.read_bytes()
+        if set_id:
+            check_set_namespace(set_id, deck, audio_rels, registry)
+            check_set_budget(files, index_rel, slice_dir, prefix)
+
+        check_data_consistency(deck, deck_index_rows(deck), slices)
+        n_deck += len(deck)
+        n_audio += len(audio_rels)
 
     check_placeholders(files)
     check_ui_no_redundant_titles(files)
     check_module_layers(module_graph(files))
-    check_data_consistency(deck, deck_index_rows(deck), slices)
     check_gzip_budget(files)
-    return files, len(deck), len(audio), version
+    return files, n_deck, n_audio, default_version
+
+
+def deck_registry_js(registry):
+    """运行时练习集登记表：只含 ID、显示名与模块路径，不含任何词表数据。
+
+    默认集用静态导入路径，命名集用动态导入路径；首屏只加载选中集的索引，
+    不会因为多一个练习集就多下载一份词表。registry 为 None 时不生成该文件，
+    保持无第二集时的产物清单逐字节不变。
+    """
+    lines = ['// 构建期生成的练习集登记表：运行时只用它定位各集的索引 / 分片加载表。']
+    lines.append(f'export const DEFAULT_DECK_ID={js_json(DEFAULT_SET_ID)};')
+    entries = [{
+        'id': DEFAULT_SET_ID,
+        'name': {'zh': 'Kaishi 1.5k', 'en': 'Kaishi 1.5k'},
+        'indexUrl': '../deck-index.js',
+        'loaderUrl': '../deck-slices/loader.js',
+        'fullUrl': '../deck.js',
+        'audioNamespace': '',
+        'sample': False,
+        'contentLanguages': list(DEFAULT_CONTENT_LANGUAGES),
+    }]
+    for set_id in sorted(registry or {}):
+        entry_spec = registry[set_id]
+        entries.append({
+            'id': set_id,
+            'name': entry_spec.get('name') or {'zh': set_id, 'en': set_id},
+            'indexUrl': f'../decks/{set_id}/deck-index.js',
+            'loaderUrl': f'../decks/{set_id}/deck-slices/loader.js',
+            'fullUrl': f'../decks/{set_id}/deck.js',
+            'audioNamespace': entry_spec['audioNamespace'],
+            'sample': bool(entry_spec.get('sample')),
+            'contentLanguages': entry_spec.get('contentLanguages') or ['zh-CN'],
+        })
+    lines.append('export const DECKS=' + js_json(entries) + ';')
+    return '\n'.join(lines) + '\n'
+
+
+def set_audio_module(set_id):
+    """命名空间练习集的 audio.js：从本集 index 导入 DECK_SET_ID，按集解析音频目录。
+
+    默认集直接用 build/modules/audio.js 原文（逐字节不变）。命名集的副本只改录音
+    地址解析，并把共享模块的相对导入改回 assets/modules/，避免重复复制整个模块图。
+    """
+    src = (MODULES_SOURCE / 'audio.js').read_text(encoding='utf-8')
+    src = src.replace("import {LANG} from './state.js';",
+                      "import {LANG} from '../../modules/state.js';")
+    src = src.replace("import {plain} from './util.js';",
+                      "import {plain} from '../../modules/util.js';")
+    src = src.replace("import {senseSentence} from './i18n.js';",
+                      "import {senseSentence} from '../../modules/i18n.js';")
+    # 共享 audio.js 从 deck.js 取当前集 ID；本副本固定从本集 index 取，
+    # 并显式写出命名空间的地址解析，便于构建期核对录音目录。
+    old_import = "import {DECK_SET_ID} from './deck.js';"
+    new_import = "import {DECK_SET_ID} from '../deck-index.js';"
+    if old_import not in src:
+        raise ValueError('audio.js 的练习集上下文接缝已变化，无法生成命名空间集副本')
+    src = src.replace(old_import, new_import)
+    old = "  ? 'assets/audio/' + key + '.mp3'\n  : 'assets/decks/' + DECK_SET_ID + '/audio/' + key + '.mp3';"
+    new = "  ? 'assets/audio/' + key + '.mp3'\n  : 'assets/decks/' + DECK_SET_ID + '/audio/' + key + '.mp3';"
+    if old not in src:
+        raise ValueError('audio.js 的录音地址接缝已变化，无法生成命名空间集副本')
+    return src.encode('utf-8')
+
+
+def check_set_budget(files, index_rel, slice_dir, prefix):
+    """命名空间练习集的 gzip 预算沿用默认集阈值，不放宽。"""
+    size = len(gzip.compress(files[index_rel]))
+    if size >= 25 * 1024:
+        raise ValueError(f'{index_rel} gzip {size} 字节超出 25 KB 预算')
+    total = 0
+    for rel in sorted(files):
+        if rel.startswith(slice_dir + '/slice-') and rel.endswith('.js'):
+            size = len(gzip.compress(files[rel]))
+            total += size
+            if size >= 35 * 1024:
+                raise ValueError(f'{rel} gzip {size} 字节超出 35 KB 预算')
+    if total >= 200 * 1024:
+        raise ValueError(f'{prefix} 分片总量 gzip {total} 字节超出 200 KB 预算')
 
 
 def check_gzip_budget(files):
@@ -496,32 +810,59 @@ def run_data(argv):
     source = ap.add_mutually_exclusive_group()
     source.add_argument('--from-html', help='已生成的旧版单文件页面（一次性迁移用）')
     source.add_argument('--zh-apkg', help='中文牌组文件路径（.apkg）')
+    source.add_argument('--manifest', help='练习集清单（manifest.json）；声明来源、字段影射、子卡组与能力')
+    ap.add_argument('--subdeck', help='从卡包中只导入指定子卡组（配合 --manifest）')
+    ap.add_argument('--set-id', help='写成命名空间练习集：<out>/decks/<id>/（配合 --manifest）')
     ap.add_argument('--en-apkg', help='英文牌组文件路径（.apkg），用于附加英文义项')
     ap.add_argument('--bitrate', default='24k', help='从卡包转码录音时的码率，默认 24k')
     ap.add_argument('--out', default='data', help='输出目录，默认 data')
     args = ap.parse_args(argv)
 
-    if not (args.from_html or args.zh_apkg):
-        ap.error('需要中文数据来源：--from-html 或 --zh-apkg')
-
+    if not (args.from_html or args.zh_apkg or args.manifest):
+        ap.error('需要中文数据来源：--from-html、--zh-apkg 或 --manifest')
+    if args.subdeck and not args.manifest:
+        ap.error('--subdeck 需要配合 --manifest 使用')
+    if args.set_id is not None and not args.manifest:
+        ap.error('--set-id 需要配合 --manifest 使用')
+    if args.set_id is not None:
+        err = deck_manifest.validate_set_id(args.set_id)
+        if err:
+            sys.exit(err)
+    # 命名空间的清单里声明的 ID 必须与 --set-id 一致：防止把 A 集数据写成 B 集目录。
+    if args.manifest and args.set_id is not None:
+        spec = deck_manifest.load_manifest(args.manifest)
+        if spec['id'] != args.set_id:
+            sys.exit(f'练习集 ID 不一致：清单声明 {spec["id"]}，--set-id 为 {args.set_id}')
     try:
-        if args.zh_apkg:
-            deck, audio = load_zh_apkg(args.zh_apkg, args.bitrate)
+        if args.manifest:
+            # 清单路径是展开阶段的新入口：按影射读取字段、筛子卡组、产出结构化义项。
+            # 录音按包内原样复制（不转码，不需要 ffmpeg），键已是媒体序号字符串。
+            deck, audio = load_from_manifest(args.manifest, args.subdeck, args.set_id)
         else:
-            deck, audio = read_page_data(Path(args.from_html).read_text(encoding='utf-8'))
-        # 两条来源都把录音以 data URL 交出，落盘前统一还原成 mp3 字节
-        audio = {key: decode_audio(key, url) for key, url in audio.items()}
+            if args.zh_apkg:
+                deck, audio = load_zh_apkg(args.zh_apkg, args.bitrate)
+            else:
+                deck, audio = read_page_data(Path(args.from_html).read_text(encoding='utf-8'))
+            # 两条旧来源都把录音以 data URL 交出，落盘前统一还原成 mp3 字节
+            audio = {key: decode_audio(key, url) for key, url in audio.items()}
 
         if args.en_apkg:
             notes = apkg.read_notes(args.en_apkg)
             deck, unmatched = attach_english(deck, group_english(notes))
             for word in unmatched:
                 print(f'警告：英文词条「{word}」在中文数据中没有对应词头，已跳过')
-    except (apkg.ApkgError, ValueError, OSError) as e:
+    except (apkg.ApkgError, deck_manifest.ManifestError, ValueError, OSError) as e:
         sys.exit(str(e))
 
-    write_data(deck, audio, args.out)
-    print(f'完成：{args.out}，{len(deck)} 个词条，{len(audio)} 段录音')
+    # --set-id 把本次导入写成命名空间练习集：<out>/decks/<id>/；不带它时保持旧布局
+    out_dir = args.out
+    if args.set_id is not None:
+        out_dir = str(Path(args.out) / 'decks' / args.set_id)
+    write_data(deck, audio, out_dir)
+    if args.set_id is not None:
+        register_set(args.out, args.set_id,
+                     content_languages=spec['capabilities']['contentLanguages'])
+    print(f'完成：{out_dir}，{len(deck)} 个词条，{len(audio)} 段录音')
 
 
 COMMANDS = {'data': run_data, 'site': run_site}

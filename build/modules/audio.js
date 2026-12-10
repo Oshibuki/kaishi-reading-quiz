@@ -4,12 +4,16 @@
 import {plain} from './util.js';
 import {senseSentence} from './i18n.js';
 import {LANG} from './state.js';
+import {DECK_SET_ID} from './deck.js';
 
 let seq = 0, curAudio = null;
 export const stop = () => { seq++; if (curAudio) { curAudio.pause(); curAudio = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
-// 录音地址：按义项的 key 拼出 assets/audio/<key>.mp3，答题揭晓时才按需请求
-const audioUrl = key => 'assets/audio/' + key + '.mp3';
+// 录音地址：默认集仍是 assets/audio/<key>.mp3（字节不变）；命名集按当前集目录解析，
+// 键本身已带 <set-id>/ 命名空间，不会与默认集串音。
+const audioUrl = key => DECK_SET_ID === 'kaishi-1.5k'
+  ? 'assets/audio/' + key + '.mp3'
+  : 'assets/decks/' + DECK_SET_ID + '/audio/' + key + '.mp3';
 // 播放一段录音：传义项数组（判定页）或索引里的首义项录音键（待复习清单）
 export function playWord(r){
   return new Promise(res => {

@@ -2,7 +2,8 @@
 // （英文义项对齐），以及语言切换时外壳文案的应用。只依赖工具层与状态层的 LANG；
 // 不碰主题属性、调度卡、音频与视图 HTML。
 import {$, esc} from './util.js';
-import {LANG, write} from './state.js';
+import {LANG, CONTENT_LANG, write} from './state.js';
+import {CONTENT_LANGS} from './deck.js';
 
 // ---- 界面文案（I18N）：中文与英文两套，键名与语言无关
 export const I18N = {
@@ -17,6 +18,10 @@ export const I18N = {
     langZhTitle:'点击切换到中文', langEnTitle:'点击切换到英文',
     // 顶级视图的导航项文案；navLabel 是导航条的读屏名字
     navLabel:'视图', navPractice:'练习', navStats:'统计', navChallenge:'自由挑战',
+    deckPick:'练习集', deckSample:'（样本）',
+    // 内容语言（与界面语言正交）：选项文案随界面语言本地化，选项本身只列该集支持的语种
+    contentLangLabel:'内容语言', contentLangSC:'简体中文', contentLangTC:'繁体中文', contentLangEN:'英文',
+    relLabel:'关系词', relSynonym:'关联词', relAntonym:'反义词',
     tallyNone:'尚未开始', tally:'累计 {n} 题 · 正确率 {p}%',
     howTitle:'怎么练',
     howStep1:'看到日语汉字词，输入它的读音，不用写意思。平假名、片假名都行，片假名会先转成平假名再判断。',
@@ -122,6 +127,10 @@ export const I18N = {
     langZhLabel:'Interface language: Chinese', langEnLabel:'Interface language: English',
     langZhTitle:'Click to switch to Chinese', langEnTitle:'Click to switch to English',
     navLabel:'Views', navPractice:'Practice', navStats:'Stats', navChallenge:'Challenge',
+    deckPick:'Deck', deckSample:' (sample)',
+    contentLangLabel:'Content language', contentLangSC:'Simplified Chinese',
+    contentLangTC:'Traditional Chinese', contentLangEN:'English',
+    relLabel:'Related', relSynonym:'Related', relAntonym:'Opposite',
     tallyNone:'Not started', tally:'{n} answered · {p}% correct',
     howTitle:'How it works',
     howStep1:'Read the Japanese headword and type its reading — no meaning needed. Hiragana and katakana both work; katakana is converted to hiragana before checking.',
@@ -214,19 +223,49 @@ export const I18N = {
   }
 };
 
+// ---- 内容语言（spec #79 / ticket #85）：释义语种与界面语言正交。
+// 每个练习集按构建期声明的 CONTENT_LANGS 支持若干语种（简体中文 / 繁体中文 / 英文）；
+// 请求的语种不在声明里时降级到第一可用语种（ADR-0013 的文档记录取舍），
+// 默认集保持英文优先、缺失显示 — 且不回退中文的旧行为。
+export const contentLangs = () => CONTENT_LANGS;
+export const contentLang = () => CONTENT_LANG;
+export const contentLangOf = lang => CONTENT_LANGS.includes(lang) ? lang : (CONTENT_LANGS[0] || 'zh-CN');
+// 内容语言选项的界面文案：简/繁/英三枚键，随界面语言本地化
+export const contentLangOption = lang => msg({
+  'zh-CN': 'contentLangSC', 'zh-TW': 'contentLangTC', en: 'contentLangEN',
+}[lang] || 'contentLangSC');
+// 切换内容语言：只接受当前集声明支持的语种（等于当前值也照写，落盘显式选择标记），随后由调用方重绘
+export function setContentLang(lang){
+  write.contentLang(contentLangOf(lang));
+}
+
 // ---- 英文义项对齐：英文牌组的义项按读音对齐到中文义项，对不上时退回同下标
 export const DASH = '—';
 const normReading = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').replace(/\s/g, '');
-export function senseEn(d, k){
+export const senseEn = (d, k) => {
   const list = d.e || [];
   if (!list.length) return null;
   const key = normReading(d.r[k] && d.r[k][0]);
   const byReading = key && list.find(s => normReading(s.reading) === key);
   return byReading || list[k] || null;
-}
-// 词头与例句的来源按界面语言选择：英文模式优先英文牌组的 ew / e.sentence，缺失时留空不回退中文
-export const headText = d => (LANG === 'en' && d.ew) ? d.ew : d.w;
-export const senseSentence = (d, k) => (LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
+};
+// 义项文本按内容语言选择：英文走英文牌组的 e；简体取元组第 1 项；
+// 繁体取第 8/9 项（构建期影射的 meaningTC / exampleTranslationTC，缺失回退简体）
+export const senseMeaning = (d, k) => {
+  if (CONTENT_LANG === 'en') return ((senseEn(d, k) || {}).meaning || '');
+  const r = d.r[k];
+  return (CONTENT_LANG === 'zh-TW' && r[8]) ? r[8] : r[1];
+};
+export const senseNotes = (d, k) => (CONTENT_LANG === 'en' ? ((senseEn(d, k) || {}).notes || '') : d.r[k][3]);
+export const senseSentenceMeaning = (d, k) => {
+  if (CONTENT_LANG === 'en') return ((senseEn(d, k) || {}).sentenceMeaning || '');
+  const r = d.r[k];
+  return (CONTENT_LANG === 'zh-TW' && r[9]) ? r[9] : r[5];
+};
+export const senseSentence = (d, k) => (CONTENT_LANG === 'en' ? ((senseEn(d, k) || {}).sentence || '') : d.r[k][4]);
+export const sensePos = (d, k) => (CONTENT_LANG === 'en' ? '' : d.r[k][2]);
+// 词头与例句的来源按内容语言选择：英文内容优先英文牌组的 ew，缺失时留空不回退中文
+export const headText = d => (CONTENT_LANG === 'en' && d.ew) ? d.ew : d.w;
 
 // ---- 文案查表：msg 取一条，fmt 再替换 {name} 占位符
 export const msg = k => (I18N[LANG] && I18N[LANG][k] !== undefined) ? I18N[LANG][k] : k;
@@ -251,6 +290,11 @@ export function applyLang(){
   document.title = msg('title');
   $('#title').textContent = msg('h1');
   $('#sub').textContent = msg('sub');
+  const pickLabel = $('#deck-pick-label');
+  if (pickLabel) pickLabel.textContent = msg('deckPick');
+  // 内容语言选择器的标签随界面语言本地化；选项内容由渲染层按声明重绘
+  const clLabel = $('#content-pick-label');
+  if (clLabel) clLabel.textContent = msg('contentLangLabel');
   // 单枚语言按钮：可见字形、可读名称与提示都描述当前界面语言，提示兼说下一次点击的动作
   const langBtn = $('#lang-btn');
   if (langBtn) {

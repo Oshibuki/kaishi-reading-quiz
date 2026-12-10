@@ -37,7 +37,7 @@ npm run check                     # 构建脚本测试 + npm test，CI 跑的就
 ```
 playwright.config.ts        测试配置（无头、超时、静态服务器根目录 dist/）
 tests/e2e/static-server.js  只读静态服务器
-tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置、语言/风格开关
+tests/e2e/helpers/app.ts    打开页面、localStorage、首页设置、语言/内容语言开关与练习集选择器
 tests/e2e/helpers/request-tracking.ts  请求清单与网络静置（first-screen / deck-slices 共用）
 tests/e2e/helpers/nav.ts    顶部导航：三个视图、当前项、切换与滚动、导航行位置
 tests/e2e/helpers/quiz.ts   答题流程、进度/判定/结算读取、词表夹具
@@ -53,7 +53,11 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
                             review / visual-style / theme-tokens / nav-controls /
                             answer-four-theme / verdict-done-four-theme /
                             stats-challenge-four-theme / review-four-theme /
-                            speech / verdict-feedback / nadeshiko
+                            speech / verdict-feedback / nadeshiko /
+                            multi-deck-storage（按练习集隔离的存储与一次性迁移）/
+                            multi-deck-switch（练习集选择器与 eggrolls 端到端可练）/
+                            multi-deck-relations（关系词判定页附件：展示、只展示、中英与四主题）/
+                            content-language（内容语言能力声明与降级）/
 ```
 
 `dist.spec.ts` 守住「测的是 `dist/` 产物」这条前提：页面外链样式与模块脚本、文档里没有内联 base64 录音、

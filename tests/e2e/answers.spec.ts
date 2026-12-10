@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, settings, STORAGE, readStored, tally, type StoredSession, type StoredStats } from './helpers/app';
+import { openApp, settings, STORAGE, tally, v2Session, v2Stats, type StoredSession, type StoredStats } from './helpers/app';
 import {
   acceptedReadings,
   answerCorrectly,
@@ -35,8 +35,8 @@ test.describe('答错、跳过与不再出现', () => {
     }
 
     await expect(tally(page)).toHaveText('累计 1 题 · 正确率 0%');
-    expect(await readStored<StoredStats>(page, STORAGE.stats)).toMatchObject({ n: 1, ok: 0 });
-    expect((await readStored<StoredSession>(page, STORAGE.session))?.missed).toContain(word);
+    expect(await v2Stats(page)).toMatchObject({ n: 1, ok: 0 });
+    expect((await v2Session(page))?.missed).toContain(word);
   });
 
   test('答错的词会在之后几题重做，最多重做 3 次后不再出现', async ({ page }) => {
@@ -64,7 +64,7 @@ test.describe('答错、跳过与不再出现', () => {
     await expectDone(page);
     expect(await missedWords(page)).toEqual([word]);
     // 4 次答错 + 另外两题答对，共 6 次作答
-    expect(await readStored<StoredStats>(page, STORAGE.stats)).toMatchObject({ n: 6, ok: 2 });
+    expect(await v2Stats(page)).toMatchObject({ n: 6, ok: 2 });
   });
 
   test('跳过（输入 s）会显示答案并记入错词，但不重做', async ({ page }) => {
@@ -81,7 +81,7 @@ test.describe('答错、跳过与不再出现', () => {
     expect(result.typed).toBeNull();
     expect(result.readings).toEqual(expect.arrayContaining(readings));
 
-    expect((await readStored<StoredSession>(page, STORAGE.session))?.missed).toContain(word);
+    expect((await v2Session(page))?.missed).toContain(word);
     // 跳过不算作答
     await expect(tally(page)).toHaveText('尚未开始');
 
@@ -116,7 +116,7 @@ test.describe('答错、跳过与不再出现', () => {
     await expectQuiz(page);
     expect(await currentHeadword(page)).not.toBe(dropped);
     expect(await progress(page)).toEqual({ done: 1, total: 3, remaining: 2 });
-    const session = await readStored<StoredSession>(page, STORAGE.session);
+    const session = await v2Session(page);
     expect(session?.Q.map(([w]) => w)).not.toContain(dropped);
     expect(session?.missed).not.toContain(dropped);
 

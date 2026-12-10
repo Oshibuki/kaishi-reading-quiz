@@ -6,11 +6,137 @@ export const STORAGE = {
   stats: 'kaishi-stats',
   session: 'kaishi-session',
   language: 'kaishi-lang',
+  contentLang: 'kaishi-content-lang',
   art: 'kaishi-art',
   theme: 'kaishi-theme',
   challenge: 'kaishi-challenge',
   fsrs: 'kaishi-fsrs',
 } as const;
+
+// ---- 按练习集隔离的新存储（spec #79 / ticket #81）
+// 旧键（stats / session / fsrs）只在首次启动且 kaishi-v2 不存在时作为迁移输入，
+// 之后只读保留；页面读写都走 kaishi-v2 的 byDeck[练习集ID]。
+
+/** 新存储键：{v:1, byDeck:{<练习集ID>:{stats, fsrs, session}}}。 */
+export const V2_KEY = 'kaishi-v2';
+
+/** 默认练习集 ID（当前唯一一个练习集）。 */
+export const DECK_ID = 'kaishi-1.5k';
+
+/** 第二个练习集（eggrolls 小样本，构建时生成到 dist/assets/decks/<id>/）。 */
+export const SECOND_DECK_ID = 'eggrolls-sample';
+
+/** 词条复合身份：练习集 ID 与规范词头用 \x1f 连接（页面同一口径）。 */
+export const deckKey = (word: string, deckId: string = DECK_ID): string => `${deckId}\x1f${word}`;
+
+/** 复合身份拆出规范词头（用于按词表索引查表与界面显示）。 */
+export const wordOf = (key: string, deckId: string = DECK_ID): string =>
+  key.startsWith(deckId + '\x1f') ? key.slice(deckId.length + 1) : key.slice(DECK_ID.length + 1);
+
+/** byDeck 里某个练习集的一段存储。 */
+export type DeckPart = { stats?: StoredStats | null; fsrs?: StoredFsrs | null; session?: StoredSession | null };
+
+/** kaishi-v2 的整体形状。 */
+export type V2State = { v: number; byDeck: Record<string, DeckPart | null> };
+
+/** 读取 kaishi-v2 的整体值；键不存在时为 null。 */
+export async function readV2(page: Page): Promise<V2State | null> {
+  return readStored<V2State>(page, V2_KEY);
+}
+
+/** 顶部练习集选择器（列出默认集与 eggrolls 样本）。 */
+export function deckSelect(page: Page): Locator {
+  return page.locator('[data-deck-select]');
+}
+
+/** 顶部内容语言选择器（只列当前练习集声明支持的语种）。 */
+export function contentLangSelect(page: Page): Locator {
+  return page.locator('[data-content-lang-select]');
+}
+
+/** 当前选中的内容语言（读选择器的值）。 */
+export async function currentContentLang(page: Page): Promise<string> {
+  return (await contentLangSelect(page).inputValue()) || '';
+}
+
+/** 内容语言选项值列表（按声明顺序）。 */
+export async function contentLangOptions(page: Page): Promise<string[]> {
+  return contentLangSelect(page).locator('option').evaluateAll((els) =>
+    els.map((el) => (el as HTMLOptionElement).value));
+}
+
+/** 切到目标内容语言并等待选择器同步；已在该语言时不操作。 */
+export async function setContentLang(page: Page, lang: string): Promise<void> {
+  await contentLangSelect(page).selectOption(lang);
+  await expect(contentLangSelect(page)).toHaveValue(lang);
+}
+
+/** 当前选中的练习集 ID（读选择器的值）。 */
+export async function currentDeck(page: Page): Promise<string> {
+  return (await deckSelect(page).inputValue()) || DECK_ID;
+}
+
+/** 切换到指定练习集：选择器触发加载该集的词表索引、统计、调度与会话。
+ *  等选择器的值真正变成目标集（switchDeck 完成后 renderDeckSelect 同步），
+ *  而不是 data-booted——切换前页面已 boot 过，旧标记会立刻满足断言。 */
+export async function selectDeck(page: Page, deckId: string): Promise<void> {
+  await deckSelect(page).selectOption(deckId);
+  await expect(deckSelect(page), '切集后选择器应同步到目标练习集').toHaveValue(deckId);
+  await expect(page.locator('html[data-booted="1"]'), '切集后应完成首帧渲染')
+    .toHaveAttribute('data-booted', '1');
+}
+
+/** 某个练习集的累计统计（kaishi-v2 的 byDeck[<id>].stats）。 */
+export async function v2Stats(page: Page, deckId: string = DECK_ID): Promise<StoredStats | null> {
+  return (await readV2(page))?.byDeck?.[deckId]?.stats ?? null;
+}
+
+/** 某个练习集的续玩会话（kaishi-v2 的 byDeck[<id>].session）。 */
+export async function v2Session(page: Page, deckId: string = DECK_ID): Promise<StoredSession | null> {
+  return (await readV2(page))?.byDeck?.[deckId]?.session ?? null;
+}
+
+/** 某个练习集的调度卡（kaishi-v2 的 byDeck[<id>].fsrs）。 */
+export async function v2Fsrs(page: Page, deckId: string = DECK_ID): Promise<StoredFsrs | null> {
+  return (await readV2(page))?.byDeck?.[deckId]?.fsrs ?? null;
+}
+
+/**
+ * 把某一段存储直接写进 kaishi-v2 的默认练习集（测试预置用）。
+ *
+ * 启动后预置走这里：一次性迁移只在首次启动跑，之后旧键不再被读取。
+ */
+export async function seedV2Part(page: Page, part: DeckPart): Promise<void> {
+  await page.evaluate(
+    ([key, deckId, partJson]) => {
+      const v2 = JSON.parse(localStorage.getItem(key) ?? 'null') as V2State | null;
+      const next = v2 ?? { v: 1, byDeck: {} };
+      next.byDeck = { ...next.byDeck, [deckId]: JSON.parse(partJson) };
+      localStorage.setItem(key, JSON.stringify(next));
+    },
+    [V2_KEY, DECK_ID, JSON.stringify(part)] as const,
+  );
+}
+
+/** `kaishi-fsrs` / `kaishi-v2` 里的一张调度卡（日期为 epoch 毫秒；读取兼容 ISO 字符串的是页面）。 */
+export type StoredCard = {
+  due: number | string;
+  stability: number;
+  difficulty: number;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+  reps: number;
+  lapses: number;
+  state: number;
+  last_review: number | string | null;
+};
+
+/** `kaishi-fsrs` / `kaishi-v2` 的完整存储值：v + 按词头（或复合身份）索引的卡。 */
+export type StoredFsrs = {
+  v: number;
+  cards: Record<string, StoredCard>;
+};
 
 /** 界面语言：中文或英文。 */
 export type Language = 'zh' | 'en';
