@@ -293,7 +293,7 @@ test.describe('判定页差异对比（你的答案 vs 正确读音）', () => {
       page.locator('#app .answer-side > .readline').filter({ hasText: /正确读音|Readings/ }),
       '答错时旧的「正确读音：」行不应再出现',
     ).toHaveCount(0);
-    const senseLine = page.locator('#app .answer-side > .readline .meta').first();
+    const senseLine = page.locator('#app .verdict-meta .meta').first();
     await expect(senseLine, '义项数仍应报出来').toHaveText(/共\s*\d+\s*个义项/);
     // 正确读音仍可见（在对比块的第二行里），不是丢了信息
     const rightText = (await page.locator('#app .diff-right .verdict-ans-v').innerText()).replace(/\s/g, '');

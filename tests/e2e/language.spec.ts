@@ -135,7 +135,7 @@ test.describe('语言开关', () => {
     await expect(page.locator('#app .kana').first(), '读音保持日语原文').toHaveAttribute('lang', 'ja');
     await expect(page.locator('#app .sent').first(), '例句保持日语原文').toHaveAttribute('lang', 'ja');
     await expect(page.locator('#app .sent-zh').first()).toHaveText(english.sentenceMeaning);
-    await expect(page.locator('#app .readline .meta').first(), '释义条数应使用英文单复数').toHaveText(
+    await expect(page.locator('#app .verdict-meta .meta').first(), '释义条数应使用英文单复数').toHaveText(
       entry.r.length === 1 ? '1 sense' : `${entry.r.length} senses`,
     );
 

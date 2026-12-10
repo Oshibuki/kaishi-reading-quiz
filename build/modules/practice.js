@@ -324,12 +324,13 @@ export function answerHTML(chTop){
           <span class="seal ${sealCls}" role="img" aria-label="${esc(sealLabel)}">${sealText}</span>
         </div>
         ${you}${nextLine}
+        <p class="verdict-meta"><span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
       </div>
     </div>
     ${L.ok || L.kind === 'skip'
-      ? `<p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span>${gap}<span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>`
-      // 答错时正确读音已在对比块里逐字标出，这里不重复，只报义项数
-      : `<p class="readline"><span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>`}
+      ? `<p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span></p>`
+      /* 答错时正确读音已在卡片里的对比块逐字给出，这里不重复 */
+      : ''}
     ${romaLineHTML()}
     ${fixHTML()}
     ${examples}
