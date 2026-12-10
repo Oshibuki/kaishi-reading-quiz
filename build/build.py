@@ -615,6 +615,19 @@ def check_ui_no_redundant_titles(files):
                 raise ValueError(f'{rel} 的元素 title 与可见文本语义重复：{title}')
 
 
+def check_css_no_comments(files):
+    """产物样式表不得含 CSS 注释：注释只留给源码，产物是给浏览器下载的。
+
+    这道校验读的是产物字节（files['assets/app.css']），不信任剥离器：
+    剥离逻辑被删掉、被改坏、或注释从字符串/url() 里绕过词法判断混进产物，
+    都在这里被拦住。源码 build/app.css 的注释保留给人读，不在校验范围内。
+    """
+    shipped = files['assets/app.css'].decode('utf-8')
+    if '/*' in shipped:
+        raise ValueError('assets/app.css 残留 CSS 注释：产物不得含 /*，'
+                         '注释只应留在源码 build/app.css')
+
+
 def site_outputs(data_dir):
     """把全部输入读齐，算出「产物相对路径 -> 字节」清单。
 
@@ -717,6 +730,7 @@ def site_outputs(data_dir):
 
     check_placeholders(files)
     check_ui_no_redundant_titles(files)
+    check_css_no_comments(files)
     check_module_layers(module_graph(files))
     check_gzip_budget(files)
     return files, n_deck, n_audio, default_version

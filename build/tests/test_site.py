@@ -586,6 +586,45 @@ class SiteCommandTest(unittest.TestCase):
         self.assertGreaterEqual(reduction, 0.45,
                                 f'gzip 降幅应 ≥45%，实际 {reduction:.1%}（{before} -> {after}）')
 
+    def test_a_css_comment_reaching_the_product_makes_the_build_fail(self):
+        """变异验证：只要有 CSS 注释漏进产物，构建就必须失败并说明原因（#77）。
+
+        剥离逻辑本身（#76）只保证「按当前源码算得对」，不保证将来有人改坏它。
+        这里用两种独立的变异把注释逼进产物，证明校验读的是产物字节而不是相信剥离器：
+
+        1. 摘掉剥离调用（最真实的回归：有人把 strip_css_comments 从构建链里删了）；
+        2. 剥离器工作正常、但注释藏在字符串里（按 CSS 词法它不是注释，剥离器故意
+           保留），于是 /* 照样进了产物——这条只有校验产物本身才拦得住。
+        """
+        # 变异 1：构建链里不再调用剥离器，源码的 53 处注释原样进产物
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            build_py = td / 'build' / 'build.py'
+            src = build_py.read_text(encoding='utf-8')
+            marker = ("    css = strip_css_comments((HERE / 'app.css')"
+                      ".read_text(encoding='utf-8'))\n")
+            self.assertIn(marker, src, '剥离调用点已变化，请同步本变异用例')
+            build_py.write_text(src.replace(marker, "    css = (HERE / 'app.css')"
+                                                    ".read_text(encoding='utf-8')\n"),
+                                encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '产物残留注释应让构建失败')
+            self.assertIn('assets/app.css', r.stderr + r.stdout, '失败信息应指明是哪个产物')
+            self.assertIn('残留 CSS 注释', r.stderr + r.stdout, '失败信息应说明原因是残留注释')
+
+        # 变异 2：剥离器不动，把 /* 藏进字符串字面量——按词法不是注释，会留在产物里
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            css = td / 'build' / 'app.css'
+            css.write_text(css.read_text(encoding='utf-8')
+                           + '\n.x-guard::after{content:"/* 不是注释 */"}\n', encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '产物里出现 /* 就应让构建失败，不论来源')
+            self.assertIn('assets/app.css', r.stderr + r.stdout, '失败信息应指明是哪个产物')
+            self.assertIn('残留 CSS 注释', r.stderr + r.stdout, '失败信息应说明原因是残留注释')
+
     def test_vendored_scheduler_is_copied_byte_for_byte(self):
         """调度器随站点一起发：dist/assets/vendor/fsrs.esm.js 与 build/vendor/fsrs.esm.js 逐字节相同。"""
         with tempfile.TemporaryDirectory() as td:
