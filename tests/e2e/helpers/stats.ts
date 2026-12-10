@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import {
   STORAGE,
-  readStored,
+  deckKey,
+  v2Stats,
   type StoredStats,
   type WordStats,
 } from './app';
@@ -155,13 +156,13 @@ export async function clearStats(page: Page): Promise<void> {
   await expect(clearConfirmButton(page), '确认后确认区应消失').toHaveCount(0);
 }
 
-/** 某个词条当前的掌握度，直接读 `kaishi-stats` 里那条记录；没有记录时为 undefined。 */
+/** 某个词条当前的掌握度，直接读 kaishi-v2 里按复合身份记的那条记录；没有记录时为 undefined。 */
 export async function storedMastery(
   page: Page,
   word: string,
 ): Promise<WordStats | undefined> {
-  const stats = await readStored<StoredStats>(page, STORAGE.stats);
-  const rec = stats?.w[word];
+  const stats = await v2Stats(page);
+  const rec = stats?.w[deckKey(word)];
   return typeof rec === 'number' ? { ok: rec, bad: 0 } : (rec as WordStats | undefined);
 }
 

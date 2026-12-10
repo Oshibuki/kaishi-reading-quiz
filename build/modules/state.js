@@ -3,6 +3,7 @@
 // 读状态直接引用导出的实时绑定；所有赋值都经 write 下的入口，保证只有一个所有者。
 import {LS} from './util.js';
 import {canon, BY_WORD} from './deck.js';
+import {canonKey, deckKey, getPart, setPart, persist} from './deck-storage.js';
 
 // ---- 偏好：语言 / 视觉风格 / 主题 / 出题设置 / 自由挑战条件
 // 首次访问按浏览器语言选择：en* 用英文，其余用中文；之后沿用用户的选择
@@ -80,7 +81,7 @@ export function normalizeStats(raw){
       rec = norm.rec;
       if (norm.stale) changed = true;
     } else { changed = true; continue; }
-    const k = canon(key);
+    const k = canonKey(key);
     if (k !== key) changed = true;
     const prev = st.w[k];
     if (prev) {
@@ -93,9 +94,9 @@ export function normalizeStats(raw){
   }
   return {st, changed};
 }
-const loadedStats = normalizeStats(LS.g('kaishi-stats', null));
+const loadedStats = normalizeStats(getPart().stats);
 export let ST = loadedStats.st;
-if (loadedStats.changed) LS.s('kaishi-stats', ST);
+if (loadedStats.changed) { setPart({stats: ST}); persist(); }
 
 // ---- 纯 UI 状态：搜索词、分页、清空确认与读屏播报缓存
 export const STATS_PAGE = 50;   // 长列表默认只渲染一页，1476 条数据也不卡
@@ -109,8 +110,8 @@ export let liveOverride = null;
 export let dataError = null;
 
 // ---- 状态派生查询：只读，不改变任何状态
-// 某个词头的掌握度记录（按规范词头归并）
-export const wordRec = w => ST.w[canon(w)] || emptyRec();
+// 某个词头的掌握度记录（按 (练习集ID, 规范词头) 复合身份归并）
+export const wordRec = w => ST.w[deckKey(canon(w))] || emptyRec();
 export const inReview = () => view === 'stats' && !!revPhase;
 export const atAnswer = () => inReview() ? revPhase === 'answer' : (view === 'challenge' ? chPhase === 'answer' : view === 'practice' && phase === 'answer');
 export const atQuiz = () => inReview() ? revPhase === 'quiz' : (view === 'challenge' ? chPhase === 'quiz' : view === 'practice' && phase === 'quiz');
@@ -140,20 +141,20 @@ export function addMissed(d){ if (!missed.includes(d)) missed.push(d); }
 export function recordAnswer(d, ok){
   ST.n++;
   // 只有答对/答错进入 mastery；跳过与「不再出现」不写掌握度，也不动 last/streak
-  const key = canon(d.w), rec = ST.w[key] || (ST.w[key] = emptyRec());
+  const key = deckKey(canon(d.w)), rec = ST.w[key] || (ST.w[key] = emptyRec());
   if (ok) { ST.ok++; rec.ok++; rec.streak++; rec.last = 'ok'; }
   else { rec.bad++; rec.streak = 0; rec.last = 'bad'; }
-  LS.s('kaishi-stats', ST);
+  setPart({stats: ST}); persist();
 }
 // 清空只动累计统计与词条掌握度：当前题目、会话进度与设置都不受影响
 export function resetStats(){
   ST = newStats();
-  LS.s('kaishi-stats', ST);
+  setPart({stats: ST}); persist();
   askClear = false;
   statsQuery = ''; statsPage = 1;
 }
 
-// ---- 会话保存与恢复：只记词头与计数，调度卡本身仍在 kaishi-fsrs 里，不在会话里重复存。
+// ---- 会话保存与恢复：只记词头与计数，调度卡本身仍在按集存储的 fsrs 段里，不在会话里重复存。
 // 启动（boot）走到异步数据等待前先关掉保存：那一小段窗口里外部可能已经清掉存储
 // （测试的清空+刷新），晚到的保存会把旧进度又写回去。同步启动与启动后的照常保存。
 let savingEnabled = true;
@@ -161,10 +162,11 @@ export const pauseSaving = () => { savingEnabled = false; };
 export const resumeSaving = () => { savingEnabled = true; };
 export function saveSession(){
   if (!savingEnabled) return;
-  LS.s('kaishi-session', {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
+  setPart({session: {view, phase, total, firstOk, skip: roundSkip, redo: roundRedo,
     Q: Q.map(x => [x.d.w, x.miss]), missed: missed.map(d => d.w), last: lastCard ? lastCard.w : null, lr: lastResult,
     rev: rev && {keys: rev.keys.slice(), i: rev.i, ok: rev.ok, bad: rev.bad, total: rev.total, last: rev.last, lr: rev.lr},
-    revPhase});
+    revPhase}});
+  persist();
 }
 // 刷新后能恢复的练习子页。自由挑战不持久化，挑战的子页一个都不在其中
 const RESTORABLE_PHASES = ['home', 'quiz', 'answer', 'done'];
@@ -195,7 +197,7 @@ function restoreReview(s){
 }
 
 export function restoreSession(){
-  const s = LS.g('kaishi-session', null);
+  const s = getPart().session;
   if (!s) return;
   const find = w => BY_WORD.get(w);
   if (Array.isArray(s.Q)) {

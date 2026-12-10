@@ -8,13 +8,15 @@ import {view, phase, chPhase, Q, cur, rev, revPhase, chal, chTimer, total, first
   statsPage, restoreSession, lastCard, pauseSaving, resumeSaving} from './state.js';
 import {msg, fmt, senseSentence, applyLang} from './i18n.js';
 import {dueKeys, dueCount as dueCountNow, cardOf, rememberWrong, revJudge} from './fsrs.js';
+import {wordOf} from './deck-storage.js';
 import {stop, playWord, playKey, say} from './audio.js';
 import {applyArt} from './theme.js';
 import {draw, renderStatsList} from './render.js';
 
 // ---- 错词复习：统计视图内的模式
 export function startReview(){
-  const keys = dueKeys()
+  // dueKeys 给的是复合身份；复习队列与会话里记规范词头，存储身份只在统计与调度卡里用
+  const keys = dueKeys().map(wordOf)
     .sort((a, b) => (cardOf(a).due - cardOf(b).due) ||
       (BY_WORD.get(a).f - BY_WORD.get(b).f) || (a < b ? -1 : a > b ? 1 : 0));
   if (!keys.length) return;

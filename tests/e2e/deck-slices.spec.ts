@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openApp, settings, STORAGE, type StoredSession } from './helpers/app';
+import { openApp, seedV2Part, settings, STORAGE, type StoredSession } from './helpers/app';
 import { trackRequests, settled } from './helpers/request-tracking';
 import { act, startRound, submitAnswer, expectQuiz, expectDone } from './helpers/quiz';
 
@@ -52,8 +52,7 @@ test.describe('词条分片：判定页按需加载与双向回退', () => {
       Q: [], missed: [], last: word,
       lr: { kind: 'ans', ok: true, typed: row[1][0] },
     };
-    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
-      [STORAGE.session, session] as const);
+    await seedV2Part(page, { stats: null, fsrs: null, session: session });
     await page.reload({ waitUntil: 'load' });
     await expect(page.locator('html'), '恢复判定页渲染完成后应重新置启动完成标记')
       .toHaveAttribute('data-booted', '1');
@@ -186,8 +185,7 @@ test.describe('词条分片：判定页按需加载与双向回退', () => {
       Q: [], missed: [], last: word,
       lr: { kind: 'ans', ok: true, typed: row![1][0] },
     };
-    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
-      [STORAGE.session, session] as const);
+    await seedV2Part(page, { stats: null, fsrs: null, session: session });
     const reloaded = trackRequests(page);
     await page.reload({ waitUntil: 'load' });
 
@@ -218,8 +216,7 @@ test.describe('词条分片：判定页按需加载与双向回退', () => {
       Q: [], missed: [wrong], last: second,
       lr: { kind: 'ans', ok: true, typed: secondRow![1][0] },
     };
-    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
-      [STORAGE.session, session] as const);
+    await seedV2Part(page, { stats: null, fsrs: null, session: session });
     const reloaded = trackRequests(page);
     await page.reload({ waitUntil: 'load' });
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cjkStrings, openApp, settings, STORAGE, type StoredSession, uiStrings } from './helpers/app';
+import { cjkStrings, deckKey, openApp, settings, STORAGE, type StoredSession, uiStrings } from './helpers/app';
 import { expectCurrentView, gotoView } from './helpers/nav';
 import {
   challenge,
@@ -90,8 +90,8 @@ test.describe('错词复习入口与待复习数量', () => {
     expect((await verdict(page)).kind, `「${word}」应判为答错`).toBe('bad');
 
     const cards = await storedCards(page);
-    expect(Object.keys(cards ?? {}), '答错后应按规范词头建一张调度卡').toEqual([word]);
-    const card = cards![word];
+    expect(Object.keys(cards ?? {}), '答错后应按复合身份建一张调度卡').toEqual([deckKey(word)]);
+    const card = cards![deckKey(word)];
     expect(card.state, `首次答错的新卡应是学习中（Learning），实际 state=${card.state}`)
       .toBe(FSRS_STATE.Learning);
     expect(card.reps, `新卡应已按 Again 评过一次，实际 reps=${card.reps}`).toBeGreaterThanOrEqual(1);
@@ -128,8 +128,8 @@ test.describe('错词复习入口与待复习数量', () => {
     expect((await verdict(page)).kind, `「${word}」重做时应仍判为答错`).toBe('bad');
 
     const cards = await storedCards(page);
-    expect(Object.keys(cards ?? {}), '重做答错不该再建一张卡').toEqual([word]);
-    expect(dueMs(cards![word]), '重做后该卡仍立即到期').toBeLessThanOrEqual(Date.now());
+    expect(Object.keys(cards ?? {}), '重做答错不该再建一张卡').toEqual([deckKey(word)]);
+    expect(dueMs(cards![deckKey(word)]), '重做后该卡仍立即到期').toBeLessThanOrEqual(Date.now());
 
     await openStats(page);
     expect(await dueCount(page), '重做答错不该把待复习数量涨成 2').toBe(1);
@@ -167,14 +167,14 @@ test.describe('错词复习入口与待复习数量', () => {
     await startRound(page);
     const word = await currentHeadword(page);
     await submitAnswer(page, WRONG_READING);
-    const before = (await storedCards(page))![word];
+    const before = (await storedCards(page))![deckKey(word)];
 
     await reloadApp(page);
 
     const after = (await storedCards(page)) ?? {};
-    expect(Object.keys(after), '刷新后应仍有该词的调度卡').toEqual([word]);
-    expect(after[word].due, '刷新后到期时间应与刷新前一致').toBe(before.due);
-    expect(after[word].state, '刷新后状态应与刷新前一致').toBe(before.state);
+    expect(Object.keys(after), '刷新后应仍有该词的调度卡').toEqual([deckKey(word)]);
+    expect(after[deckKey(word)].due, '刷新后到期时间应与刷新前一致').toBe(before.due);
+    expect(after[deckKey(word)].state, '刷新后状态应与刷新前一致').toBe(before.state);
 
     await openStats(page);
     expect(await dueCount(page), '刷新后待复习数量应仍为 1').toBe(1);
@@ -192,8 +192,8 @@ test.describe('错词复习入口与待复习数量', () => {
     const word = await challengeAnswerWrong(page);
 
     const cards = (await storedCards(page)) ?? {};
-    expect(Object.keys(cards), '挑战里答错的词也应进入待复习清单').toEqual([word]);
-    expect(dueMs(cards[word]), '挑战里的新错词也应立即到期').toBeLessThanOrEqual(Date.now());
+    expect(Object.keys(cards), '挑战里答错的词也应进入待复习清单').toEqual([deckKey(word)]);
+    expect(dueMs(cards[deckKey(word)]), '挑战里的新错词也应立即到期').toBeLessThanOrEqual(Date.now());
 
     await openStats(page);
     expect(await dueCount(page), '挑战答错后待复习数量应为 1').toBe(1);
@@ -243,10 +243,10 @@ test.describe('错词复习入口与待复习数量', () => {
     await submitAnswer(page, WRONG_READING);
 
     const cards = (await storedCards(page)) ?? {};
-    expect(Object.keys(cards), '异形词不该再建一条自己的卡').toEqual(['連れてくる']);
-    expect(typeof cards['連れてくる'].due, '重新写入时日期存 epoch 毫秒')
+    expect(Object.keys(cards), '异形词不该再建一条自己的卡').toEqual([deckKey('連れてくる')]);
+    expect(typeof cards[deckKey('連れてくる')].due, '重新写入时日期存 epoch 毫秒')
       .toBe('number');
-    expect(dueMs(cards['連れてくる']), '答错后归并的卡立即到期').toBeLessThanOrEqual(Date.now());
+    expect(dueMs(cards[deckKey('連れてくる')]), '答错后归并的卡立即到期').toBeLessThanOrEqual(Date.now());
 
     await openStats(page);
     expect(await dueCount(page), '异形词不重复计数，数量仍为 1').toBe(1);
@@ -368,7 +368,7 @@ test.describe('复习答题链路：只练到期的错词', () => {
     await openApp(page, { storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) } });
     await openStats(page);
     await startReview(page);
-    const before = ((await storedCards(page)) ?? {})['私'];
+    const before = ((await storedCards(page)) ?? {})[deckKey('私')];
     expect(dueMs(before), '预置的卡应已到期').toBeLessThanOrEqual(Date.now());
 
     await submitAnswer(page, 'わたし');
@@ -376,7 +376,7 @@ test.describe('复习答题链路：只练到期的错词', () => {
     const days = await reviewNextDays(page);
     expect(days, `判定页应显示「下次再见约 N 天」，实际 N=${days}`).toBeGreaterThanOrEqual(1);
 
-    const after = ((await storedCards(page)) ?? {})['私'];
+    const after = ((await storedCards(page)) ?? {})[deckKey('私')];
     expect(dueMs(after), '答对后该卡的 due 应推到将来').toBeGreaterThan(Date.now());
     expect(dueMs(after), '答对后 due 应比原来更晚').toBeGreaterThan(dueMs(before));
     expect(after.reps, `答对后评分次数应增加，实际：${after.reps}`).toBeGreaterThan(
@@ -396,13 +396,13 @@ test.describe('复习答题链路：只练到期的错词', () => {
     await openApp(page, { storage: { [STORAGE.fsrs]: fsrsWith({ 私: fsrsCard() }) } });
     await openStats(page);
     await startReview(page);
-    const before = ((await storedCards(page)) ?? {})['私'];
+    const before = ((await storedCards(page)) ?? {})[deckKey('私')];
 
     await submitAnswer(page, WRONG_READING);
     expect((await verdict(page)).kind, '「私」应判为答错').toBe('bad');
     expect(await reviewNextDays(page), '答错后也要给出下次复习天数').toBe(1);
 
-    const after = ((await storedCards(page)) ?? {})['私'];
+    const after = ((await storedCards(page)) ?? {})[deckKey('私')];
     expect(dueMs(after), '答错后该卡的 due 仍是当前时间，因此仍待复习').toBeLessThanOrEqual(
       Date.now(),
     );
@@ -515,7 +515,7 @@ test.describe('复习答题链路：只练到期的错词', () => {
     await answerCorrectly(page);
     expect(await reviewNextDays(page), '判定页应显示下次复习天数').toBeGreaterThanOrEqual(1);
 
-    const reviewed = ((await storedCards(page)) ?? {})[word];
+    const reviewed = ((await storedCards(page)) ?? {})[deckKey(word)];
     expect(dueMs(reviewed), '复习答对后 due 应推到将来').toBeGreaterThan(Date.now());
 
     await nextCard(page);
@@ -525,7 +525,7 @@ test.describe('复习答题链路：只练到期的错词', () => {
     await reloadApp(page);
     await openStats(page);
     expect(await dueCount(page), '刷新后待复习数量应仍为 0').toBe(0);
-    const restored = ((await storedCards(page)) ?? {})[word];
+    const restored = ((await storedCards(page)) ?? {})[deckKey(word)];
     expect(restored.due, '刷新后调度卡的 due 应与复习时一致').toBe(reviewed.due);
     expect(restored.state, '刷新后调度状态应保持不变').toBe(reviewed.state);
     await expect(reviewStartButton(page), '刷新后没有待复习词条，按钮仍禁用').toBeDisabled();

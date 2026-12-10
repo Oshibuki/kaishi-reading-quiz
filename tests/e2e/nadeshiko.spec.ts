@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openApp, setLanguage, settings, STORAGE } from './helpers/app';
+import { deckKey, openApp, seedV2Part, setLanguage, settings, STORAGE } from './helpers/app';
 import {
   acceptedReadings,
   answerCorrectly,
@@ -93,10 +93,7 @@ test.describe('Nadeshiko 例句深链', () => {
   test('复习判定页也有链接', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
-    await page.evaluate(
-      ([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
-      [STORAGE.fsrs, fsrsWith({ [word]: fsrsCard() })] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: fsrsWith({ [deckKey(word)]: fsrsCard() }), session: null });
     await reloadApp(page);
     await openStats(page);
     await startReview(page);

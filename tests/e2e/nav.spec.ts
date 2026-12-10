@@ -2,10 +2,12 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   expectHome,
   openApp,
-  readStored,
+  seedV2Part,
   setLanguage,
   settings,
   STORAGE,
+  DECK_ID,
+  v2Session,
   type StoredSession,
 } from './helpers/app';
 import { expectStats } from './helpers/stats';
@@ -52,17 +54,21 @@ import {
  */
 async function seedManyStats(page: Page, count = 60): Promise<void> {
   await page.evaluate(
-    async ([n, statsKey]) => {
+    async ([n, deckId]) => {
       const { DECK } = (await import(new URL('assets/deck.js', document.baseURI).href)) as {
         DECK: { w: string }[];
       };
       const w: Record<string, { ok: number; bad: number; last: string; streak: number }> = {};
       DECK.slice(0, n).forEach((entry, i) => {
-        w[entry.w] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
+        w[`${deckId}\x1f${entry.w}`] = { ok: (i % 5) + 1, bad: i % 2, last: i % 2 ? 'bad' : 'ok', streak: i % 3 };
       });
-      localStorage.setItem(statsKey, JSON.stringify({ v: 2, n: 0, ok: 0, w }));
+      const v2 = JSON.parse(localStorage.getItem('kaishi-v2') ?? '{}');
+      const deck = v2.byDeck?.[deckId] ?? {};
+      deck.stats = { v: 2, n: 0, ok: 0, w };
+      v2.byDeck = { ...v2.byDeck, [deckId]: deck };
+      localStorage.setItem('kaishi-v2', JSON.stringify(v2));
     },
-    [count, STORAGE.stats] as const,
+    [count, DECK_ID] as const,
   );
   await reloadApp(page);
 }
@@ -589,17 +595,14 @@ test.describe('刷新恢复视图', () => {
       last: null,
       lr: null,
     } as unknown as StoredSession;
-    await page.evaluate(
-      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
-      [STORAGE.session, legacy] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: legacy });
 
     await reloadApp(page);
     await expectCurrentView(page, 'practice');
     await expectQuiz(page);
     expect(await currentHeadword(page), '旧会话的当前题应被恢复').toBe(first);
     expect(await progress(page)).toEqual({ done: 0, total: 3, remaining: 3 });
-    expect(await readStored<StoredSession>(page, STORAGE.session)).toMatchObject({ view: 'practice' });
+    expect(await v2Session(page)).toMatchObject({ view: 'practice' });
   });
 
   test('旧会话停在挑战子页时回练习设置页：挑战本来就不持久化', async ({ page }) => {
@@ -614,10 +617,7 @@ test.describe('刷新恢复视图', () => {
       last: null,
       lr: null,
     } as unknown as StoredSession;
-    await page.evaluate(
-      ([key, s]) => localStorage.setItem(key, JSON.stringify(s)),
-      [STORAGE.session, legacy] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: legacy });
 
     await reloadApp(page);
     await expectCurrentView(page, 'practice');

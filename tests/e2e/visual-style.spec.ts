@@ -9,6 +9,8 @@ import {
   expectArt,
   readArt,
   toggleArt,
+  v2Session,
+  v2Stats,
 } from './helpers/app';
 import { documentOverflow, overflowAt, WIDTHS } from './helpers/layout';
 import {
@@ -24,13 +26,12 @@ import {
 import { expectCurrentView, gotoView } from './helpers/nav';
 
 /** 与切风格无关的持久化项：切风格只应动 kaishi-art，其余保持原样。 */
-const otherState = (page: Page) =>
-  page.evaluate((keys) => ({
-    settings: localStorage.getItem(keys.settings),
-    stats: localStorage.getItem(keys.stats),
-    session: localStorage.getItem(keys.session),
-    language: localStorage.getItem(keys.language),
-  }), STORAGE);
+const otherState = async (page: Page) => ({
+  settings: await readStored(page, STORAGE.settings),
+  stats: await v2Stats(page),
+  session: await v2Session(page),
+  language: await readStored(page, STORAGE.language),
+});
 
 test.describe('视觉风格开关的默认值与持久化', () => {
   test('首次加载默认二次元，开关 aria-pressed=true 且没有持久化偏好', async ({ page }) => {

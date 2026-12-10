@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openApp, readStored, settings, STORAGE, type Settings, type StoredSession } from './helpers/app';
+import { deckKey, openApp, readStored, seedV2Part, settings, STORAGE, type Settings, type StoredSession } from './helpers/app';
 import { challenge, startChallenge } from './helpers/challenge';
 import {
   acceptedReadings,
@@ -152,10 +152,7 @@ test.describe('判定页纠错反馈', () => {
   test('复习判定页不显示「错在哪」', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
-    await page.evaluate(
-      ([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
-      [STORAGE.fsrs, fsrsWith({ [word]: fsrsCard() })] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: fsrsWith({ [deckKey(word)]: fsrsCard() }), session: null });
     await reloadApp(page);
     await openStats(page);
     await startReview(page);
@@ -200,10 +197,7 @@ test.describe('判定页纠错反馈', () => {
     const session: StoredSession = {
       phase: 'quiz', total: 1, firstOk: 0, Q: [[word, 0]], missed: [], last: null, lr: null,
     };
-    await page.evaluate(
-      ([key, value]) => localStorage.setItem(key, JSON.stringify(value)),
-      [STORAGE.session, session] as const,
-    );
+    await seedV2Part(page, { stats: null, fsrs: null, session: session });
     await reloadApp(page);
     await submitAnswer(page, mutateReading(readings[0], readings));
 

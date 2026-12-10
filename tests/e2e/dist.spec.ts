@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { expectHome, openApp } from './helpers/app';
+import { deckKey, expectHome, openApp } from './helpers/app';
 import { currentHeadword, startRound, submitAnswer, WRONG_READING } from './helpers/quiz';
 import { dueMs, storedCards } from './helpers/review';
 
@@ -111,7 +111,7 @@ test.describe('调度器随站点本地提供，断网可用', () => {
 
     // 答错即入队：断网下也建出了第一张调度卡
     const cards = await storedCards(page);
-    expect(cards?.[word], `断网下答错「${word}」应建出第一张调度卡`).toBeDefined();
-    expect(dueMs(cards![word]), '新建卡的 due 应拉回当前').toBeLessThanOrEqual(Date.now());
+    expect(cards?.[deckKey(word)], `断网下答错「${word}」应建出第一张调度卡`).toBeDefined();
+    expect(dueMs(cards![deckKey(word)]), '新建卡的 due 应拉回当前').toBeLessThanOrEqual(Date.now());
   });
 });

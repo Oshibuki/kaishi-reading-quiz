@@ -9,6 +9,8 @@ import {
   settings,
   readStored,
   STORAGE,
+  v2Session,
+  v2Stats,
 } from './helpers/app';
 import {
   currentHeadword,
@@ -231,12 +233,11 @@ test.describe('语言开关', () => {
   });
 });
 
-const stored = (page: Page) =>
-  page.evaluate((keys) => ({
-    settings: localStorage.getItem(keys.settings),
-    stats: localStorage.getItem(keys.stats),
-    session: localStorage.getItem(keys.session),
-  }), STORAGE);
+const stored = async (page: Page) => ({
+  settings: await readStored(page, STORAGE.settings),
+  stats: await v2Stats(page),
+  session: await v2Session(page),
+});
 
 test.describe('切换语言不影响正在进行的状态', () => {
   test('切换语言保留当前题目、已输入内容、进度、会话与统计', async ({ page }) => {

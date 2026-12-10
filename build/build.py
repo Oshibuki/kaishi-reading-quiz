@@ -284,7 +284,7 @@ def check_data_consistency(deck, index_rows, slices):
 # 层号即依赖方向的约束：只能从高层 import 低层（或同层），反向即违规。
 MODULE_LAYERS = {
     'util.js': 0, 'kana.js': 0,
-    'deck.js': 1,
+    'deck.js': 1, 'deck-storage.js': 1,
     'state.js': 2,
     'i18n.js': 3, 'theme.js': 3, 'fsrs.js': 3, 'audio.js': 3,
     'practice.js': 4, 'stats.js': 4, 'challenge.js': 4,

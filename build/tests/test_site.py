@@ -81,6 +81,7 @@ class SiteCommandTest(unittest.TestCase):
                 'assets/deck.js',
                 'assets/modules/audio.js',
                 'assets/modules/challenge.js',
+                'assets/modules/deck-storage.js',
                 'assets/modules/deck.js',
                 'assets/modules/flow.js',
                 'assets/modules/fsrs.js',
@@ -132,6 +133,24 @@ class SiteCommandTest(unittest.TestCase):
             self.assertNotIn('data:audio', app, '脚本里不应出现 base64 录音')
             audio_mod = (out / 'assets' / 'modules' / 'audio.js').read_text(encoding='utf-8')
             self.assertIn("'assets/audio/'", audio_mod, '录音应按需从 assets/audio/ 取')
+
+    def test_shipped_storage_isolates_state_per_practice_set(self):
+        """按练习集隔离的存储（spec #79 / ticket #81）：产物里应有按集存储模块，
+        状态层与调度卡层都经它读写 kaishi-v2 的 byDeck['kaishi-1.5k']，不再直碰旧裸词头键。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            storage = (out / 'assets' / 'modules' / 'deck-storage.js').read_text(encoding='utf-8')
+            self.assertIn("'kaishi-v2'", storage, '按集存储应写进新键 kaishi-v2')
+            self.assertIn("'kaishi-1.5k'", storage, '默认练习集 ID 应为 kaishi-1.5k')
+            self.assertIn('byDeck', storage, '存储结构应包进 byDeck[练习集ID]')
+            state = (out / 'assets' / 'modules' / 'state.js').read_text(encoding='utf-8')
+            self.assertIn("from './deck-storage.js'", state, '状态层应经按集存储模块读写')
+            self.assertNotIn("'kaishi-stats'", state, '状态层不再直接读写旧裸词头键')
+            self.assertNotIn("'kaishi-session'", state, '会话不再写旧裸词头键')
+            fsrs = (out / 'assets' / 'modules' / 'fsrs.js').read_text(encoding='utf-8')
+            self.assertNotIn("'kaishi-fsrs'", fsrs, '调度卡层不再直接读写旧裸词头键')
 
     def test_deck_index_module_carries_the_light_index(self):
         """轻量索引（ticket 06）：DECK_INDEX 每条只带 [词头, 受容读音, 词频, 英文词形或空, 首义项录音键]，
@@ -538,7 +557,7 @@ class SiteCommandTest(unittest.TestCase):
             # 拆分出的模块同样只能相对引用产物内的文件
             modules = sorted((out / 'assets' / 'modules').glob('*.js'))
             self.assertEqual([p.name for p in modules],
-                             ['audio.js', 'challenge.js', 'deck.js', 'flow.js', 'fsrs.js',
+                             ['audio.js', 'challenge.js', 'deck-storage.js', 'deck.js', 'flow.js', 'fsrs.js',
                               'i18n.js', 'kana.js', 'practice.js', 'render.js',
                               'state.js', 'stats.js', 'theme.js', 'util.js'],
                              '产物应含拆分出的文案、主题、调度卡、音频、视图、渲染与流程模块与词表/状态/纯函数模块')
