@@ -1384,3 +1384,49 @@ class RepeatedBuildDoesNotRewriteRecordingsTest(unittest.TestCase):
                 self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
                 self.assertEqual(snapshot(), before,
                                  '未变的录音在重复构建后不该被重写（mtime / inode 都要原样）')
+
+
+class RegistryKeepsDeclarationOrderTest(unittest.TestCase):
+    """练习集选择器按登记表声明顺序展示：顺序就是难度曲线，不能被字母序打乱。
+
+    eggrolls 按 N5→N1 登记（ADR-0013 的循序渐进目标）。registry.js 一度用
+    sorted() 输出，把顺序变成 n1-high…n5 的字母序，等于把难度曲线倒过来；集合
+    比较式的测试发现不了，只有逐位比较顺序才能拦住。
+    """
+
+    def test_registry_preserves_the_order_declared_in_the_manifest(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            # 故意用故意「逆字母序」的 ID，确保任何排序都会改变它
+            declared = ['zzz-first', 'mmm-second', 'aaa-third']
+            registry_dir = data / 'decks'
+            registry_dir.mkdir(parents=True, exist_ok=True)
+            (registry_dir / 'manifest.json').write_text(json.dumps({
+                'version': 1,
+                'sets': [{'id': i, 'path': f'decks/{i}', 'audioNamespace': i,
+                          'contentLanguages': ['zh-CN']} for i in declared],
+            }, ensure_ascii=False), encoding='utf-8')
+            for i in declared:
+                d = registry_dir / i
+                d.mkdir(parents=True)
+                (d / 'deck.json').write_text(json.dumps([{
+                    'w': '高校', 'a': ['こうこう'], 'f': 1,
+                    'r': [{'reading': 'こうこう', 'meaning': '高中', 'pos': '名',
+                           'notes': '', 'example': '', 'exampleTranslation': '',
+                           'exampleTranslationTC': '', 'audioKey': None,
+                           'frequency': 1, 'relations': [], 'extra': {}}],
+                }], ensure_ascii=False), encoding='utf-8')
+
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            registry_text = (out / 'assets/decks/registry.js').read_text(encoding='utf-8')
+            start = registry_text.index('export const DECKS=') + len('export const DECKS=')
+            decks = json.loads(registry_text[start:registry_text.rindex(';')])
+            ids = [d['id'] for d in decks]
+            self.assertEqual(ids[0], 'kaishi-1.5k', '默认集仍排第一')
+            self.assertEqual(ids[1:], declared,
+                             '命名集必须按登记表声明顺序输出，不能按 ID 排序')

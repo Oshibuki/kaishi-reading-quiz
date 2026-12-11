@@ -58,8 +58,10 @@ test.describe('练习集选择器与 eggrolls 端到端', () => {
       els.map((el) => (el as HTMLOptionElement).value));
     expect(options.length, '选择器应列出默认集与 11 个 eggrolls 练习集')
       .toBe(EGGROLLS_DECK_IDS.length + 1);
-    expect([...options].sort(), '选择器应含默认集与全部 11 个 eggrolls 练习集')
-      .toEqual([DECK_ID, ...EGGROLLS_DECK_IDS].sort());
+    // 顺序必须是难度曲线 N5→N1，不能只比集合：排序错误（例如按 ID 字母序变成
+    // n1-high…n5）会让「循序渐进」这个设计目标落空，而集合比较恰好掩盖它。
+    expect(options, '选择器顺序应是 N5→N1 的难度曲线')
+      .toEqual([DECK_ID, ...EGGROLLS_DECK_IDS]);
     expect(options[0], '默认集应排在第一位').toBe(DECK_ID);
     expect(await currentDeck(page), '默认应选中 kaishi-1.5k').toBe(DECK_ID);
 

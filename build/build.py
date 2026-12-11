@@ -767,7 +767,8 @@ def site_outputs(data_dir):
     has_default = (default_dir / 'deck.json').is_file()
     sets = [(None, default_dir, '', DEFAULT_CONTENT_LANGUAGES)] if has_default else []
     if registry is not None:
-        for set_id, spec in sorted(registry.items()):
+        # 按登记顺序构建，与选择器展示顺序一致（registry.js 同样不排序）
+        for set_id, spec in registry.items():
             sets.append((set_id, data / spec['path'], spec['audioNamespace'],
                         spec['contentLanguages']))
         # 存在登记文件却还有未登记的数据目录：漂移/漏登记必须失败，不能静默跳过
@@ -853,7 +854,10 @@ def deck_registry_js(registry):
         'sample': False,
         'contentLanguages': list(DEFAULT_CONTENT_LANGUAGES),
     }]
-    for set_id in sorted(registry or {}):
+    # 按登记表声明顺序输出，不排序：顺序就是练习集选择器里的展示顺序，
+    # eggrolls 按 N5→N1 难度曲线登记（ADR-0013）。sorted() 会把它变成字母序
+    # n1-high…n5，等于把难度曲线倒过来。
+    for set_id in (registry or {}):
         entry_spec = registry[set_id]
         entries.append({
             'id': set_id,

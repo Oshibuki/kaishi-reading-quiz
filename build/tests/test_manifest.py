@@ -699,3 +699,85 @@ class HeadwordBracketNotationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             got = self._headwords(Path(td), [(0, ('高校', 'こうこう'))])
             self.assertIn('高校', got)
+
+
+class FrequencyFormatDisambiguationTest(unittest.TestCase):
+    """词频的两种小数格式必须区分：等级.序号 vs 词频序号.小数部分。
+
+    N5/N4 把 Order 写成「等级.序号」（1.0168 = N5 第 168 位），放大 10000 倍才能
+    保住级内全序；但 N3/N2/N1 也有零星带小数的词频序号（作り 2858.1、伸び伸び
+    22500.1），它们的小数是序号的小数部分，放大 10000 倍会把这类词甩到全表最后、
+    彻底打乱频次顺序。区分依据是整数位：0–9 才是等级。
+    """
+
+    def _frequencies(self, td, orders):
+        notes = eggrolls_notes()
+        for i, value in orders:
+            notes[i]['Order'] = value
+        apkg_path = td / 'eggrolls.apkg'
+        _make_eggrolls_apkg(apkg_path, notes)
+        manifest_path = td / 'manifest.json'
+        write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+        r = run_data('--manifest', manifest_path, '--out', td / 'data')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+        return {e['w']: e['f'] for e in deck}
+
+    def test_large_decimal_order_is_truncated_not_scaled(self):
+        """2858.1 / 22500.1 是词频序号带小数，取整数部分，不能放大 10000 倍。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._frequencies(Path(td), [(0, '2858.1'), (1, '22500.1')])
+            self.assertEqual(got['高校'], 2858)
+            self.assertEqual(got['なす'], 22500)
+            self.assertLess(got['高校'], got['なす'], '截断后仍保持原词频先后')
+
+    def test_single_digit_decimal_order_is_scaled(self):
+        """1.0168 是「等级.序号」，放大 10000 倍保住级内全序。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._frequencies(Path(td), [(0, '1.0168'), (1, '2.0026')])
+            self.assertEqual(got['高校'], 10168)
+            self.assertEqual(got['なす'], 20026)
+
+
+class CommittedEggrollsManifestsTest(unittest.TestCase):
+    """仓库里 11 份真实清单本身要被测到：它们决定每个集取哪个子卡组。
+
+    合成 fixture 只能验证导入机制，拦不住「某份清单的 subdeck 写错一个字符」这类
+    错误——那会让该集导进错误的子卡组、或者整包导入，而且构建照样成功。
+    """
+
+    SETS = ['n5', 'n4', 'n3-high', 'n3-mid', 'n3-low',
+            'n2-high', 'n2-mid', 'n2-low', 'n1-high', 'n1-mid', 'n1-low']
+    EXPECTED_SUBDECK = {
+        'n5': '1-N5', 'n4': '2-N4',
+        'n3-high': 'N3高频', 'n3-mid': 'N3中频', 'n3-low': 'N3低频',
+        'n2-high': 'N2高频', 'n2-mid': 'N2中频', 'n2-low': 'N2低频',
+        'n1-high': 'N1高频', 'n1-mid': 'N1中频', 'n1-low': 'N1低频',
+    }
+
+    def test_every_committed_manifest_declares_its_subdeck_and_source(self):
+        repo = Path(__file__).resolve().parents[2]
+        for short in self.SETS:
+            set_id = f'eggrolls-{short}'
+            path = repo / 'data' / 'decks' / set_id / 'manifest.json'
+            manifest = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(manifest['id'], set_id, f'{set_id} 清单 id 与目录名不一致')
+            self.assertEqual(manifest['subdeck']['rule'], 'first_tag_segment')
+            self.assertEqual(manifest['subdeck']['tagPrefix'], 'eggrolls-JLPT10k-v3.5::')
+            self.assertEqual(manifest['subdeck'].get('subdeck'),
+                             self.EXPECTED_SUBDECK[short],
+                             f'{set_id} 声明的子卡组应取「{self.EXPECTED_SUBDECK[short]}」')
+            # 源卡包只写文件名：387 MB 的 .apkg 不入库
+            self.assertEqual(manifest['source']['apkg'], 'eggrolls-JLPT10k-v3.5.apkg',
+                             f'{set_id} 的 source.apkg 应只有文件名')
+
+    def test_registry_lists_all_sets_in_difficulty_order(self):
+        """登记表顺序就是选择器顺序：N5→N1 的难度曲线，每级内 高→中→低。"""
+        repo = Path(__file__).resolve().parents[2]
+        registry = json.loads((repo / 'data' / 'decks' / 'manifest.json').read_text(encoding='utf-8'))
+        ids = [s['id'] for s in registry['sets']]
+        self.assertEqual(ids, [f'eggrolls-{s}' for s in self.SETS],
+                         '登记表应按 N5→N1 难度曲线声明（选择器照此展示）')
+        for entry in registry['sets']:
+            self.assertTrue(entry.get('name', {}).get('zh'),
+                            f'{entry["id"]} 缺少中文显示名，选择器会显示裸 ID')

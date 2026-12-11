@@ -145,12 +145,17 @@ def _relation_reading(value):
 
 
 def _frequency(value):
-    """词频转整数：容忍「1.0168」这类小数写法，不因为一个字段崩掉整次导入。
+    """词频转整数：容忍 N5/N4 的「等级.序号」写法，不因为一个字段崩掉整次导入。
 
-    eggrolls 的 N5/N4 子卡组把 Order 写成「等级.序号」（1.0168 = N5 第 168 位），
-    直接 int() 会崩，截断成整数又会把整集压成同一个值、让频次排序失效。小数按
-    10000 定点放大（等级 × 10000 + 序号），既保住全序又落在整数域里，与 N3/N2/N1
-    的纯整数 Order（如 6856）能排在同一条数轴上。取不到数时退回 99999（排最后）。
+    eggrolls 的 N5/N4 子卡组把 Order 写成「等级.序号」（1.0168 = N5 第 168 位）：
+    整数位是等级，小数部分是该级内序号。直接 int() 会崩，截断成整数又会把整集压成
+    同一个值、让频次排序失效。这类按 10000 定点放大（等级 × 10000 + 序号），既保住
+    全序又落在整数域里，与 N3/N2/N1 的纯整数 Order（如 6856）同处一条数轴。
+
+    但同一个包里 N3/N2/N1 也有零星带小数点的序号（作り 2858.1、伸び伸び 22500.1），
+    它们的小数是「序号的小数部分」而不是级内序号——放大 10000 倍会把这类词（2858.1
+    → 28581000）甩到全表最后、彻底打乱频次顺序。所以只有整数位是等级（0–9）时才走
+    放大，其余一律取整数部分。取不到数时退回 99999（排最后）。
     """
     text = str(value or '').strip()
     if not text:
@@ -160,9 +165,13 @@ def _frequency(value):
     except ValueError:
         pass
     try:
-        return int(round(float(text) * 10000))
+        number = float(text)
     except ValueError:
         return 99999
+    # 「等级.序号」：整数位就是等级（eggrolls 的 N1–N5 落在 1–5）
+    if 0 <= int(number) <= 9:
+        return int(round(number * 10000))
+    return int(number)
 
 
 def strip_bracket_notation(text):
