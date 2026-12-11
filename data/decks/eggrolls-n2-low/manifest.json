@@ -1,0 +1,64 @@
+{
+  "id": "eggrolls-n2-low",
+  "name": {
+    "zh": "Eggrolls · N2 低频",
+    "en": "Eggrolls · N2 低频"
+  },
+  "source": {
+    "apkg": "eggrolls-JLPT10k-v3.5.apkg"
+  },
+  "fields": {
+    "headword": [
+      "VocabKanji"
+    ],
+    "reading": [
+      "VocabFurigana"
+    ],
+    "meaning": [
+      "VocabDefSC"
+    ],
+    "meaningTC": [
+      "VocabDefTC"
+    ],
+    "pos": [
+      "VocabPoS"
+    ],
+    "notes": [
+      "VocabPlus"
+    ],
+    "example": [
+      "SentKanji1"
+    ],
+    "exampleTranslation": [
+      "SentDefSC1"
+    ],
+    "exampleTranslationTC": [
+      "SentDefTC1"
+    ],
+    "audioKey": [
+      "VocabAudio"
+    ],
+    "frequency": [
+      "Order"
+    ]
+  },
+  "subdeck": {
+    "rule": "first_tag_segment",
+    "tagPrefix": "eggrolls-JLPT10k-v3.5::",
+    "subdeck": "N2低频"
+  },
+  "capabilities": {
+    "contentLanguages": [
+      "zh-CN",
+      "zh-TW"
+    ],
+    "optionalFields": [
+      "exampleTranslation",
+      "audioKey",
+      "frequency"
+    ]
+  },
+  "output": {
+    "senseShape": "structured"
+  }
+}
