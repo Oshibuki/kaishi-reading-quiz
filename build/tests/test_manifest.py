@@ -572,3 +572,47 @@ class SetNamespaceTest(unittest.TestCase):
             for rel in site_files:
                 self.assertFalse(rel.startswith('assets/decks/kaishi-1.5k'),
                                  '第二集不应把默认集的数据重复写进 dist')
+
+
+class FrequencyParsingTest(unittest.TestCase):
+    """词频容忍小数写法：eggrolls 的 N5/N4 把 Order 写成「等级.序号」。
+
+    真实包 1575/10654 条是 1.0168 这类值，int() 会崩掉整次导入；截断成整数又会把
+    整集压成同一个频次、让排序失效。定点放大保序，取不到数退回 99999 排最后。
+    """
+
+    def _frequencies(self, td, orders):
+        """orders 是 [(词头序号, Order 原值)]，返回产物里对应的 f 序列。"""
+        notes = eggrolls_notes()
+        for i, value in orders:
+            notes[i]['Order'] = value
+        apkg_path = td / 'eggrolls.apkg'
+        _make_eggrolls_apkg(apkg_path, notes)
+        manifest_path = td / 'manifest.json'
+        write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+        r = run_data('--manifest', manifest_path, '--out', td / 'data')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+        return {e['w']: e['f'] for e in deck}
+
+    def test_decimal_order_is_scaled_instead_of_crashing(self):
+        """「1.0168」不崩，且放大后仍保住先后顺序（不是被截断成同一个值）。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._frequencies(Path(td), [(0, '1.0168'), (1, '1.0338')])
+            self.assertEqual(got['高校'], 10168)
+            self.assertEqual(got['なす'], 10338)
+            self.assertLess(got['高校'], got['なす'], '放大后仍应按原值先后排序')
+
+    def test_plain_integer_order_is_unchanged(self):
+        """纯整数 Order（N3/N2/N1 的写法）不走放大，保持原值。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._frequencies(Path(td), [(0, '6856'), (1, '4285')])
+            self.assertEqual(got['高校'], 6856)
+            self.assertEqual(got['なす'], 4285)
+
+    def test_missing_order_falls_back_to_last(self):
+        """非数字的 Order 退回 99999 排最后，不让一个脏字段崩掉整次导入。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._frequencies(Path(td), [(0, ''), (1, 'n/a')])
+            self.assertEqual(got['高校'], 99999)
+            self.assertEqual(got['なす'], 99999)

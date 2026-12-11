@@ -144,6 +144,27 @@ def _relation_reading(value):
     return m.group(1).strip() if m else text
 
 
+def _frequency(value):
+    """词频转整数：容忍「1.0168」这类小数写法，不因为一个字段崩掉整次导入。
+
+    eggrolls 的 N5/N4 子卡组把 Order 写成「等级.序号」（1.0168 = N5 第 168 位），
+    直接 int() 会崩，截断成整数又会把整集压成同一个值、让频次排序失效。小数按
+    10000 定点放大（等级 × 10000 + 序号），既保住全序又落在整数域里，与 N3/N2/N1
+    的纯整数 Order（如 6856）能排在同一条数轴上。取不到数时退回 99999（排最后）。
+    """
+    text = str(value or '').strip()
+    if not text:
+        return 99999
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return int(round(float(text) * 10000))
+    except ValueError:
+        return 99999
+
+
 def _relations(fields, mapping):
     """从 SentTypeN=関/対 与共享 Sent* 槽位提取关系词。"""
     relations = []
@@ -187,7 +208,7 @@ def sense_from_note(note, mapping, structured=True):
                 clean(_pick(note, mapping, 'example')),
                 clean(_pick(note, mapping, 'exampleTranslation')),
                 _pick(note, mapping, 'audioKey') or None,
-                int(_pick(note, mapping, 'frequency', '99999') or 99999)]
+                _frequency(_pick(note, mapping, 'frequency', ''))]
     sense = {
         'reading': reading,
         'meaning': clean(_pick(note, mapping, 'meaning')),
@@ -196,7 +217,7 @@ def sense_from_note(note, mapping, structured=True):
         'example': clean(_pick(note, mapping, 'example')),
         'exampleTranslation': clean(_pick(note, mapping, 'exampleTranslation')),
         'audioKey': _pick(note, mapping, 'audioKey') or None,
-        'frequency': int(_pick(note, mapping, 'frequency', '99999') or 99999),
+        'frequency': _frequency(_pick(note, mapping, 'frequency', '')),
         'relations': _relations(note, mapping),
         'extra': _extra(note, mapping),
     }
