@@ -14,6 +14,19 @@
         "zh-CN",
         "zh-TW"
       ]
+    },
+    {
+      "id": "eggrolls-n5",
+      "path": "decks/eggrolls-n5",
+      "audioNamespace": "eggrolls-n5",
+      "name": {
+        "zh": "Eggrolls · N5",
+        "en": "Eggrolls · N5"
+      },
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ]
     }
   ]
 }
