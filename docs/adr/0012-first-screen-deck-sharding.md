@@ -14,6 +14,7 @@ ADR-0004 曾明确否决「拆分 DECK」：DECK 全量约 640 KB，一次取回
 
 - 索引每条 `[词头, 受容读音, 词频, 英文词形或空, 首义项录音键]`，覆盖筛选、出题顺序、统计列表、搜索、待复习清单与音频预取；不含义项与英文义项。
 - 分片每片 250 词、共 6 片（`slice-00.js` … `slice-05.js`），只存 `{中文义项, 英文义项}`，按位置与索引一一对齐；`SLICE_SIZE = 250` 由显式加载表 `loader.js` 导出，运行时只有这一份来源。
+- 「中文义项」指运行时读取的字段白名单（`reading` / `meaning` / `pos` / `notes` / `example` / `exampleTranslation` / `audioKey` / `frequency` / `meaningTC` / `exampleTranslationTC`），加上判定页要用的 `relations`。清单导入的结构化义项另带 `extra`（未影射的原生字段，构建期复核用），运行时不读，因此不进分片：实测它占分片载荷 58%（eggrolls-n5 一片 47 KB → 21 KB）。`extra` 仍完整保留在全量词表里。旧 8 元组没有这些字段，裁剪对默认集是无操作。
 - 加载表是 `deck-slices/loader.js` 里的显式 `loadSlice0..5` 动态 import 函数，模块路径写死在表里，运行时不拼接路径。
 - 词条对象引用保持不变：分片到达后原地补全 `r` / `e`，本轮队列、当前题、判定页当前卡与会话恢复都指着同一批对象。
 
