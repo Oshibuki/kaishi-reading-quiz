@@ -2,20 +2,6 @@
   "version": 1,
   "sets": [
     {
-      "id": "eggrolls-sample",
-      "path": "decks/eggrolls-sample",
-      "audioNamespace": "eggrolls-sample",
-      "name": {
-        "zh": "Eggrolls 样本 · N5",
-        "en": "Eggrolls sample · N5"
-      },
-      "sample": true,
-      "contentLanguages": [
-        "zh-CN",
-        "zh-TW"
-      ]
-    },
-    {
       "id": "eggrolls-n5",
       "path": "decks/eggrolls-n5",
       "audioNamespace": "eggrolls-n5",

@@ -1,8 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
-  SECOND_DECK_ID,
+  N5_DECK_ID,
   STORAGE,
+  deckIndex,
+  deckPool,
+  deckSliceRows,
+  inDrawOrder,
   openApp,
+  pickWord,
+  seedDeckQuiz,
   seedV2Part,
   selectDeck,
   settings,
@@ -380,22 +386,46 @@ test.describe('判定页例句独立区', () => {
   });
 });
 
+/**
+ * 从 n5 里挑「只有关联词、没有反义词」的真实词（反义词空态才会出现）。
+ *
+ * 优先取关系词 reading 就是假名的（胶囊标签该标 ruby）；真实数据里没有时退回
+ * 任意关联词，调用方用夹具手术补一条带假名的关系词再验证 ruby。
+ */
+async function pickSynonymOnlyWord(page: Page) {
+  const { DECK_INDEX } = await deckIndex(page, N5_DECK_ID);
+  const rows = await deckSliceRows(page, N5_DECK_ID);
+  const candidates = inDrawOrder(deckPool(DECK_INDEX));
+  return pickWord(candidates, rows, DECK_INDEX, (sense) => {
+    const rels = sense.relations ?? [];
+    return rels.length > 0 && rels.every((r) => r.kind !== 'antonym');
+  });
+}
+
+const KANA_RE = /[\u3041-\u3096\u30a1-\u30f6]/;
+
 test.describe('判定页关联词/反义词卡片', () => {
   test('关联词与反义词是独立卡片：胶囊标签带 ruby，反义词为空时给一句话', async ({ page }) => {
-    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
-    await selectDeck(page, SECOND_DECK_ID);
-    // 样本数据的关系词 reading 与词头相同（不是假名），这里换成带假名的关联词，
-    // 验证胶囊标签里假名确实标在汉字上方
-    await page.evaluate(async () => {
-      const url = new URL('assets/decks/eggrolls-sample/deck-slices/slice-00.js', document.baseURI).href;
-      const mod = (await import(url)) as { SLICE: [unknown, unknown][] };
-      mod.SLICE[0][0][0] = {
-        ...(mod.SLICE[0][0][0] as Record<string, unknown>),
-        relations: [{ headword: '学生', reading: 'がくせい', meaning: '学生', kind: 'synonym' }],
-      };
-    });
-    await startRound(page);
-    expect(await currentHeadword(page), '样本集默认筛选下应只出「高校」').toBe('高校');
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
+    await selectDeck(page, N5_DECK_ID);
+    const { word, sense } = await pickSynonymOnlyWord(page);
+    const relations = sense.relations ?? [];
+    await seedDeckQuiz(page, N5_DECK_ID, word);
+
+    // 真实数据里的关系词 reading 可能等于词头（不是假名，按既有原则不标 ruby）。
+    // 需要验证「假名标在汉字上方」时，把首义项的关系词换成带假名的真实形态。
+    const kanaRel = relations.find((r) => KANA_RE.test(r.reading) && r.reading !== r.headword);
+    const expected = kanaRel ?? {
+      headword: '学生', reading: 'がくせい', meaning: '学生', kind: 'synonym' as const,
+    };
+    if (!kanaRel) {
+      await mutateWordData(page, word,
+        `entry.r = entry.r.map((s, k) => k === 0 ? { ...s, relations: [{ headword: '学生', reading: 'がくせい', meaning: '学生', kind: 'synonym' }] } : s);`,
+        N5_DECK_ID);
+    }
+
+    // seedDeckQuiz 已把这一题预置成当前题目并刷新到答题页，无需再点「开始」
+    expect(await currentHeadword(page), '预置后应停留在数据里选出的那个词').toBe(word);
     await submitAnswer(page, WRONG_READING);
 
     const card = page.locator('#app .rel-card');
@@ -405,8 +435,13 @@ test.describe('判定页关联词/反义词卡片', () => {
 
     await expect(card.locator('.rel-h').first(), '关联词分组应有标题').toHaveText('关联词');
     const tags = card.locator('.rel-tag');
-    await expect(tags, '每个关系词是一枚胶囊标签').toHaveCount(1);
-    await expect(tags.first().locator('ruby rt'), '胶囊标签里假名应标在汉字上方').toHaveText('がくせい');
+    await expect(tags, '数据里每个关联词是一枚胶囊标签')
+      .toHaveCount(kanaRel ? relations.length : 1);
+    await expect(tags.first(), '关联词应显示词头').toContainText(expected.headword);
+    await expect(tags.first(), '关联词应显示释义').toContainText(expected.meaning);
+    // 胶囊标签的 ruby：词头含汉字、reading 是假名时才标
+    await expect(tags.first().locator('ruby rt'), '胶囊标签里假名应标在汉字上方')
+      .toHaveText(expected.reading);
     await expect(tags.first().locator('ruby rp'), '胶囊标签的 ruby 也要有退化括号').toHaveCount(2);
 
     await expect(card, '反义词分组即使为空也要有标题').toContainText('反义词');
@@ -415,9 +450,10 @@ test.describe('判定页关联词/反义词卡片', () => {
   });
 
   test('英文界面下卡片与空态文案同步切换', async ({ page }) => {
-    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
-    await selectDeck(page, SECOND_DECK_ID);
-    await startRound(page);
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
+    await selectDeck(page, N5_DECK_ID);
+    const { word, sense } = await pickSynonymOnlyWord(page);
+    await seedDeckQuiz(page, N5_DECK_ID, word);
     await submitAnswer(page, WRONG_READING);
     await expect(page.locator('#app .rel-card')).toBeVisible();
 
@@ -428,7 +464,8 @@ test.describe('判定页关联词/反义词卡片', () => {
     await expect(card.locator('.rel-empty'), '英文界面的空态文案').toHaveText(
       'No antonyms for this word yet.',
     );
-    await expect(card, '英文界面下关系词内容仍在').toContainText('高等学校');
+    await expect(card, '英文界面下关系词内容仍在')
+      .toContainText((sense.relations ?? [])[0].headword);
   });
 });
 

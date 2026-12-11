@@ -236,21 +236,27 @@ export async function deckEntry(page: Page, word: string): Promise<DeckEntryFull
  * 词条数据现在按分片提供：页面可能读分片模块、全量词表模块或页面自己持有的
  * 词条对象（prefetch 已补全的那份）。三处都改，无论走哪条加载路径变异都生效。
  * `body` 是一段以 `entry` 为参数的 JS 语句（浏览器里 new Function 执行）。
+ *
+ * `deckId` 指定要变异的练习集（默认是默认集）：传入命名集时改成该集自己的
+ * 索引 / 分片 / 全量词表模块，页面读到的仍是同一份模块实例。
  */
-export async function mutateWordData(page: Page, word: string, body: string): Promise<void> {
+export async function mutateWordData(
+  page: Page, word: string, body: string, deckId?: string,
+): Promise<void> {
   await page.evaluate(
-    async ([w, body]) => {
-      const indexUrl = new URL('assets/deck-index.js', document.baseURI).href;
+    async ([w, body, id]) => {
+      const base = id ? `assets/decks/${id}` : 'assets';
+      const indexUrl = new URL(`${base}/deck-index.js`, document.baseURI).href;
       const { DECK_INDEX } = (await import(indexUrl)) as { DECK_INDEX: [string][] };
       const i = DECK_INDEX.findIndex(([head]) => head === w);
       if (i < 0) throw new Error(`mutateWordData: 索引里找不到词条「${w}」`);
       // 分片按位置与索引一一对齐：第 i 个词在第 floor(i/250) 片的第 i%250 行
       const sliceUrl = new URL(
-        `assets/deck-slices/slice-${String(Math.floor(i / 250)).padStart(2, '0')}.js`,
+        `${base}/deck-slices/slice-${String(Math.floor(i / 250)).padStart(2, '0')}.js`,
         document.baseURI,
       ).href;
       const { SLICE } = (await import(sliceUrl)) as { SLICE: unknown[] };
-      const fullUrl = new URL('assets/deck.js', document.baseURI).href;
+      const fullUrl = new URL(`${base}/deck.js`, document.baseURI).href;
       const { DECK: FULL } = (await import(fullUrl)) as { DECK: unknown[] };
       const liveUrl = new URL('assets/modules/deck.js', document.baseURI).href;
       const { DECK: LIVE } = (await import(liveUrl)) as { DECK: unknown[] };
@@ -261,10 +267,12 @@ export async function mutateWordData(page: Page, word: string, body: string): Pr
         get e() { return row[1]; }, set e(v) { row[1] = v; } };
       mutate(sliceView);
       mutate(FULL[i]);
-      // 页面词条对象未补全时 r 是 null：对它跑变异会抛错，跳过（分片已带上变异）
-      if ((LIVE[i] as { r: unknown }).r != null) mutate(LIVE[i]);
+      // 页面词条对象未补全时 r 是 null：对它跑变异会抛错，跳过（分片已带上变异）。
+      // 命名集里模块导出的 DECK 只有在切到该集后才指向它，长度不符时跳过。
+      const live = (LIVE as { r?: unknown }[])[i];
+      if (live && live.r != null) mutate(live);
     },
-    [word, body],
+    [word, body, deckId ?? null] as const,
   );
 }
 

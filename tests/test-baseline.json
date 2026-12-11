@@ -2,6 +2,6 @@
   "_comment": "测试数量基线：实测用例数不得低于这里的值。正当新增用例后按守卫提示上调；删用例或把用例改成静态跳过不是调整理由。",
   "_howto": "运行 npm run check:counts 查看实测值；把实际数写进对应键即可抬高基线。只允许持平或增加。",
   "_source": "build = build/tests 的 unittest 收集数（不执行）；browser = playwright test --list 的可运行声明用例数（不启动浏览器）。",
-  "build": 124,
-  "browser": 534
+  "build": 143,
+  "browser": 536
 }

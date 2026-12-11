@@ -74,7 +74,7 @@ tests/e2e/*.spec.ts         用例：smoke / dist / first-screen / deck-slices /
                             verdict-refine（#106 复审：朱印独占、文字标签与誤答标签删除、
                                             差异对比为主信息、ruby 保持 AA 对比）/
                             multi-deck-storage（按练习集隔离的存储与一次性迁移）/
-                            multi-deck-switch（练习集选择器与 eggrolls 端到端可练）/
+                            multi-deck-switch（练习集选择器与 11 个 eggrolls 集端到端可练，n5 出题与数据一致）/
                             setup（练习设置页改版：标题、胶囊分段控件、续玩卡、底部操作栏、空态）/
                             setup-four-theme（设置页四组合色值与对比度）/
                             multi-deck-relations（关系词判定页关系词卡片：展示、只展示、中英与四主题）/

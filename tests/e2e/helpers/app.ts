@@ -11,6 +11,7 @@ export const STORAGE = {
   theme: 'kaishi-theme',
   challenge: 'kaishi-challenge',
   fsrs: 'kaishi-fsrs',
+  deck: 'kaishi-deck',
 } as const;
 
 // ---- 按练习集隔离的新存储（spec #79 / ticket #81）
@@ -20,11 +21,26 @@ export const STORAGE = {
 /** 新存储键：{v:1, byDeck:{<练习集ID>:{stats, fsrs, session}}}。 */
 export const V2_KEY = 'kaishi-v2';
 
-/** 默认练习集 ID（当前唯一一个练习集）。 */
+/** 默认练习集 ID（Kaishi 1.5k，默认选中）。 */
 export const DECK_ID = 'kaishi-1.5k';
 
-/** 第二个练习集（eggrolls 小样本，构建时生成到 dist/assets/decks/<id>/）。 */
-export const SECOND_DECK_ID = 'eggrolls-sample';
+/** 真实 eggrolls 练习集里最基础的一套（N5，794 词，构建时生成到 dist/assets/decks/<id>/）。 */
+export const N5_DECK_ID = 'eggrolls-n5';
+
+/** 11 个 eggrolls 练习集（按难度曲线：N5 → N4 → N3×3 → N2×3 → N1×3）。 */
+export const EGGROLLS_DECK_IDS = [
+  'eggrolls-n5',
+  'eggrolls-n4',
+  'eggrolls-n3-high',
+  'eggrolls-n3-mid',
+  'eggrolls-n3-low',
+  'eggrolls-n2-high',
+  'eggrolls-n2-mid',
+  'eggrolls-n2-low',
+  'eggrolls-n1-high',
+  'eggrolls-n1-mid',
+  'eggrolls-n1-low',
+] as const;
 
 /** 词条复合身份：练习集 ID 与规范词头用 \x1f 连接（页面同一口径）。 */
 export const deckKey = (word: string, deckId: string = DECK_ID): string => `${deckId}\x1f${word}`;
@@ -44,7 +60,7 @@ export async function readV2(page: Page): Promise<V2State | null> {
   return readStored<V2State>(page, V2_KEY);
 }
 
-/** 顶部练习集选择器（列出默认集与 eggrolls 样本）。 */
+/** 顶部练习集选择器（列出默认集与 11 个 eggrolls 练习集）。 */
 export function deckSelect(page: Page): Locator {
   return page.locator('[data-deck-select]');
 }
@@ -106,7 +122,9 @@ export async function v2Fsrs(page: Page, deckId: string = DECK_ID): Promise<Stor
  *
  * 启动后预置走这里：一次性迁移只在首次启动跑，之后旧键不再被读取。
  */
-export async function seedV2Part(page: Page, part: DeckPart): Promise<void> {
+export async function seedV2Part(
+  page: Page, part: DeckPart, deckId: string = DECK_ID,
+): Promise<void> {
   await page.evaluate(
     ([key, deckId, partJson]) => {
       const v2 = JSON.parse(localStorage.getItem(key) ?? 'null') as V2State | null;
@@ -114,7 +132,7 @@ export async function seedV2Part(page: Page, part: DeckPart): Promise<void> {
       next.byDeck = { ...next.byDeck, [deckId]: JSON.parse(partJson) };
       localStorage.setItem(key, JSON.stringify(next));
     },
-    [V2_KEY, DECK_ID, JSON.stringify(part)] as const,
+    [V2_KEY, deckId, JSON.stringify(part)] as const,
   );
 }
 
@@ -426,8 +444,177 @@ export function githubLink(page: Page): Locator {
 
 /** 当前实际出题范围里有多少个词（首页提示里给出的数字）。 */
 export async function availableCount(page: Page): Promise<number> {
-  const hint = await page.locator('#opts .hint').innerText();
+  // 设置页有两处 .hint（范围卡与罗马字说明），可用词数在范围卡那一处
+  const hint = await page.locator('#opts .hint').first().innerText();
   const match = hint.match(/符合条件\s*(\d+)\s*个词/);
   expect(match, `首页提示应包含可用词数，实际：${hint}`).not.toBeNull();
   return Number(match![1]);
+}
+
+// ---- 练习集数据夹具：读构建产物里的索引 / 分片，按数据挑词，不写死具体词。
+//
+// 真实练习集有几百到两千多词，出题取决于筛选、词频排序与随机，用例不能假设
+// 某个具体词一定出现。这里的做法是：先从产物里查出「符合条件的那一个词」，
+// 再把这一词预置成当前题目（`seedDeckQuiz`）；期望值来自数据，断言的是页面行为。
+
+/** 索引行：`[规范词头, 受容读音, 词频, 英文词形, 首义项录音键]`。 */
+export type DeckIndexRow = [string, string[], number, string, string | null];
+
+/** 关系词（关联词 / 反义词），只在判定页作附件展示。 */
+export type DeckRelation = {
+  headword: string;
+  reading: string;
+  meaning: string;
+  kind: 'synonym' | 'antonym';
+};
+
+/** 结构化义项（eggrolls 卡包口径），关系词挂在 `relations` 上。 */
+export type DeckSense = {
+  reading: string;
+  meaning: string;
+  meaningTC?: string;
+  pos?: string;
+  example?: string;
+  exampleTranslation?: string;
+  exampleTranslationTC?: string;
+  audioKey?: string | null;
+  relations?: DeckRelation[];
+};
+
+/** 分片行：`[义项数组, 英文义项]`。 */
+export type DeckSliceRow = [DeckSense[], unknown];
+
+/** 某个练习集的轻量索引（与页面走同一条动态 import，拿到同一个模块实例）。 */
+export async function deckIndex(
+  page: Page, deckId: string = N5_DECK_ID,
+): Promise<{ DECK_INDEX: DeckIndexRow[]; DECK_SET_ID: string; AUDIO_NAMESPACE: string }> {
+  return page.evaluate(async (id) => {
+    const url = new URL(`assets/decks/${id}/deck-index.js`, document.baseURI).href;
+    return (await import(url)) as {
+      DECK_INDEX: DeckIndexRow[];
+      DECK_SET_ID: string;
+      AUDIO_NAMESPACE: string;
+    };
+  }, deckId);
+}
+
+/** 某个练习集的词条分片，按分片号摊平：第 i 行对应索引第 i 个词。 */
+export async function deckSliceRows(
+  page: Page, deckId: string = N5_DECK_ID,
+): Promise<DeckSliceRow[]> {
+  return page.evaluate(async (id) => {
+    const url = new URL(`assets/decks/${id}/deck-slices/loader.js`, document.baseURI).href;
+    const loader = (await import(url)) as {
+      loadSlice: (i: number) => Promise<{ SLICE: unknown[][] }>;
+      SLICE_COUNT: number;
+      SLICE_SIZE: number;
+    };
+    const out: unknown[][] = [];
+    for (let i = 0; i < loader.SLICE_COUNT; i += 1) {
+      const { SLICE } = await loader.loadSlice(i);
+      SLICE.forEach((row, k) => { out[i * loader.SLICE_SIZE + k] = row; });
+    }
+    return out as DeckSliceRow[];
+  }, deckId);
+}
+
+/** 与 `build/modules/deck.js` 的 `pool()` 同口径：含汉字 / 受容读音数 / 词长。 */
+const KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+export type DeckPoolOptions = { kanji?: boolean; maxRead?: boolean; maxLen?: boolean };
+
+/** 按页面同一套筛选口径从索引里挑词；保留索引顺序。 */
+export function deckPool(index: DeckIndexRow[], opts: DeckPoolOptions = {}): DeckIndexRow[] {
+  const { kanji = true, maxRead = true, maxLen = true } = opts;
+  return index.filter(([w, a]) => (!kanji || KANJI.test(w))
+    && (!maxRead || a.length <= 3)
+    && (!maxLen || [...w].length <= 4));
+}
+
+/**
+ * 按出题顺序（掌握度全为 0 的那一支：未答对优先，再按词频）排好的候选词。
+ *
+ * 页面用 `order: 'freq'` 时，全新用户的第一题就是这个序列的第一个词；
+ * 排序稳定，同频词保持索引顺序。
+ */
+export function inDrawOrder(words: DeckIndexRow[]): DeckIndexRow[] {
+  return words
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => (a.row[2] - b.row[2]) || (a.i - b.i))
+    .map(({ row }) => row);
+}
+
+/** 练习集里某个词的索引位置（找不到时抛错，避免用例静默空跑）。 */
+export function indexOfWord(index: DeckIndexRow[], word: string): number {
+  const i = index.findIndex(([w]) => w === word);
+  if (i < 0) throw new Error(`练习集索引里找不到「${word}」`);
+  return i;
+}
+
+/**
+ * 在候选词里找第一个「首义项」满足 `pick` 的词，返回词头、分片行与首义项。
+ *
+ * 只看首义项，是因为判定页 `#app .mean` 的第一个元素就是首义项；要断言
+ * 「第一个释义」的用例必须让条件落在首义项上。候选词按出题顺序遍历，
+ * 所以拿到的是当前设置下最可能被抽到的那个词。找不到时直接抛错。
+ */
+export function pickWord(
+  candidates: DeckIndexRow[],
+  rows: DeckSliceRow[],
+  index: DeckIndexRow[],
+  pick: (sense: DeckSense) => boolean,
+): { word: string; row: DeckSliceRow; sense: DeckSense } {
+  const posOf = new Map(index.map(([w], i) => [w, i]));
+  for (const [word] of candidates) {
+    const i = posOf.get(word);
+    if (i == null) continue;
+    const row = rows[i];
+    const sense = row && row[0] && row[0][0];
+    if (sense && pick(sense)) return { word, row, sense };
+  }
+  throw new Error(`pickWord: 在 ${candidates.length} 个候选词里找不到符合条件的词`);
+}
+
+/** 某个词在练习集里的首义项（断言判定页释义 / 例句的来源）。 */
+export async function deckSense(
+  page: Page, deckId: string, word: string,
+): Promise<DeckSense> {
+  const { DECK_INDEX } = await deckIndex(page, deckId);
+  const rows = await deckSliceRows(page, deckId);
+  const row = rows[indexOfWord(DECK_INDEX, word)];
+  if (!row || !row[0].length) throw new Error(`「${word}」没有义项`);
+  return row[0][0];
+}
+
+/**
+ * 把某个练习集的一轮「只有这一题」的会话预置成当前状态，刷新后停在答题页。
+ *
+ * 真实练习集有几百词，出题看频率与随机；需要「确定某词在判定页」的用例
+ * （关系词卡片、简繁释义等）用这个把那一题钉住，而不是去猜出题顺序。
+ * 同时写入 `kaishi-deck`：页面启动先激活该集，再恢复该集的会话。
+ */
+export async function seedDeckQuiz(page: Page, deckId: string, word: string): Promise<void> {
+  await page.evaluate(
+    ([v2Key, deckKeyName, id, w]) => {
+      const v2 = (JSON.parse(localStorage.getItem(v2Key) ?? 'null') ?? { v: 1, byDeck: {} }) as {
+        v: number;
+        byDeck: Record<string, Record<string, unknown>>;
+      };
+      v2.byDeck = {
+        ...v2.byDeck,
+        [id]: {
+          ...(v2.byDeck[id] ?? {}),
+          session: {
+            phase: 'quiz', total: 1, firstOk: 0, Q: [[w, 0]], missed: [], last: null, lr: null,
+          },
+        },
+      };
+      localStorage.setItem(v2Key, JSON.stringify(v2));
+      localStorage.setItem(deckKeyName, JSON.stringify(id));
+    },
+    [V2_KEY, STORAGE.deck, deckId, word] as const,
+  );
+  await page.reload({ waitUntil: 'load' });
+  await expect(page.locator('html[data-booted="1"]'), '预置会话后应完成首帧渲染')
+    .toHaveAttribute('data-booted', '1');
 }
