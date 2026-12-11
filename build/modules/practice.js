@@ -103,13 +103,30 @@ const TAG_ICO_SKIP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none
 // 之外还有假名，整串塞进 <rt> 会把方括号和词形一起标到词头上。这类按片段还原——
 // 每段「漢字[かんじ]」变成一枚 ruby，其余字符（空格、送假名）原样保留；任何未被
 // 该记法完整覆盖的括号都视为脏数据，退回纯文本，不把原始括号渲染出来。
+//
+// 还有一类是「列表词头」：headword 用「・」并列多项（一・二・…・十），而 reading
+// 只对应其中**最后一项**（じゅう = 十）。整串包一枚 ruby 会让浏览器把短假名摊在
+// 整行汉字上方、并在窄容器里折行成一上一下两截。这类把读音只标到末项上，其余项
+// 保持纯文本——实测 84 条这样的关系词里 80 条的读音与末项量级相称，语义一致。
 const REL_BRACKET_RE = /([\u3400-\u9fff\uf900-\ufaff]+)\[([^\[\]]+)\]/g;
 const REL_BARE_BRACKET_RE = /[\[\]]/;
+const REL_LIST_SEP = '・';
+const REL_ITEM_SPLIT_RE = /・/;
 function relRubyHTML(rel){
   const base = rel.headword || '';
   const reading = rel.reading || '';
   if (!KANJI_RE.test(base) || !reading || reading === base) return esc(base);
   if (!REL_BARE_BRACKET_RE.test(reading)) {
+    // 列表词头：读音只属于末项。末项不含汉字时（サラダオイル）整串退回纯文本，
+    // 给假名项加 ruby 只是在同一个词上重写一遍。
+    if (base.includes(REL_LIST_SEP)) {
+      const items = base.split(REL_ITEM_SPLIT_RE);
+      const last = items[items.length - 1];
+      if (!KANJI_RE.test(last)) return esc(base);
+      const head = items.slice(0, -1).join(REL_LIST_SEP);
+      return `${esc(head)}${REL_LIST_SEP}`
+        + `<ruby>${esc(last)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+    }
     return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
   }
   const parts = [];

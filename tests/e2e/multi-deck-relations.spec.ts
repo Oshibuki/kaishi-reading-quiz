@@ -222,6 +222,68 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     }
   });
 
+  test('长列表词头的单个读音不能整串盖在一个 ruby 上（注音只属于末项）', async ({ page }) => {
+    // 真实数据里有 54 条这类关系词：词头是「一・二・三・…・十」这样的列表，
+    // 而 reading 只对应其中最后一项（じゅう = 十）。整串包进一个 <ruby> 会让
+    // 浏览器把「じゅう」摊在整行汉字上方、还会折行成一上一下两截（用户截图）。
+    // 规则：读音只标在它所对应的那个词上，其余部分保持纯文本。
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
+    await selectDeck(page, N5_DECK_ID);
+    const data = await n5Data(page);
+    const { word } = firstWord(data, (s) => (s.relations ?? []).some(
+      (r) => r.headword.includes('・') && r.reading && !r.reading.includes('[')));
+    await seedDeckQuiz(page, N5_DECK_ID, word);
+    await mutateWordData(
+      page, word,
+      `entry.r = entry.r.map((s, k) => k === 0 ? { ...s, relations: [
+        { headword: '一・二・三・四・五・六・七・八・九・十', reading: 'じゅう', meaning: '数字1~10的叫法', kind: 'synonym' },
+        { headword: '月曜日・火曜日・水曜日・木曜日・金曜日・土曜日・日曜日', reading: 'にちようび', meaning: '星期', kind: 'synonym' },
+      ] } : s);`,
+      N5_DECK_ID,
+    );
+    await submitAnswer(page, WRONG_READING);
+
+    const tags = page.locator('#app .rel-card .rel-tag');
+    await expect(tags, '两条关联词各是一枚胶囊').toHaveCount(2);
+
+    const rendered = await tags.evaluateAll((els) => els.map((li) => {
+      const head = li.querySelector('span[lang="ja"]')!;
+      const clone = head.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+      return {
+        text: clone.textContent ?? '',
+        rubyCount: head.querySelectorAll('ruby').length,
+        rubyText: Array.from(head.querySelectorAll('ruby')).map((r) => {
+          const c = r.cloneNode(true) as HTMLElement;
+          c.querySelectorAll('rt, rp').forEach((n) => n.remove());
+          return c.textContent ?? '';
+        }),
+        rt: Array.from(head.querySelectorAll('rt')).map((rt) => rt.textContent ?? ''),
+      };
+    }));
+
+    // 词形一个字符都不能丢
+    expect(rendered[0].text, '整串词形应原样显示').toBe('一・二・三・四・五・六・七・八・九・十');
+    expect(rendered[1].text, '整串词形应原样显示').toBe('月曜日・火曜日・水曜日・木曜日・金曜日・土曜日・日曜日');
+
+    // 关键断言：ruby 不能包住整个列表——它必须只覆盖读音对应的那一项
+    for (const [i, r] of rendered.entries()) {
+      expect(r.rt.length, `第 ${i + 1} 枚胶囊最多一枚 rt`).toBeLessThanOrEqual(1);
+      if (r.rt.length) {
+        expect(r.rubyCount, `第 ${i + 1} 枚胶囊的 ruby 只应覆盖一个词项`).toBe(1);
+        const covered = r.rubyText[0];
+        expect(
+          covered.includes('・'),
+          `ruby 不应跨过「・」包住多项，实际包住了：${covered}`,
+        ).toBe(false);
+      }
+    }
+    expect(rendered[0].rt, '「…・十」的读音应是「じゅう」').toEqual(['じゅう']);
+    expect(rendered[0].rubyText, '「じゅう」应只标在「十」上').toEqual(['十']);
+    expect(rendered[1].rt, '「…・日曜日」的读音应是「にちようび」').toEqual(['にちようび']);
+    expect(rendered[1].rubyText, '「にちようび」应只标在「日曜日」上').toEqual(['日曜日']);
+  });
+
   test('反义关系词进「反义词」分组，两种类型可区分', async ({ page }) => {
     // 真实集里有 154 个「只有反义词」的词：关联词分组没有内容就不出现，反义词标题必须在
     await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
