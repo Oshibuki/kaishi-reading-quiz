@@ -657,3 +657,45 @@ class FrequencyParsingTest(unittest.TestCase):
             deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
             self.assertEqual([e['w'] for e in deck], ['再来月'],
                              '命令行指定 N3低频 时应以命令行为准，不用清单里的 1-N5')
+
+
+class HeadwordBracketNotationTest(unittest.TestCase):
+    """词头剥掉「漢字[かんじ]」注音括号：真实包有 174 条 VocabKanji 长这样。
+
+    词头会出现在题目、判定页大标题、统计与待复习清单上，留着方括号等于把原始
+    注音记法漏给用户；读音另有 VocabFurigana 字段，不依赖剥下来的内容。
+    """
+
+    def _headwords(self, td, pairs):
+        notes = eggrolls_notes()
+        for i, (kanji, furigana) in pairs:
+            notes[i]['VocabKanji'] = kanji
+            notes[i]['VocabFurigana'] = furigana
+        apkg_path = td / 'eggrolls.apkg'
+        _make_eggrolls_apkg(apkg_path, notes)
+        manifest_path = td / 'manifest.json'
+        write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+        r = run_data('--manifest', manifest_path, '--out', td / 'data')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+        return {e['w']: e['a'] for e in deck}
+
+    def test_trailing_bracket_is_stripped(self):
+        """「飴[あめ]」→「飴」：整串末尾括号去掉，读音仍取 VocabFurigana。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._headwords(Path(td), [(0, ('飴[あめ]', 'あめ'))])
+            self.assertIn('飴', got)
+            self.assertEqual(got['飴'], ['あめ'])
+
+    def test_infix_bracket_is_stripped_and_okurigana_kept(self):
+        """「嚙[か]む」→「嚙む」：夹心括号去掉，送假名原样保留。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._headwords(Path(td), [(0, ('嚙[か]む', 'かむ'))])
+            self.assertIn('嚙む', got)
+            self.assertEqual(got['嚙む'], ['かむ'])
+
+    def test_headword_without_brackets_is_unchanged(self):
+        """没有括号的词头一个字节都不动。"""
+        with tempfile.TemporaryDirectory() as td:
+            got = self._headwords(Path(td), [(0, ('高校', 'こうこう'))])
+            self.assertIn('高校', got)

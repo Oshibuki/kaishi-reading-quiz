@@ -470,6 +470,23 @@ def first_sense_reading(senses):
     return sense[0] if sense else ''
 
 
+def all_sense_readings(senses):
+    """义项数组里所有读音，按出现顺序去重——与索引受容读音的构造口径一致。
+
+    索引的受容读音是「该词头所有义项读音的并集」（同词头的多个 note 合并成一个
+    词条，各义项读音可能不同：間 かん / あいだ）。只拿首义项读音去比索引，会在
+    这类多读音词条上误报「首词读音不对齐」：eggrolls 十一个集共 21 条这样的词。
+    """
+    readings = []
+    for sense in senses if isinstance(senses, list) else [senses]:
+        raw = sense.get('reading') or '' if isinstance(sense, dict) else (sense[0] if sense else '')
+        for part in re.split(r'[・／/、，,]', raw):
+            part = part.strip()
+            if part and part not in readings:
+                readings.append(part)
+    return readings
+
+
 def deck_index_rows(deck):
     """索引行：[词头, 受容读音, 词频, 英文词形或空, 首义项录音键]，不含义项与英文义项。
 
@@ -578,10 +595,9 @@ def check_data_consistency(deck, index_rows, slices):
         # 否则结构化义项会因为多出 extra 而误报「首词义项不对齐」。
         if rows[0][0] != [slice_sense(s) for s in first['r']]:
             raise ValueError(f'第 {n} 片首词义项与索引不对齐')
-        # 逐字比对首义项读音与索引受容读音；多读音用同样的分隔符拆开，
-        # 只比首字符无法发现「なに」被写成「なん」这类漂移
-        first_readings = re.split(r'[・／/、，,]', first_sense_reading(rows[0][0]))
-        if first_readings != index_rows[n * SLICE_SIZE][1]:
+        # 逐字比对读音与索引受容读音；索引是全部义项读音的并集，这里也要按同一口径
+        # 取，只比首义项会在多读音词条（間 かん / あいだ）上误报
+        if all_sense_readings(rows[0][0]) != index_rows[n * SLICE_SIZE][1]:
             raise ValueError(f'第 {n} 片首词读音与索引不对齐')
 
 

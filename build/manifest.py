@@ -165,6 +165,17 @@ def _frequency(value):
         return 99999
 
 
+def strip_bracket_notation(text):
+    """把「漢字[かんじ]」记法还原成无括号的词形：飴[あめ] → 飴、嚙[か]む → 嚙む。
+
+    eggrolls 的 VocabKanji 有 174 条带这种注音括号（原生字段就长这样），它直接成为
+    练习集的规范词头。词头会出现在题目、判定页大标题、统计与待复习清单里，留着方括号
+    等于把原始记法漏给用户。读音另有 VocabFurigana 字段，不依赖这里剥下来的内容，
+    所以直接去掉括号段即可，不重新拼读音。
+    """
+    return re.sub(r'\[[^\[\]]*\]', '', text or '')
+
+
 def _relations(fields, mapping):
     """从 SentTypeN=関/対 与共享 Sent* 槽位提取关系词。"""
     relations = []
@@ -333,7 +344,8 @@ def build_deck(notes, manifest, subdeck=None):
 
     groups = collections.OrderedDict()
     for note in notes:
-        word = clean(_pick(note, mapping, 'headword'))
+        # 词头剥掉「漢字[かんじ]」注音括号：它会出现在题目与判定页大标题上
+        word = clean(strip_bracket_notation(_pick(note, mapping, 'headword')))
         if not word:
             continue
         groups.setdefault(word, []).append(note)
