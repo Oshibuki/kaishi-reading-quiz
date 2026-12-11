@@ -616,3 +616,44 @@ class FrequencyParsingTest(unittest.TestCase):
             got = self._frequencies(Path(td), [(0, ''), (1, 'n/a')])
             self.assertEqual(got['高校'], 99999)
             self.assertEqual(got['なす'], 99999)
+
+    def test_manifest_declared_subdeck_applies_without_the_flag(self):
+        """清单里声明的 subdeck 不手传 --subdeck 也生效：清单是「取哪一集」的声明处。
+
+        真实 eggrolls 卡包有 10,654 条笔记，漏传子卡组会把整包导入成一个集——
+        这类失误是静默的（构建照样成功），只能靠这里挡住。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'eggrolls.apkg'
+            make_eggrolls_apkg(apkg_path)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path, source={'apkg': str(apkg_path)},
+                           subdeck={'rule': 'first_tag_segment',
+                                    'tagPrefix': EGGROLLS_ROOT + '::',
+                                    'subdeck': '1-N5'})
+
+            r = run_data('--manifest', manifest_path, '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual([e['w'] for e in deck], ['高校', 'なす'],
+                             '清单声明 1-N5 时不应把其他子卡组一并导入')
+
+    def test_command_line_subdeck_wins_over_the_manifest(self):
+        """命令行 --subdeck 优先于清单声明：临时只导一档时不用改清单。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'eggrolls.apkg'
+            make_eggrolls_apkg(apkg_path)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path, source={'apkg': str(apkg_path)},
+                           subdeck={'rule': 'first_tag_segment',
+                                    'tagPrefix': EGGROLLS_ROOT + '::',
+                                    'subdeck': '1-N5'})
+
+            r = run_data('--manifest', manifest_path, '--subdeck', 'N3低频',
+                         '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual([e['w'] for e in deck], ['再来月'],
+                             '命令行指定 N3低频 时应以命令行为准，不用清单里的 1-N5')

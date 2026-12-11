@@ -170,6 +170,10 @@ def load_from_manifest(manifest_path, subdeck=None, set_id=None, apkg=None,
     notes = deck_manifest.read_notes_with_subdeck(
         apkg_path, spec['fields'], spec['subdeck']['rule'],
         spec['subdeck'].get('tagPrefix', ''))
+    # 命令行 --subdeck 优先；没给时用清单里声明的子卡组。清单是「这一集取哪个子卡组」
+    # 的唯一声明处，不读它就等于每次都得手传一遍，漏传会静默把整个卡包导入成一个集。
+    if subdeck is None:
+        subdeck = spec['subdeck'].get('subdeck')
     if subdeck is not None:
         notes = [n for n in notes if n.get('_subdeck') == subdeck]
     notes, audio = deck_manifest.resolve_audio(apkg_path, notes, spec['fields'])
