@@ -1317,3 +1317,42 @@ class PerSetSiteTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PerSetIndexBudgetTest(unittest.TestCase):
+    """命名集的索引预算按词数折算：默认集阈值是按 1476 词调的。
+
+    eggrolls 的读音数组另存完整假名（19.0 B/词 vs 默认集 13.7 B/词），2157 词的
+    n1-low 索引 41 KB 会顶穿按 1476 词定的 25 KB 线。索引体积与词数线性相关，按
+    每词上限折算；默认集仍走原来那条固定阈值，回归时照样报警。
+    """
+
+    def test_index_budget_scales_with_word_count(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            # 造一个远超默认集阈值、但与词数相称的第二集
+            big = []
+            for i in range(3000):
+                big.append({
+                    'w': f'言葉{i:04d}', 'a': [f'ことば{i:04d}'], 'f': i,
+                    'r': [{'reading': f'ことば{i:04d}', 'meaning': '测试', 'pos': '名',
+                           'notes': '', 'example': '', 'exampleTranslation': '',
+                           'exampleTranslationTC': '', 'audioKey': None, 'frequency': i,
+                           'relations': [], 'extra': {}}],
+                })
+            set_dir = data / 'decks' / SET_ID
+            set_dir.mkdir(parents=True)
+            (set_dir / 'deck.json').write_text(
+                json.dumps(big, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+            write_second_set(data)  # 覆写 registry 与录音，词表保留上面这份
+            (set_dir / 'deck.json').write_text(
+                json.dumps(big, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {})
+
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0,
+                             f'3000 词的命名集应按词数折算索引预算，不该被 25 KB 挡住：{r.stderr}')
+            size = len(gzip.compress((out / 'assets/decks' / SET_ID / 'deck-index.js').read_bytes()))
+            self.assertLess(size, 3000 * 25, '3000 词的索引应在折算预算内')

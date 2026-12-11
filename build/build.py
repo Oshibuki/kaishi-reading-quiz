@@ -527,6 +527,11 @@ SLICE_SENSE_KEYS = (
     'audioKey', 'frequency', 'meaningTC', 'exampleTranslationTC',
 )
 
+# 命名集索引预算：按词数折算的每词上限（实测 eggrolls 19.0 B/词，留约 30% 余量），
+# 并以默认集的 25 KB 为下限（小集不被这条折算压低）。
+SET_INDEX_BYTES_PER_WORD = 25
+SET_INDEX_BUDGET_BYTES = 25 * 1024
+
 
 def slice_sense(sense):
     """分片里的义项：只留运行时真正读取的字段，丢掉 extra 这类构建期证据。
@@ -815,7 +820,7 @@ def site_outputs(data_dir):
             files[f'{prefix}/{rel}' if prefix else 'assets/' + rel] = path.read_bytes()
         if set_id:
             check_set_namespace(set_id, deck, audio_rels, registry)
-            check_set_budget(files, index_rel, slice_dir, prefix)
+            check_set_budget(files, index_rel, slice_dir, prefix, len(deck))
 
         check_data_consistency(deck, deck_index_rows(deck), slices)
         n_deck += len(deck)
@@ -891,11 +896,23 @@ def set_audio_module(set_id):
     return src.encode('utf-8')
 
 
-def check_set_budget(files, index_rel, slice_dir, prefix):
-    """命名空间练习集的 gzip 预算沿用默认集阈值，不放宽。"""
+def check_set_budget(files, index_rel, slice_dir, prefix, word_count):
+    """命名空间练习集的 gzip 预算：分片沿用默认集阈值，索引按词数等比放宽。
+
+    默认集的索引阈值（25 KB）是按 1476 词调的（实测 13.7 B/词）。清单导入的集索引
+    成本更高：eggrolls 的读音数组另存完整假名，多数词读音与词头不同（19.0 B/词），
+    2157 词的 n1-low 索引 41 KB 就顶穿了按 1476 词定的那条线。索引体积与词数基本
+    线性相关，所以按实测的每词上限折算，而不是整体抬高默认集的阈值——后者会让默认
+    集回归时悄悄变大而不报警。
+
+    分片预算不放宽：分片体积取决于每片词数（SLICE_SIZE 固定 250），与总词数无关，
+    实测各集单片 21–23 KB、总量最大 188 KB，都在原阈值内。
+    """
     size = len(gzip.compress(files[index_rel]))
-    if size >= 25 * 1024:
-        raise ValueError(f'{index_rel} gzip {size} 字节超出 25 KB 预算')
+    index_budget = max(SET_INDEX_BUDGET_BYTES, word_count * SET_INDEX_BYTES_PER_WORD)
+    if size >= index_budget:
+        raise ValueError(f'{index_rel} gzip {size} 字节超出 {index_budget // 1024} KB 预算'
+                         f'（{word_count} 词 × {SET_INDEX_BYTES_PER_WORD} B/词）')
     total = 0
     for rel in sorted(files):
         if rel.startswith(slice_dir + '/slice-') and rel.endswith('.js'):
