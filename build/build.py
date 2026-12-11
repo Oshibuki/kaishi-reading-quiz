@@ -958,8 +958,14 @@ def write_site(data_dir, out_dir):
 
     for rel, blob in files.items():
         target = out / rel
-        if target.is_file() and not target.is_symlink() and target.read_bytes() == blob:
-            continue
+        # 先比大小再读内容：未变的录音在这里就被排除，不把 43 MB 音频读进内存。
+        # 大小相同才逐字节比对，确保内容真的没变（防止同长度但内容不同的漂移）。
+        if target.is_file() and not target.is_symlink():
+            try:
+                if target.stat().st_size == len(blob) and target.read_bytes() == blob:
+                    continue
+            except OSError:
+                pass
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(blob)
 

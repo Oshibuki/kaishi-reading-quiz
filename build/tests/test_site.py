@@ -1356,3 +1356,31 @@ class PerSetIndexBudgetTest(unittest.TestCase):
                              f'3000 词的命名集应按词数折算索引预算，不该被 25 KB 挡住：{r.stderr}')
             size = len(gzip.compress((out / 'assets/decks' / SET_ID / 'deck-index.js').read_bytes()))
             self.assertLess(size, 3000 * 25, '3000 词的索引应在折算预算内')
+
+
+class RepeatedBuildDoesNotRewriteRecordingsTest(unittest.TestCase):
+    """重复构建不重写音频：一万多个录音每次重写会白白磨损 SSD。
+
+    write_site 靠内容比对跳过未变文件，这里用 mtime + inode 双重断言锁住这个保证：
+    连续构建两次，所有录音的时间戳与 inode 都必须原样不动。inode 变化意味着文件被
+    删掉重建过——那同样是多余的写。
+    """
+
+    def test_repeated_build_leaves_every_recording_untouched(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = fixture_data(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            def snapshot():
+                return {p.relative_to(out).as_posix(): (p.stat().st_ino, p.stat().st_mtime_ns)
+                        for p in out.rglob('*.mp3')}
+
+            before = snapshot()
+            self.assertTrue(before, '夹具应产出录音，否则这条断言是空的')
+            # 连跑两次：第一次是常规重跑，第二次确认状态没被上次构建改变
+            for _ in range(2):
+                self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+                self.assertEqual(snapshot(), before,
+                                 '未变的录音在重复构建后不该被重写（mtime / inode 都要原样）')
