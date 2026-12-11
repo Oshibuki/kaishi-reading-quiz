@@ -503,11 +503,36 @@ def deck_index_js(deck, version, set_id=None, audio_namespace=None, content_lang
 SLICE_SIZE = 250
 SLICE_DIR = 'assets/deck-slices'
 
+# 分片义项保留的字段：`deck.js` 的 asSense 读取的全部字段，加上判定页要用 relations。
+# 其余（尤其 extra）留在全量词表里，不进首屏载荷。
+SLICE_SENSE_KEYS = (
+    'reading', 'meaning', 'pos', 'notes', 'example', 'exampleTranslation',
+    'audioKey', 'frequency', 'meaningTC', 'exampleTranslationTC',
+)
+
+
+def slice_sense(sense):
+    """分片里的义项：只留运行时真正读取的字段，丢掉 extra 这类构建期证据。
+
+    `extra` 收集未影射的原生字段（Sent*2/3/4、NoteID、VocabPitch 等），是给复核用的
+    构建期证据，运行时不读（`deck.js` 的 asSense 只取 10 个字段 + relations）。清单
+    导入的结构化义项把它一并带进分片，实测占 payload 的 65%：eggrolls-n5 三片各
+    47 KB，超出单片 35 KB 的预算。分片是首屏按需加载的载荷，不是数据归档，这里按
+    运行时字段白名单裁剪。旧 8 元组本来就没有这些字段，裁剪对默认集是无操作。
+    """
+    if not isinstance(sense, dict):
+        return sense
+    trimmed = {key: sense[key] for key in SLICE_SENSE_KEYS if key in sense}
+    if sense.get('relations'):
+        trimmed['relations'] = sense['relations']
+    return trimmed
+
 
 def slice_rows(deck, number):
     """第 number 片（0 起）：只存 [中文义项, 英文义项]，位置与索引一一对齐。"""
     start = number * SLICE_SIZE
-    return [[deck[i]['r'], deck[i].get('e')] for i in range(start, min(start + SLICE_SIZE, len(deck)))]
+    return [[[slice_sense(s) for s in deck[i]['r']], deck[i].get('e')]
+            for i in range(start, min(start + SLICE_SIZE, len(deck)))]
 
 
 def slice_js(rows, version, number):
@@ -549,7 +574,9 @@ def check_data_consistency(deck, index_rows, slices):
         raise ValueError('索引首词与全量词表不对齐')
     for n, rows in enumerate(slices):
         first = deck[n * SLICE_SIZE]
-        if rows[0][0] != first['r']:
+        # 分片义项是裁剪后的形状（见 slice_sense），比对基准要用同一个裁剪函数，
+        # 否则结构化义项会因为多出 extra 而误报「首词义项不对齐」。
+        if rows[0][0] != [slice_sense(s) for s in first['r']]:
             raise ValueError(f'第 {n} 片首词义项与索引不对齐')
         # 逐字比对首义项读音与索引受容读音；多读音用同样的分隔符拆开，
         # 只比首字符无法发现「なに」被写成「なん」这类漂移
