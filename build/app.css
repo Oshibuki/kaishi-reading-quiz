@@ -201,7 +201,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
-.verdict{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:16px}
+.verdict{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;padding:14px 18px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:12px}
 .verdict-body{flex:1 1 220px;min-width:0}
 /* 四主题判定区（工单 05，判定页改版 #91，补强 #104、#106）：旧变量迁到角色令牌，
    四组合下随 data-ui-theme 一起换色。判定结论由题头右上角的朱印独占。
@@ -291,7 +291,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 判定页纠错反馈：罗马字行 +「错在哪」块；mark 只作视觉强调，类型句承担可读描述 */
 .roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:6px}
 .roma-line b{font-size:var(--type-subtitle);font-weight:700;letter-spacing:.02em}
-.fix{margin:12px 0 16px;padding:12px 16px;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card)}
+.fix{margin:8px 0 12px;padding:10px 14px;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card)}
 .fix h4{margin:0 0 8px;font-size:var(--type-label);line-height:20px;font-weight:700;color:var(--primary)}
 .fix p{margin:4px 0;font-size:var(--type-body);line-height:1.6}
 .fix-line{display:flex;align-items:center;gap:8px}
@@ -531,8 +531,11 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 
 /* ≥1100：判定页双栏——左侧判定/词头/读音/罗马字/错在哪/下一题，右侧义项；窄屏按 DOM 顺序堆叠 */
 @media (min-width:1100px){
-  .wrap:has(.answer){max-width:1280px}
-  .answer{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);grid-template-areas:"top top" "side senses" "nav senses";gap:0 40px;align-items:start}
+  /* 宽屏横向留白：1440 闲置 160px、1753 闲置 473px、1920 闲置 640px。
+     上限放到 1600 让正文列跟着长，例句与释义少折行，纵向自然变矮（用户反馈
+     「例句要滚动才看得到」）。侧栏保持 320–420 的阅读舒适区，不被拉成宽行。 */
+  .wrap:has(.answer){max-width:1600px}
+  .answer{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,28vw,420px);grid-template-areas:"top top" "side senses" "nav senses";gap:0 40px;align-items:start}
   .answer-top{grid-area:top}
   .answer-side{grid-area:side;min-width:0}
   .answer-senses{grid-area:senses;min-width:0}
