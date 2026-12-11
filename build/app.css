@@ -201,7 +201,7 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .ans input{flex:1;min-width:0;min-height:52px;font-family:var(--font-ja);font-size:var(--type-reading);line-height:1.4;font-weight:400;color:var(--on-surface);background:transparent;border:0;padding:8px 0;outline:none}
 .ans input::placeholder{color:var(--on-surface-variant);opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:0 8px;margin:12px 0 0 -8px}
-.verdict{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;padding:16px 20px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:16px}
+.verdict{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;padding:14px 18px;border:1px solid var(--outline-variant);border-radius:var(--shape-md);background:var(--surface);margin-bottom:12px}
 .verdict-body{flex:1 1 220px;min-width:0}
 /* 四主题判定区（工单 05，判定页改版 #91，补强 #104、#106）：旧变量迁到角色令牌，
    四组合下随 data-ui-theme 一起换色。判定结论由题头右上角的朱印独占。
@@ -252,7 +252,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .verdict-ans-v mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
 /* #104：答错时多出的小标签，与「你的答案」同行附近；描边 + 文字，不只靠颜色。 */
 /* 独立例句区（#91）：默认 3 条 + 「展开另外 N 条」。每条 = 朗读按钮 + 原句 + 译文。 */
-.examples{margin-top:16px;padding-top:16px;border-top:1px solid var(--outline-variant)}
+/* 例句嵌在判定卡片内（.verdict-body 末尾）：分隔线仍在，外边距收掉——
+   卡片自身的内边距已经给了呼吸，再加 16px 会让它跟上方元信息脱开。 */
+.examples{margin-top:14px;padding-top:14px;border-top:1px solid var(--outline-variant)}
 .ex-title{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px}
 .ex-list{list-style:none;margin:0;padding:0}
 .ex-item{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--outline-variant)}
@@ -275,6 +277,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .rel-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0;color:var(--on-surface)}
 .rel-tags{list-style:none;margin:0;padding:0;display:flex;gap:8px;flex-wrap:wrap}
 .rel-tag{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--outline);border-radius:var(--shape-pill);background:var(--surface-card);color:var(--on-surface);font-size:var(--type-body)}
+/* 词条抬到副标题级 + 主色 + 半粗，与释义（14px 灰色标签体）拉开层级（#112）：
+   只动日文词条这一侧，释义沿用 .rel-mean 自己的字号与颜色。 */
+.rel-tag>span[lang="ja"]{font-size:var(--type-subtitle);font-weight:600;line-height:1.3;color:var(--primary)}
 .rel-tag ruby{ruby-position:over}
 .rel-tag rt{font-size:.72em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
 .rel-mean{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
@@ -286,16 +291,12 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 判定页的 Nadeshiko 入口是描边按钮（#91）：在 .btn 基础上只换描边与字重 */
 .btn.nade-cta{margin-top:8px;min-height:48px;padding:0 24px;border:2px solid var(--primary);color:var(--primary);font-size:var(--type-body);font-weight:700;text-decoration:none}
 /* 判定页纠错反馈：罗马字行 +「错在哪」块；mark 只作视觉强调，类型句承担可读描述 */
-.roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:6px}
+/* 罗马字与错误类型说明都并进 .diff-compare（原「错在哪」区块已删）：
+   下面两条沿用原来的排版口径，只是不再需要一个独立卡片外壳。 */
+.roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:2px}
 .roma-line b{font-size:var(--type-subtitle);font-weight:700;letter-spacing:.02em}
-.fix{margin:12px 0 16px;padding:12px 16px;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card)}
-.fix h4{margin:0 0 8px;font-size:var(--type-label);line-height:20px;font-weight:700;color:var(--primary)}
-.fix p{margin:4px 0;font-size:var(--type-body);line-height:1.6}
-.fix-line{display:flex;align-items:center;gap:8px}
-.fix-ico{display:inline-flex;flex:none;color:var(--on-surface-variant)}
-.fix-should .fix-ico{color:var(--primary)}
-.fix mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
-.fix .fix-type{color:var(--on-surface-variant)}
+.diff-type{margin:2px 0 0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:1.6}
+.diff-compare mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:var(--shape-xs)}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 .rd-list{list-style:none;margin:0;padding:0}
 .rd-list>li{border-top:1px solid var(--outline-variant);padding:16px 0 24px}
@@ -528,8 +529,11 @@ body:has(#opts) .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px)
 
 /* ≥1100：判定页双栏——左侧判定/词头/读音/罗马字/错在哪/下一题，右侧义项；窄屏按 DOM 顺序堆叠 */
 @media (min-width:1100px){
-  .wrap:has(.answer){max-width:1280px}
-  .answer{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);grid-template-areas:"top top" "side senses" "nav senses";gap:0 40px;align-items:start}
+  /* 宽屏横向留白：1440 闲置 160px、1753 闲置 473px、1920 闲置 640px。
+     上限放到 1600 让正文列跟着长，例句与释义少折行，纵向自然变矮（用户反馈
+     「例句要滚动才看得到」）。侧栏保持 320–420 的阅读舒适区，不被拉成宽行。 */
+  .wrap:has(.answer){max-width:1600px}
+  .answer{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,28vw,420px);grid-template-areas:"top top" "side senses" "nav senses";gap:0 40px;align-items:start}
   .answer-top{grid-area:top}
   .answer-side{grid-area:side;min-width:0}
   .answer-senses{grid-area:senses;min-width:0}

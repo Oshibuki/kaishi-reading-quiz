@@ -45,6 +45,20 @@ def encode_audio(src, dst, bitrate):
                     '-ac', '1', '-ar', '22050', '-b:a', bitrate, str(dst)], check=True)
 
 
+def transcode_audio_bytes(blob, bitrate):
+    """把卡包里的一段录音字节转码成单声道 22.05kHz mp3，返回字节。
+
+    ffmpeg 按内容探测格式，不需要扩展名；临时目录随调用销毁，不落任何中间产物
+    到源数据目录。转码失败抛 CalledProcessError，由调用方决定跳过还是失败。
+    """
+    with tempfile.TemporaryDirectory() as tmp_str:
+        tmp = Path(tmp_str)
+        src, dst = tmp / 'in', tmp / 'out.mp3'
+        src.write_bytes(blob)
+        encode_audio(src, dst, bitrate)
+        return dst.read_bytes()
+
+
 def require_ffmpeg():
     """转码录音需要 ffmpeg；只读卡包、不转码时不该要求它。"""
     if not shutil.which('ffmpeg'):
@@ -119,26 +133,62 @@ def load_zh_apkg(apkg_path, bitrate):
 AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
 
 
-def load_from_manifest(manifest_path, subdeck=None, set_id=None):
+def drop_missing_audio(deck, audio):
+    """清掉指向缺失录音的义项键：转码失败的词回退语音朗读，不留悬空引用。"""
+    for entry in deck:
+        for sense in entry['r']:
+            if isinstance(sense, dict):
+                if sense.get('audioKey') and sense['audioKey'] not in audio:
+                    sense['audioKey'] = None
+            elif len(sense) > 6 and sense[6] and sense[6] not in audio:
+                sense[6] = None
+
+
+def load_from_manifest(manifest_path, subdeck=None, set_id=None, apkg=None,
+                       bitrate='24k'):
     """按练习集清单读取卡包，生成词条与录音字节。
 
+    `apkg` 给出时覆盖清单声明的 source.apkg：清单只写文件名（可提交），真实卡包
+    路径由命令行传入，构建时不必把大文件放进仓库。相对路径按当前工作目录解析。
+
     先按子卡组筛掉不属于本集的笔记，再把影射录音字段里的 [sound:文件名] 解析成
-    媒体序号键；命名空间练习集（--set-id）给键加上 <set-id>/ 前缀，默认 Kaishi
-    路径不带 set_id、键形状不变。最后只保留词条真正引用的录音，让练习集的音频
-    目录与数据一一对应。
+    媒体序号键；录音与中文卡包路径一样经 ffmpeg 转码成单声道 22.05kHz mp3（按
+    `bitrate`），原始录音合计近百 MB，原样入库不可接受。命名空间练习集（--set-id）
+    给键加上 <set-id>/ 前缀，默认 Kaishi 路径不带 set_id、键形状不变。最后只保留
+    词条真正引用的录音，让练习集的音频目录与数据一一对应。
     """
     spec = deck_manifest.load_manifest(manifest_path)
-    source = spec['source']['apkg']
-    apkg_path = Path(source)
-    if not apkg_path.is_absolute():
-        apkg_path = spec['_dir'] / apkg_path
+    if apkg is not None:
+        apkg_path = Path(apkg)
+        if not apkg_path.is_absolute():
+            apkg_path = Path.cwd() / apkg_path
+    else:
+        source = spec['source']['apkg']
+        apkg_path = Path(source)
+        if not apkg_path.is_absolute():
+            apkg_path = spec['_dir'] / apkg_path
     notes = deck_manifest.read_notes_with_subdeck(
         apkg_path, spec['fields'], spec['subdeck']['rule'],
         spec['subdeck'].get('tagPrefix', ''))
+    # 命令行 --subdeck 优先；没给时用清单里声明的子卡组。清单是「这一集取哪个子卡组」
+    # 的唯一声明处，不读它就等于每次都得手传一遍，漏传会静默把整个卡包导入成一个集。
+    if subdeck is None:
+        subdeck = spec['subdeck'].get('subdeck')
     if subdeck is not None:
         notes = [n for n in notes if n.get('_subdeck') == subdeck]
     notes, audio = deck_manifest.resolve_audio(apkg_path, notes, spec['fields'])
+    # 没有录音就没有转码这一步，也就没有 ffmpeg 这个前置依赖
+    if audio:
+        require_ffmpeg()
+        transcoded = {}
+        for key, blob in audio.items():
+            try:
+                transcoded[key] = transcode_audio_bytes(blob, bitrate)
+            except subprocess.CalledProcessError:
+                print(f'警告：录音 {key} 转码失败，已跳过（该词会改用语音朗读）')
+        audio = transcoded
     deck = deck_manifest.build_deck(notes, spec)
+    drop_missing_audio(deck, audio)
     if set_id is not None:
         for e in deck:
             for s in e['r']:
@@ -411,13 +461,21 @@ def sense_audio_key(sense):
     return sense[6] if len(sense) > 6 else None
 
 
-def first_sense_reading(senses):
-    """从分片的「义项数组」里取首义项读音：旧 8 元组取第 0 项，
-    结构化义项取 reading 字段（再按同样的分隔符逐字比对）。"""
-    sense = senses[0] if isinstance(senses, list) and senses else senses
-    if isinstance(sense, dict):
-        return sense.get('reading') or ''
-    return sense[0] if sense else ''
+def all_sense_readings(senses):
+    """义项数组里所有读音，按出现顺序去重——与索引受容读音的构造口径一致。
+
+    索引的受容读音是「该词头所有义项读音的并集」（同词头的多个 note 合并成一个
+    词条，各义项读音可能不同：間 かん / あいだ）。只拿首义项读音去比索引，会在
+    这类多读音词条上误报「首词读音不对齐」：eggrolls 十一个集共 21 条这样的词。
+    """
+    readings = []
+    for sense in senses if isinstance(senses, list) else [senses]:
+        raw = sense.get('reading') or '' if isinstance(sense, dict) else (sense[0] if sense else '')
+        for part in re.split(r'[・／/、，,]', raw):
+            part = part.strip()
+            if part and part not in readings:
+                readings.append(part)
+    return readings
 
 
 def deck_index_rows(deck):
@@ -453,11 +511,41 @@ def deck_index_js(deck, version, set_id=None, audio_namespace=None, content_lang
 SLICE_SIZE = 250
 SLICE_DIR = 'assets/deck-slices'
 
+# 分片义项保留的字段：`deck.js` 的 asSense 读取的全部字段，加上判定页要用 relations。
+# 其余（尤其 extra）留在全量词表里，不进首屏载荷。
+SLICE_SENSE_KEYS = (
+    'reading', 'meaning', 'pos', 'notes', 'example', 'exampleTranslation',
+    'audioKey', 'frequency', 'meaningTC', 'exampleTranslationTC',
+)
+
+# 命名集索引预算：按词数折算的每词上限（实测 eggrolls 19.0 B/词，留约 30% 余量），
+# 并以默认集的 25 KB 为下限（小集不被这条折算压低）。
+SET_INDEX_BYTES_PER_WORD = 25
+SET_INDEX_BUDGET_BYTES = 25 * 1024
+
+
+def slice_sense(sense):
+    """分片里的义项：只留运行时真正读取的字段，丢掉 extra 这类构建期证据。
+
+    `extra` 收集未影射的原生字段（Sent*2/3/4、NoteID、VocabPitch 等），是给复核用的
+    构建期证据，运行时不读（`deck.js` 的 asSense 只取 10 个字段 + relations）。清单
+    导入的结构化义项把它一并带进分片，实测占 payload 的 65%：eggrolls-n5 三片各
+    47 KB，超出单片 35 KB 的预算。分片是首屏按需加载的载荷，不是数据归档，这里按
+    运行时字段白名单裁剪。旧 8 元组本来就没有这些字段，裁剪对默认集是无操作。
+    """
+    if not isinstance(sense, dict):
+        return sense
+    trimmed = {key: sense[key] for key in SLICE_SENSE_KEYS if key in sense}
+    if sense.get('relations'):
+        trimmed['relations'] = sense['relations']
+    return trimmed
+
 
 def slice_rows(deck, number):
     """第 number 片（0 起）：只存 [中文义项, 英文义项]，位置与索引一一对齐。"""
     start = number * SLICE_SIZE
-    return [[deck[i]['r'], deck[i].get('e')] for i in range(start, min(start + SLICE_SIZE, len(deck)))]
+    return [[[slice_sense(s) for s in deck[i]['r']], deck[i].get('e')]
+            for i in range(start, min(start + SLICE_SIZE, len(deck)))]
 
 
 def slice_js(rows, version, number):
@@ -499,12 +587,13 @@ def check_data_consistency(deck, index_rows, slices):
         raise ValueError('索引首词与全量词表不对齐')
     for n, rows in enumerate(slices):
         first = deck[n * SLICE_SIZE]
-        if rows[0][0] != first['r']:
+        # 分片义项是裁剪后的形状（见 slice_sense），比对基准要用同一个裁剪函数，
+        # 否则结构化义项会因为多出 extra 而误报「首词义项不对齐」。
+        if rows[0][0] != [slice_sense(s) for s in first['r']]:
             raise ValueError(f'第 {n} 片首词义项与索引不对齐')
-        # 逐字比对首义项读音与索引受容读音；多读音用同样的分隔符拆开，
-        # 只比首字符无法发现「なに」被写成「なん」这类漂移
-        first_readings = re.split(r'[・／/、，,]', first_sense_reading(rows[0][0]))
-        if first_readings != index_rows[n * SLICE_SIZE][1]:
+        # 逐字比对读音与索引受容读音；索引是全部义项读音的并集，这里也要按同一口径
+        # 取，只比首义项会在多读音词条（間 かん / あいだ）上误报
+        if all_sense_readings(rows[0][0]) != index_rows[n * SLICE_SIZE][1]:
             raise ValueError(f'第 {n} 片首词读音与索引不对齐')
 
 
@@ -669,7 +758,8 @@ def site_outputs(data_dir):
     has_default = (default_dir / 'deck.json').is_file()
     sets = [(None, default_dir, '', DEFAULT_CONTENT_LANGUAGES)] if has_default else []
     if registry is not None:
-        for set_id, spec in sorted(registry.items()):
+        # 按登记顺序构建，与选择器展示顺序一致（registry.js 同样不排序）
+        for set_id, spec in registry.items():
             sets.append((set_id, data / spec['path'], spec['audioNamespace'],
                         spec['contentLanguages']))
         # 存在登记文件却还有未登记的数据目录：漂移/漏登记必须失败，不能静默跳过
@@ -722,7 +812,7 @@ def site_outputs(data_dir):
             files[f'{prefix}/{rel}' if prefix else 'assets/' + rel] = path.read_bytes()
         if set_id:
             check_set_namespace(set_id, deck, audio_rels, registry)
-            check_set_budget(files, index_rel, slice_dir, prefix)
+            check_set_budget(files, index_rel, slice_dir, prefix, len(deck))
 
         check_data_consistency(deck, deck_index_rows(deck), slices)
         n_deck += len(deck)
@@ -755,7 +845,10 @@ def deck_registry_js(registry):
         'sample': False,
         'contentLanguages': list(DEFAULT_CONTENT_LANGUAGES),
     }]
-    for set_id in sorted(registry or {}):
+    # 按登记表声明顺序输出，不排序：顺序就是练习集选择器里的展示顺序，
+    # eggrolls 按 N5→N1 难度曲线登记（ADR-0013）。sorted() 会把它变成字母序
+    # n1-high…n5，等于把难度曲线倒过来。
+    for set_id in (registry or {}):
         entry_spec = registry[set_id]
         entries.append({
             'id': set_id,
@@ -798,11 +891,23 @@ def set_audio_module(set_id):
     return src.encode('utf-8')
 
 
-def check_set_budget(files, index_rel, slice_dir, prefix):
-    """命名空间练习集的 gzip 预算沿用默认集阈值，不放宽。"""
+def check_set_budget(files, index_rel, slice_dir, prefix, word_count):
+    """命名空间练习集的 gzip 预算：分片沿用默认集阈值，索引按词数等比放宽。
+
+    默认集的索引阈值（25 KB）是按 1476 词调的（实测 13.7 B/词）。清单导入的集索引
+    成本更高：eggrolls 的读音数组另存完整假名，多数词读音与词头不同（19.0 B/词），
+    2157 词的 n1-low 索引 41 KB 就顶穿了按 1476 词定的那条线。索引体积与词数基本
+    线性相关，所以按实测的每词上限折算，而不是整体抬高默认集的阈值——后者会让默认
+    集回归时悄悄变大而不报警。
+
+    分片预算不放宽：分片体积取决于每片词数（SLICE_SIZE 固定 250），与总词数无关，
+    实测各集单片 21–23 KB、总量最大 188 KB，都在原阈值内。
+    """
     size = len(gzip.compress(files[index_rel]))
-    if size >= 25 * 1024:
-        raise ValueError(f'{index_rel} gzip {size} 字节超出 25 KB 预算')
+    index_budget = max(SET_INDEX_BUDGET_BYTES, word_count * SET_INDEX_BYTES_PER_WORD)
+    if size >= index_budget:
+        raise ValueError(f'{index_rel} gzip {size} 字节超出 {index_budget // 1024} KB 预算'
+                         f'（{word_count} 词 × {SET_INDEX_BYTES_PER_WORD} B/词）')
     total = 0
     for rel in sorted(files):
         if rel.startswith(slice_dir + '/slice-') and rel.endswith('.js'):
@@ -848,8 +953,14 @@ def write_site(data_dir, out_dir):
 
     for rel, blob in files.items():
         target = out / rel
-        if target.is_file() and not target.is_symlink() and target.read_bytes() == blob:
-            continue
+        # 先比大小再读内容：未变的录音在这里就被排除，不把 43 MB 音频读进内存。
+        # 大小相同才逐字节比对，确保内容真的没变（防止同长度但内容不同的漂移）。
+        if target.is_file() and not target.is_symlink():
+            try:
+                if target.stat().st_size == len(blob) and target.read_bytes() == blob:
+                    continue
+            except OSError:
+                pass
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(blob)
 
@@ -928,6 +1039,9 @@ def run_data(argv):
     source.add_argument('--manifest', help='练习集清单（manifest.json）；声明来源、字段影射、子卡组与能力')
     ap.add_argument('--subdeck', help='从卡包中只导入指定子卡组（配合 --manifest）')
     ap.add_argument('--set-id', help='写成命名空间练习集：<out>/decks/<id>/（配合 --manifest）')
+    ap.add_argument('--apkg',
+                    help='覆盖清单声明的 source.apkg（配合 --manifest）：清单只写文件名，'
+                         '真实卡包路径由命令行传入，不入库')
     ap.add_argument('--en-apkg', help='英文牌组文件路径（.apkg），用于附加英文义项')
     ap.add_argument('--bitrate', default='24k', help='从卡包转码录音时的码率，默认 24k')
     ap.add_argument('--out', default='data', help='输出目录，默认 data')
@@ -939,6 +1053,8 @@ def run_data(argv):
         ap.error('--subdeck 需要配合 --manifest 使用')
     if args.set_id is not None and not args.manifest:
         ap.error('--set-id 需要配合 --manifest 使用')
+    if args.apkg and not args.manifest:
+        ap.error('--apkg 需要配合 --manifest 使用')
     if args.set_id is not None:
         err = deck_manifest.validate_set_id(args.set_id)
         if err:
@@ -951,8 +1067,10 @@ def run_data(argv):
     try:
         if args.manifest:
             # 清单路径是展开阶段的新入口：按影射读取字段、筛子卡组、产出结构化义项。
-            # 录音按包内原样复制（不转码，不需要 ffmpeg），键已是媒体序号字符串。
-            deck, audio = load_from_manifest(args.manifest, args.subdeck, args.set_id)
+            # 录音按 --bitrate 转码成单声道 22.05kHz（与中文卡包路径同一套 ffmpeg 逻辑），
+            # 键已是媒体序号字符串。
+            deck, audio = load_from_manifest(args.manifest, args.subdeck, args.set_id,
+                                             args.apkg, args.bitrate)
         else:
             if args.zh_apkg:
                 deck, audio = load_zh_apkg(args.zh_apkg, args.bitrate)

@@ -2,18 +2,147 @@
   "version": 1,
   "sets": [
     {
-      "id": "eggrolls-sample",
-      "path": "decks/eggrolls-sample",
-      "audioNamespace": "eggrolls-sample",
-      "name": {
-        "zh": "Eggrolls 样本 · N5",
-        "en": "Eggrolls sample · N5"
-      },
-      "sample": true,
+      "id": "eggrolls-n5",
+      "path": "decks/eggrolls-n5",
+      "audioNamespace": "eggrolls-n5",
       "contentLanguages": [
         "zh-CN",
         "zh-TW"
-      ]
+      ],
+      "name": {
+        "zh": "Eggrolls · N5",
+        "en": "Eggrolls · N5"
+      }
+    },
+    {
+      "id": "eggrolls-n4",
+      "path": "decks/eggrolls-n4",
+      "audioNamespace": "eggrolls-n4",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N4",
+        "en": "Eggrolls · N4"
+      }
+    },
+    {
+      "id": "eggrolls-n3-high",
+      "path": "decks/eggrolls-n3-high",
+      "audioNamespace": "eggrolls-n3-high",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N3 高频",
+        "en": "Eggrolls · N3 high"
+      }
+    },
+    {
+      "id": "eggrolls-n3-mid",
+      "path": "decks/eggrolls-n3-mid",
+      "audioNamespace": "eggrolls-n3-mid",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N3 中频",
+        "en": "Eggrolls · N3 mid"
+      }
+    },
+    {
+      "id": "eggrolls-n3-low",
+      "path": "decks/eggrolls-n3-low",
+      "audioNamespace": "eggrolls-n3-low",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N3 低频",
+        "en": "Eggrolls · N3 low"
+      }
+    },
+    {
+      "id": "eggrolls-n2-high",
+      "path": "decks/eggrolls-n2-high",
+      "audioNamespace": "eggrolls-n2-high",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N2 高频",
+        "en": "Eggrolls · N2 high"
+      }
+    },
+    {
+      "id": "eggrolls-n2-mid",
+      "path": "decks/eggrolls-n2-mid",
+      "audioNamespace": "eggrolls-n2-mid",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N2 中频",
+        "en": "Eggrolls · N2 mid"
+      }
+    },
+    {
+      "id": "eggrolls-n2-low",
+      "path": "decks/eggrolls-n2-low",
+      "audioNamespace": "eggrolls-n2-low",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N2 低频",
+        "en": "Eggrolls · N2 low"
+      }
+    },
+    {
+      "id": "eggrolls-n1-high",
+      "path": "decks/eggrolls-n1-high",
+      "audioNamespace": "eggrolls-n1-high",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N1 高频",
+        "en": "Eggrolls · N1 high"
+      }
+    },
+    {
+      "id": "eggrolls-n1-mid",
+      "path": "decks/eggrolls-n1-mid",
+      "audioNamespace": "eggrolls-n1-mid",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N1 中频",
+        "en": "Eggrolls · N1 mid"
+      }
+    },
+    {
+      "id": "eggrolls-n1-low",
+      "path": "decks/eggrolls-n1-low",
+      "audioNamespace": "eggrolls-n1-low",
+      "contentLanguages": [
+        "zh-CN",
+        "zh-TW"
+      ],
+      "name": {
+        "zh": "Eggrolls · N1 低频",
+        "en": "Eggrolls · N1 low"
+      }
     }
   ]
 }

@@ -52,11 +52,13 @@ test.describe('判定页纠错反馈', () => {
     await submitAnswer(page, mutateReading(readings[0], readings));
 
     expect((await verdict(page)).kind, `「${word}」应判为答错`).toBe('bad');
-    const fix = page.locator('#app .fix');
-    await expect(fix, '答错时应出现「错在哪」').toBeVisible();
-    await expect(fix.locator('mark'), '应标出差异假名').not.toHaveCount(0);
-    await expect(fix.locator('.fix-type'), '应给出错误类型').toContainText(/长音|清音|浊音|半浊音|拗音|促音/);
-    await expect(page.locator('#app .roma-line'), '默认答错时显示罗马字').toContainText('罗马字');
+    // 纠错信息全部收在 .diff-compare：差异两行 + 错误类型 + 罗马字（原「错在哪」独立区块已删）
+    const diff = page.locator('#app .diff-compare');
+    await expect(diff, '答错时应出现差异对比块').toBeVisible();
+    await expect(diff.locator('mark'), '应标出差异假名').not.toHaveCount(0);
+    await expect(diff.locator('.diff-type'), '应给出错误类型').toContainText(/长音|清音|浊音|半浊音|拗音|促音/);
+    await expect(diff.locator('.roma-line'), '默认答错时在对比块里显示罗马字').toContainText('罗马字');
+    await expect(page.locator('#app .fix'), '旧的「错在哪」区块不应再存在').toHaveCount(0);
   });
 
   test('答对不显示「错在哪」，默认也不显示罗马字', async ({ page }) => {
@@ -64,7 +66,7 @@ test.describe('判定页纠错反馈', () => {
     await startRound(page);
 
     await answerCorrectly(page);
-    await expect(page.locator('#app .fix')).toHaveCount(0);
+    await expect(page.locator('#app .diff-type')).toHaveCount(0);
     await expect(page.locator('#app .roma-line')).toHaveCount(0);
   });
 
@@ -77,7 +79,7 @@ test.describe('判定页纠错反馈', () => {
     await submitAnswer(page, mutateReading(readings[0], readings));
 
     expect((await verdict(page)).kind).toBe('bad');
-    await expect(page.locator('#app .fix')).toBeVisible();
+    await expect(page.locator('#app .diff-compare')).toBeVisible();
     await expect(page.locator('#app .roma-line')).toHaveCount(0);
   });
 
@@ -86,7 +88,7 @@ test.describe('判定页纠错反馈', () => {
     await startRound(page);
 
     await answerCorrectly(page);
-    await expect(page.locator('#app .fix')).toHaveCount(0);
+    await expect(page.locator('#app .diff-type'), '答对时没有错误类型').toHaveCount(0);
     await expect(page.locator('#app .roma-line'), 'always 时答对也显示罗马字').toContainText('罗马字');
   });
 
@@ -102,7 +104,7 @@ test.describe('判定页纠错反馈', () => {
     const result = await verdict(page);
     expect(result.kind).toBe('bad');
     expect(result.typed, '原「你的答案」应保留片假名').toBe(wrong);
-    await expect(page.locator('#app .fix mark')).not.toHaveCount(0);
+    await expect(page.locator('#app .diff-compare mark')).not.toHaveCount(0);
   });
 
   test('跳过不显示「错在哪」，默认也不显示罗马字', async ({ page }) => {
@@ -111,7 +113,7 @@ test.describe('判定页纠错反馈', () => {
 
     await submitAnswer(page, 's');
     expect((await verdict(page)).kind).toBe('skip');
-    await expect(page.locator('#app .fix')).toHaveCount(0);
+    await expect(page.locator('#app .diff-type')).toHaveCount(0);
     await expect(page.locator('#app .roma-line')).toHaveCount(0);
   });
 
@@ -145,11 +147,12 @@ test.describe('判定页纠错反馈', () => {
     await submitAnswer(page, mutateReading(readings[0], readings));
 
     expect((await verdict(page)).kind).toBe('bad');
-    await expect(page.locator('#app .fix')).toHaveCount(0);
+    // 「错在哪」并入 diff-compare 后，挑战视图仍不显示错误类型说明
+    await expect(page.locator('#app .diff-type')).toHaveCount(0);
     await expect(page.locator('#app .roma-line')).toHaveCount(0);
   });
 
-  test('复习判定页不显示「错在哪」', async ({ page }) => {
+  test('复习判定页不显示错误类型说明', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
     await seedV2Part(page, { stats: null, fsrs: fsrsWith({ [deckKey(word)]: fsrsCard() }), session: null });
@@ -161,7 +164,7 @@ test.describe('判定页纠错反馈', () => {
     await submitAnswer(page, mutateReading(readings[0], readings));
 
     expect((await verdict(page)).kind).toBe('bad');
-    await expect(page.locator('#app .fix')).toHaveCount(0);
+    await expect(page.locator('#app .diff-type')).toHaveCount(0);
     await expect(page.locator('#app .roma-line')).toHaveCount(0);
   });
 
@@ -177,10 +180,10 @@ test.describe('判定页纠错反馈', () => {
     await submitAnswer(page, wrong);
 
     expect((await verdict(page)).kind).toBe('bad');
-    const fix = page.locator('#app .fix');
-    await expect(fix, '仍应出现「错在哪」并标出差异').toBeVisible();
-    await expect(fix.locator('mark'), '应标出差异假名').not.toHaveCount(0);
-    await expect(fix.locator('.fix-type'), '无法归类时不应硬猜错误类型').toHaveCount(0);
+    const diff = page.locator('#app .diff-compare');
+    await expect(diff, '仍应出现差异对比并标出差异').toBeVisible();
+    await expect(diff.locator('mark'), '应标出差异假名').not.toHaveCount(0);
+    await expect(diff.locator('.diff-type'), '无法归类时不应硬猜错误类型').toHaveCount(0);
   });
 
   test('1920×1080 首屏内渲染 2 义项词的主要内容和下一题按钮', async ({ page }) => {

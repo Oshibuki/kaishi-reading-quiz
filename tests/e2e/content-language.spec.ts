@@ -1,12 +1,19 @@
 import { test, expect } from '@playwright/test';
 import {
-  openApp,
-  setLanguage,
-  selectDeck,
+  N5_DECK_ID,
   contentLangSelect,
-  setContentLang,
   currentContentLang,
   contentLangOptions,
+  deckIndex,
+  deckSliceRows,
+  inDrawOrder,
+  deckPool,
+  openApp,
+  pickWord,
+  seedDeckQuiz,
+  setLanguage,
+  selectDeck,
+  setContentLang,
   settings,
   STORAGE,
 } from './helpers/app';
@@ -22,23 +29,18 @@ import {
  * 每个练习集按构建期声明支持简/繁/英中的若干语种，切换只显示支持的语种；
  * 缺失语种降级到第一可用（ADR-0013 的文档记录取舍）；界面语言与内容语言正交。
  * 所有断言只走页面可见行为与选择器状态。
+ *
+ * eggrolls 集声明简繁两种，用例需要「简繁释义确实不同」的词：从 n5 分片里
+ * 按数据查出第一个满足条件的词，预置成当前题目，而不是假设某个词一定被抽到。
  */
 
-const SAMPLE = 'eggrolls-sample';
-
-/** 把样本集第 0 片的首词繁体释义换成标记（测试夹具手术，区分简繁两种释义）。
- *  经构建期加载表变异：与页面 deck.js 走的是同一份分片模块。 */
-async function markTraditionalMeaning(page: import('@playwright/test').Page): Promise<void> {
-  await page.evaluate(async () => {
-    const loaderUrl = new URL(
-      'assets/decks/eggrolls-sample/deck-slices/loader.js', document.baseURI).href;
-    const loader = (await import(loaderUrl)) as {
-      loadSlice: (i: number) => Promise<{ SLICE: unknown[][] }>;
-    };
-    const { SLICE } = await loader.loadSlice(0);
-    // 分片行是 [义项数组, 英文义项]：义项数组的第 0 项才是首义项对象
-    (SLICE[0][0][0] as Record<string, unknown>).meaningTC = 'TC-MARKER';
-  });
+/** n5 里第一个简繁释义确实不同的词（判定页要能区分两种内容语言）。 */
+async function n5TraditionalDiffWord(page: import('@playwright/test').Page) {
+  const { DECK_INDEX } = await deckIndex(page, N5_DECK_ID);
+  const rows = await deckSliceRows(page, N5_DECK_ID);
+  const candidates = inDrawOrder(deckPool(DECK_INDEX));
+  return pickWord(candidates, rows, DECK_INDEX,
+    (sense) => !!sense.meaningTC && sense.meaningTC !== sense.meaning);
 }
 
 test.describe('内容语言能力声明', () => {
@@ -78,29 +80,31 @@ test.describe('内容语言能力声明', () => {
       .toHaveText(entry);
   });
 
-  test('eggrolls 样本声明简繁：判定页显示简体，切繁体显示繁体释义', async ({ page }) => {
+  test('eggrolls 集声明简繁：判定页显示简体，切繁体显示繁体释义', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 1, auto: false }) } });
-    await selectDeck(page, SAMPLE);
+    await selectDeck(page, N5_DECK_ID);
 
-    expect(await contentLangOptions(page), '样本集应声明简体与繁体，没有英文')
+    expect(await contentLangOptions(page), 'eggrolls 集应声明简体与繁体，没有英文')
       .toEqual(['zh-CN', 'zh-TW']);
     expect(await currentContentLang(page), '默认内容语言应落在第一可用语种').toBe('zh-CN');
 
-    await markTraditionalMeaning(page);
-    await startRound(page);
-    const headword = await currentHeadword(page);
-    expect(headword, '题目应来自样本集').toBeTruthy();
-
+    // 钉住一个「简繁释义不同」的词，判定页才能区分两种内容语言
+    const { word, sense } = await n5TraditionalDiffWord(page);
+    expect(sense.meaningTC, `「${word}」应有繁体义项`).toBeTruthy();
+    expect(sense.meaningTC, `「${word}」的简繁释义应不同`).not.toBe(sense.meaning);
+    await seedDeckQuiz(page, N5_DECK_ID, word);
+    expect(await currentHeadword(page), '预置后应停留在指定的词').toBe(word);
     await submitAnswer(page, WRONG_READING);
-    await expect(page.locator('#app .mean').first(), '简体内容应显示简体释义').toHaveText('高中');
 
+    await expect(page.locator('#app .mean').first(), '简体内容应显示简体释义')
+      .toHaveText(sense.meaning);
     await setContentLang(page, 'zh-TW');
-    await expect(page.locator('#app .mean').first(), '繁体内容应显示繁体释义').toHaveText(
-      'TC-MARKER',
-    );
+    await expect(page.locator('#app .mean').first(), '繁体内容应显示繁体释义')
+      .toHaveText(sense.meaningTC!);
 
     await setContentLang(page, 'zh-CN');
-    await expect(page.locator('#app .mean').first(), '切回简体应显示简体释义').toHaveText('高中');
+    await expect(page.locator('#app .mean').first(), '切回简体应显示简体释义')
+      .toHaveText(sense.meaning);
   });
 
   test('切到不支持英文的集时英文降级到第一可用，不空白不崩溃', async ({ page }) => {
@@ -113,35 +117,38 @@ test.describe('内容语言能力声明', () => {
     // 默认集上显式选了英文内容
     expect(await currentContentLang(page), '默认集应接受显式英文选择').toBe('en');
 
-    await selectDeck(page, SAMPLE);
+    await selectDeck(page, N5_DECK_ID);
 
-    expect(await contentLangOptions(page), '样本集不应提供英文选项').not.toContain('en');
+    expect(await contentLangOptions(page), 'eggrolls 集不应提供英文选项').not.toContain('en');
     expect(await currentContentLang(page), '英文缺失应降级到第一可用语种（简体）')
       .toBe('zh-CN');
 
-    await startRound(page);
+    // 降级后判定页显示的是简体释义（不是空白，也不是英文的 —）
+    const { word, sense } = await n5TraditionalDiffWord(page);
+    await seedDeckQuiz(page, N5_DECK_ID, word);
     await submitAnswer(page, WRONG_READING);
     await expect(page.locator('#app .mean').first(), '降级后应显示简体释义而不是空白')
-      .toHaveText('高中');
+      .toHaveText(sense.meaning);
+    await expect(page.locator('#app .mean').first(), '降级后不应显示英文缺失占位')
+      .not.toHaveText('—');
     await expect(page.locator('#app .sent-zh').first()).not.toHaveText('—');
   });
 
   test('界面语言中英切换不影响内容语言选择与释义语种', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 1, auto: false }) } });
-    await selectDeck(page, SAMPLE);
-    await markTraditionalMeaning(page);
+    await selectDeck(page, N5_DECK_ID);
+    const { word, sense } = await n5TraditionalDiffWord(page);
+    await seedDeckQuiz(page, N5_DECK_ID, word);
     await setContentLang(page, 'zh-TW');
+    await submitAnswer(page, WRONG_READING);
 
     await setLanguage(page, 'en');
     expect(await currentContentLang(page), '界面切英文不应改动内容语言').toBe('zh-TW');
-    await startRound(page);
-    await submitAnswer(page, WRONG_READING);
     await expect(page.locator('#app .mean').first(), '英文界面下繁体内容仍显示繁体释义')
-      .toHaveText('TC-MARKER');
+      .toHaveText(sense.meaningTC!);
 
     await setLanguage(page, 'zh');
-    await expect(page.locator('#app .mean').first(), '中文界面下内容语言保持不变').toHaveText(
-      'TC-MARKER',
-    );
+    await expect(page.locator('#app .mean').first(), '中文界面下内容语言保持不变')
+      .toHaveText(sense.meaningTC!);
   });
 });

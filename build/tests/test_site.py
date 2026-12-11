@@ -1315,5 +1315,168 @@ class PerSetSiteTest(unittest.TestCase):
             self.assertIn('4f89de5e', (current / 'assets' / 'deck-index.js').read_text(encoding='utf-8'))
 
 
+class PerSetIndexBudgetTest(unittest.TestCase):
+    """命名集的索引预算按词数折算：默认集阈值是按 1476 词调的。
+
+    eggrolls 的读音数组另存完整假名（19.0 B/词 vs 默认集 13.7 B/词），2157 词的
+    n1-low 索引 41 KB 会顶穿按 1476 词定的 25 KB 线。索引体积与词数线性相关，按
+    每词上限折算；默认集仍走原来那条固定阈值，回归时照样报警。
+    """
+
+    def test_index_budget_scales_with_word_count(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            # 造一个远超默认集阈值、但与词数相称的第二集
+            big = []
+            for i in range(3000):
+                big.append({
+                    'w': f'言葉{i:04d}', 'a': [f'ことば{i:04d}'], 'f': i,
+                    'r': [{'reading': f'ことば{i:04d}', 'meaning': '测试', 'pos': '名',
+                           'notes': '', 'example': '', 'exampleTranslation': '',
+                           'exampleTranslationTC': '', 'audioKey': None, 'frequency': i,
+                           'relations': [], 'extra': {}}],
+                })
+            set_dir = data / 'decks' / SET_ID
+            set_dir.mkdir(parents=True)
+            (set_dir / 'deck.json').write_text(
+                json.dumps(big, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+            write_second_set(data)  # 覆写 registry 与录音，词表保留上面这份
+            (set_dir / 'deck.json').write_text(
+                json.dumps(big, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {})
+
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0,
+                             f'3000 词的命名集应按词数折算索引预算，不该被 25 KB 挡住：{r.stderr}')
+            size = len(gzip.compress((out / 'assets/decks' / SET_ID / 'deck-index.js').read_bytes()))
+            self.assertLess(size, 3000 * 25, '3000 词的索引应在折算预算内')
+
+
+class RepeatedBuildDoesNotRewriteRecordingsTest(unittest.TestCase):
+    """重复构建不重写音频：一万多个录音每次重写会白白磨损 SSD。
+
+    write_site 靠内容比对跳过未变文件，这里用 mtime + inode 双重断言锁住这个保证：
+    连续构建两次，所有录音的时间戳与 inode 都必须原样不动。inode 变化意味着文件被
+    删掉重建过——那同样是多余的写。
+    """
+
+    def test_repeated_build_leaves_every_recording_untouched(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = fixture_data(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+
+            def snapshot():
+                return {p.relative_to(out).as_posix(): (p.stat().st_ino, p.stat().st_mtime_ns)
+                        for p in out.rglob('*.mp3')}
+
+            before = snapshot()
+            self.assertTrue(before, '夹具应产出录音，否则这条断言是空的')
+            # 连跑两次：第一次是常规重跑，第二次确认状态没被上次构建改变
+            for _ in range(2):
+                self.assertEqual(run_site('--data', data, '--out', out).returncode, 0)
+                self.assertEqual(snapshot(), before,
+                                 '未变的录音在重复构建后不该被重写（mtime / inode 都要原样）')
+
+
+class RegistryKeepsDeclarationOrderTest(unittest.TestCase):
+    """练习集选择器按登记表声明顺序展示：顺序就是难度曲线，不能被字母序打乱。
+
+    eggrolls 按 N5→N1 登记（ADR-0013 的循序渐进目标）。registry.js 一度用
+    sorted() 输出，把顺序变成 n1-high…n5 的字母序，等于把难度曲线倒过来；集合
+    比较式的测试发现不了，只有逐位比较顺序才能拦住。
+    """
+
+    def test_registry_preserves_the_order_declared_in_the_manifest(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            # 故意用故意「逆字母序」的 ID，确保任何排序都会改变它
+            declared = ['zzz-first', 'mmm-second', 'aaa-third']
+            registry_dir = data / 'decks'
+            registry_dir.mkdir(parents=True, exist_ok=True)
+            (registry_dir / 'manifest.json').write_text(json.dumps({
+                'version': 1,
+                'sets': [{'id': i, 'path': f'decks/{i}', 'audioNamespace': i,
+                          'contentLanguages': ['zh-CN']} for i in declared],
+            }, ensure_ascii=False), encoding='utf-8')
+            for i in declared:
+                d = registry_dir / i
+                d.mkdir(parents=True)
+                (d / 'deck.json').write_text(json.dumps([{
+                    'w': '高校', 'a': ['こうこう'], 'f': 1,
+                    'r': [{'reading': 'こうこう', 'meaning': '高中', 'pos': '名',
+                           'notes': '', 'example': '', 'exampleTranslation': '',
+                           'exampleTranslationTC': '', 'audioKey': None,
+                           'frequency': 1, 'relations': [], 'extra': {}}],
+                }], ensure_ascii=False), encoding='utf-8')
+
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            registry_text = (out / 'assets/decks/registry.js').read_text(encoding='utf-8')
+            start = registry_text.index('export const DECKS=') + len('export const DECKS=')
+            decks = json.loads(registry_text[start:registry_text.rindex(';')])
+            ids = [d['id'] for d in decks]
+            self.assertEqual(ids[0], 'kaishi-1.5k', '默认集仍排第一')
+            self.assertEqual(ids[1:], declared,
+                             '命名集必须按登记表声明顺序输出，不能按 ID 排序')
+
+class SliceTrimsBuildTimeEvidenceTest(unittest.TestCase):
+    """分片只装运行时字段：extra 这类构建期证据不进首屏载荷。
+
+    这条必须独立断言分片产物本身。check_data_consistency 两侧都调 slice_sense，
+    裁剪逻辑整个删掉它也照样绿——那样 extra 会悄悄重新膨胀到载荷里（实测占 58%，
+    eggrolls-n5 一片 47 KB 顶穿 35 KB 预算）。
+    """
+
+    def test_slice_drops_extra_but_full_deck_keeps_it(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            set_dir = data / 'decks' / SET_ID
+            (set_dir / 'audio' / SET_ID).mkdir(parents=True)
+            sense = {
+                'reading': 'こうこう', 'meaning': '高中', 'pos': '名', 'notes': '',
+                'example': '', 'exampleTranslation': '', 'exampleTranslationTC': '',
+                'audioKey': None, 'frequency': 1, 'relations': [],
+                'meaningTC': '高中',
+                # 构建期证据：真实导入里是 Sent*2/3/4、NoteID 等未影射原生字段
+                'extra': {'NoteID': 'uuid-高校', 'SentAudio1': '[sound:x.mp3]'},
+            }
+            (set_dir / 'deck.json').write_text(json.dumps([{
+                'w': '高校', 'a': ['こうこう'], 'f': 1, 'r': [sense],
+            }], ensure_ascii=False), encoding='utf-8')
+            registry = data / 'decks' / 'manifest.json'
+            registry.write_text(json.dumps({'version': 1, 'sets': [{
+                'id': SET_ID, 'path': f'decks/{SET_ID}', 'audioNamespace': SET_ID,
+                'contentLanguages': ['zh-CN'],
+            }]}, ensure_ascii=False), encoding='utf-8')
+
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            prefix = out / 'assets/decks' / SET_ID
+            slice_text = (prefix / 'deck-slices/slice-00.js').read_text(encoding='utf-8')
+            self.assertNotIn('extra', slice_text, '分片不该带构建期证据 extra')
+            self.assertNotIn('NoteID', slice_text)
+            self.assertNotIn('SentAudio1', slice_text)
+            # 运行时字段必须都在，否则判定页取不到数据
+            for key in ('reading', 'meaning', 'pos', 'notes', 'example',
+                        'exampleTranslation', 'audioKey', 'frequency',
+                        'meaningTC', 'exampleTranslationTC'):
+                self.assertIn(key, slice_text, f'分片丢了运行时字段 {key}')
+            # 全量词表是回退路径与数据归档，extra 要完整保留
+            full_text = (prefix / 'deck.js').read_text(encoding='utf-8')
+            self.assertIn('NoteID', full_text, '全量词表应保留完整 extra')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -77,18 +77,41 @@ function markedTypedHTML(typed, d){
 // 判定页的差异对比：把「你的答案」与「正确读音」并排，各自标出差异处。
 // 这是判定页的主信息——用户要一眼看出自己哪里打错了，而不是在两处文字之间来回找。
 // 答对时两边相同，只显示你的答案，不摆一个空的对比列。
+//
+// 纠错信息全部收在这一个块里：差异两行 + 错误类型说明 + 罗马字。（原先另有一个
+// 「错在哪」区块，把同样的两行又画了一遍，还把罗马字单独摆在外面；合并后判定页
+// 少一个 113px 的重复区块，例句不用滚动就看得到。）
 function diffCompareHTML(L, d){
   const typed = L.typed || '';
   const best = closestReading(typed, d);
   const mine = markedTypedHTML(typed, d);
   if (L.ok || !best.raw || best.dist === 0) {
-    return `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>`;
+    // 答对时没有差异可比，只显示你的答案；罗马字仍按设置（always 时答对也显示）
+    const roma = romaLineHTML();
+    return roma
+      ? `<div class="diff-compare"><p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>${roma}</div>`
+      : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>`;
   }
   // 正确读音一侧：与「你的答案」用同一份 diff，把对不上的字标出来，两行一一对应
-  const right = diffSides(diffOps(hira(typed), best.h)).right;
+  const ops = diffOps(hira(typed), best.h);
+  const right = diffSides(ops).right;
+  // 错误类型说明：只做轮次练习（自由挑战与复习判定页不给类型，口径同原「错在哪」块）。
+  // 差异片段超过 2 处时不硬猜类型。
+  const segs = diffSegments(ops);
+  const types = [];
+  if (view === 'practice' && phase === 'answer' && segs.length <= 2) {
+    for (const seg of segs) {
+      const t = errType(seg.left, seg.right, seg.before);
+      if (t !== 'generic' && !types.some(x => x.type === t)) types.push({ type: t, seg });
+      if (types.length >= 2) break;
+    }
+  }
+  const typeLine = types.map(x => typeSentence(x.type, x.seg)).join('；');
   return `<div class="diff-compare">
   <p class="readline diff-row diff-mine"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>
   <p class="readline diff-row diff-right"><span class="verdict-ans-l">${msg('correctAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${right}</span></p>
+  ${typeLine ? `<p class="diff-type">${typeLine}</p>` : ''}
+  ${romaLineHTML()}
 </div>`;
 }
 
@@ -99,11 +122,60 @@ const TAG_ICO_SKIP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none
 
 // 关系词胶囊标签里的 ruby：假名标在汉字上方。数据里的 reading 有时是词头本身的
 // 重复（不是假名），这时加 ruby 只是把同一个词写两遍，退回纯文本。
+// 另有一些槽位的 reading 是「夹心括号」记法（悪[わる]い、お 姉[ねえ]さん）：括号
+// 之外还有假名，整串塞进 <rt> 会把方括号和词形一起标到词头上。这类按片段还原——
+// 每段「漢字[かんじ]」变成一枚 ruby，其余字符（空格、送假名）原样保留；任何未被
+// 该记法完整覆盖的括号都视为脏数据，退回纯文本，不把原始括号渲染出来。
+//
+// 还有一类是「列表词头」：headword 用「・」并列多项（一・二・…・十），而 reading
+// 只对应其中**最后一项**（じゅう = 十）。整串包一枚 ruby 会让浏览器把短假名摊在
+// 整行汉字上方、并在窄容器里折行成一上一下两截。这类把读音只标到末项上，其余项
+// 保持纯文本——实测 84 条这样的关系词里 80 条的读音与末项量级相称，语义一致。
+const REL_BRACKET_RE = /([\u3400-\u9fff\uf900-\ufaff]+)\[([^\[\]]+)\]/g;
+const REL_BARE_BRACKET_RE = /[\[\]]/;
+const REL_LIST_SEP = '・';
+const REL_ITEM_SPLIT_RE = /・/;
 function relRubyHTML(rel){
   const base = rel.headword || '';
   const reading = rel.reading || '';
+  // 构建期已把「漢字[かんじ]」记法解析成逐段读音（含多段与夹心括号）：
+  // 优先按分段拼，每段汉字自带自己的 ruby，不会出现读音盖错词头的情况。
+  if (Array.isArray(rel.segments) && rel.segments.length) {
+    const html = rel.segments.map((seg) => (seg.reading
+      ? `<ruby>${esc(seg.base || '')}<rp>(</rp><rt>${esc(seg.reading)}</rt><rp>)</rp></ruby>`
+      : esc(seg.text || ''))).join('');
+    // 构造期不写死 <b>，但源数据里可能带强调标签；这里只保留纯文本，不渲染标记
+    return html || esc(base);
+  }
   if (!KANJI_RE.test(base) || !reading || reading === base) return esc(base);
-  return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+  if (!REL_BARE_BRACKET_RE.test(reading)) {
+    // 列表词头：读音只属于末项。末项不含汉字时（サラダオイル）整串退回纯文本，
+    // 给假名项加 ruby 只是在同一个词上重写一遍。
+    if (base.includes(REL_LIST_SEP)) {
+      const items = base.split(REL_ITEM_SPLIT_RE);
+      const last = items[items.length - 1];
+      if (!KANJI_RE.test(last)) return esc(base);
+      const head = items.slice(0, -1).join(REL_LIST_SEP);
+      return `${esc(head)}${REL_LIST_SEP}`
+        + `<ruby>${esc(last)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+    }
+    return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+  }
+  const parts = [];
+  let last = 0;
+  for (const m of reading.matchAll(REL_BRACKET_RE)) {
+    const gap = reading.slice(last, m.index);
+    // 括号必须被该记法整串吃干净：夹在汉字前的 `お[お]` 或多余的后括号都是脏数据，
+    // 渲染出来只会把方括号暴露给用户，退回纯文本。
+    if (REL_BARE_BRACKET_RE.test(gap)) return esc(base);
+    if (gap) parts.push(esc(gap));
+    parts.push(`<ruby>${esc(m[1])}<rp>(</rp><rt>${esc(m[2])}</rt><rp>)</rp></ruby>`);
+    last = m.index + m[0].length;
+  }
+  const tail = reading.slice(last);
+  if (!parts.length || REL_BARE_BRACKET_RE.test(tail)) return esc(base);
+  if (tail) parts.push(esc(tail));
+  return parts.join('');
 }
 
 // ---- 「错在哪」句子构造：依赖界面文案，留在视图层；纯函数判定在 kana.js。
@@ -123,38 +195,6 @@ function romaLineHTML(){
   if (!best.raw) return '';
   return `<p class="readline roma-line">${fmt('fixRoma', { roma: `<b>${esc(toRomaji(best.raw))}</b>` })}</p>`;
 }
-// 两行对照的图标：铅笔=你打的，对勾=应为；文字标签只给读屏
-const ICO_PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-const ICO_CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m20 6-11 11-5-5"/></svg>';
-// 「错在哪」块：只做轮次练习的答错判定；差异片段超过 2 处时不硬猜类型
-function fixHTML(){
-  if (view !== 'practice' || phase !== 'answer') return '';
-  const L = resultShown(), d = cardShown();
-  if (!L || L.kind !== 'ans' || L.ok || !d) return '';
-  const typed = hira(L.typed || '');
-  if (!typed) return '';
-  const best = closestReading(L.typed, d);
-  if (!best.raw || best.dist === 0) return '';
-  const ops = diffOps(typed, best.h);
-  const segs = diffSegments(ops);
-  const sides = diffSides(ops);
-  const types = [];
-  if (segs.length <= 2) {
-    for (const seg of segs) {
-      const t = errType(seg.left, seg.right, seg.before);
-      if (t !== 'generic' && !types.some(x => x.type === t)) types.push({ type: t, seg });
-      if (types.length >= 2) break;
-    }
-  }
-  const typeLine = types.map(x => typeSentence(x.type, x.seg)).join('；');
-  return `<section class="fix" aria-labelledby="fix-title">
-  <h4 id="fix-title">${msg('fixTitle')}</h4>
-  <p class="fix-line fix-typed"><span class="fix-ico" aria-hidden="true">${ICO_PENCIL}</span><span class="sr-only">${msg('fixTyped')}</span><span lang="ja">${sides.left}</span></p>
-  <p class="fix-line fix-should"><span class="fix-ico" aria-hidden="true">${ICO_CHECK}</span><span class="sr-only">${msg('fixShould')}</span><span lang="ja">${sides.right}</span></p>
-  ${typeLine ? `<p class="fix-type">${typeLine}</p>` : ''}
-</section>`;
-}
-
 // ---- 设置页：标题 + 续玩卡 + 两张选项卡（胶囊分段控件）+ 底部固定操作栏。
 // 选项仍是原生 input：表单读取（onSettingsForm）与键盘语义都不变，只在样式上把
 // 单选做成胶囊、选中项实心主色。复选框（词条范围、自动朗读）本来就是多选，保持原生。
@@ -330,15 +370,13 @@ export function answerHTML(chTop){
         </div>
         ${you}${nextLine}
         <p class="verdict-meta"><span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
+        ${examples}
       </div>
     </div>
     ${L.ok || L.kind === 'skip'
       ? `<p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span></p>`
       /* 答错时正确读音已在卡片里的对比块逐字给出，这里不重复 */
       : ''}
-    ${romaLineHTML()}
-    ${fixHTML()}
-    ${examples}
   </div>
   <div class="answer-senses">
     <ol class="rd-list">${rows}</ol>

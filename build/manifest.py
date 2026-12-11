@@ -32,6 +32,12 @@ RELATION_KINDS = {'関': 'synonym', '対': 'antonym'}
 # Anki 录音标记：义项录音键来自 [sound:文件名]
 SOUND_RE = re.compile(r'\[sound:(.+?)\]')
 
+# 关系词假名的括号记法：每一段「漢字[かんじ]」，一个槽位里可以有多段
+# （一[ひと]つ・ 二[ふた]つ / 月曜日[げつようび]・…）。整串单括号是老规则的特例。
+_RELATION_BRACKET_RE = re.compile(r'([\u3400-\u9fff\uf900-\ufaff]+)\[([^\[\]]+)\]')
+# 括号记法旁边允许出现的非假名标记：强调标签与分隔符，拼 ruby 时按纯文本处理
+_RELATION_MARKUP_RE = re.compile(r'</?b>|</?br>')
+
 # 练习集 ID 兼作 data/decks/ 与 dist 里的目录名：只允许路径安全字符；
 # 默认练习集的 ID 是保留名，命名空间练习集不得占用。
 DEFAULT_SET_ID = 'kaishi-1.5k'
@@ -128,6 +134,96 @@ def subdeck_of(note, rule, tag_prefix=''):
     return None
 
 
+def _relation_segments(value):
+    """把 SentFuriganaN 的「漢字[かんじ]」记法解析成逐段读音，供 ruby 直接用。
+
+    源字段有四种形态，全都得吃下，否则注音会错位：
+    1. 整串单括号：豪州[ごうしゅう]            → [(豪州, ごうしゅう)]
+    2. 夹心括号：  悪[わる]い                   → [(悪, わる)] + 尾部「い」
+    3. 多段带送假名：一[ひと]つ・ 二[ふた]つ    → [(一,ひと),(二,ふた)] + 各种「つ」「・」
+    4. 多段整词：  月曜日[げつようび]・…・日曜日[にちようび] → 每项一段
+
+    返回 `{'segments': [{'base', 'reading'}], 'rest': [词形片段]}` 太笨重；这里直接
+    返回「按出现顺序排列的片段表」：`[{'text': 词形}, {'base': 汉字, 'reading': 假名}]`，
+    构建期就能确定每段读音属于哪个词，运行时只负责拼 HTML，不再猜。
+
+    解析不了（有括号没被任何段落吃干净）时返回 None，调用方保留原值。
+    """
+    text = (value or '').strip()
+    if not text:
+        return None
+    if not _RELATION_BRACKET_RE.search(text):
+        return None
+    parts = []
+    pos = 0
+    for m in _RELATION_BRACKET_RE.finditer(text):
+        gap = text[pos:m.start()]
+        # 括号记法之外允许有「送假名 / ・ / 空格 / <b></b>」，把它们当纯文本片段
+        gap = _RELATION_MARKUP_RE.sub('', gap)
+        if gap:
+            parts.append({'text': gap})
+        parts.append({'base': m.group(1), 'reading': m.group(2).strip()})
+        pos = m.end()
+    tail = _RELATION_MARKUP_RE.sub('', text[pos:])
+    if tail:
+        parts.append({'text': tail})
+    if not any('reading' in p for p in parts):
+        return None
+    return parts
+
+
+def _relation_reading(value, parts):
+    """关系词的扁平读音：分段时取第一段的假名；解析不出分段时退回旧规则。"""
+    if parts:
+        for part in parts:
+            if part.get('reading'):
+                return part['reading']
+    text = value or ''
+    m = _RELATION_BRACKET_RE.fullmatch(text.strip())
+    return m.group(1).strip() if m else text
+
+
+def _frequency(value):
+    """词频转整数：容忍 N5/N4 的「等级.序号」写法，不因为一个字段崩掉整次导入。
+
+    eggrolls 的 N5/N4 子卡组把 Order 写成「等级.序号」（1.0168 = N5 第 168 位）：
+    整数位是等级，小数部分是该级内序号。直接 int() 会崩，截断成整数又会把整集压成
+    同一个值、让频次排序失效。这类按 10000 定点放大（等级 × 10000 + 序号），既保住
+    全序又落在整数域里，与 N3/N2/N1 的纯整数 Order（如 6856）同处一条数轴。
+
+    但同一个包里 N3/N2/N1 也有零星带小数点的序号（作り 2858.1、伸び伸び 22500.1），
+    它们的小数是「序号的小数部分」而不是级内序号——放大 10000 倍会把这类词（2858.1
+    → 28581000）甩到全表最后、彻底打乱频次顺序。所以只有整数位是等级（0–9）时才走
+    放大，其余一律取整数部分。取不到数时退回 99999（排最后）。
+    """
+    text = str(value or '').strip()
+    if not text:
+        return 99999
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        number = float(text)
+    except ValueError:
+        return 99999
+    # 「等级.序号」：整数位就是等级（eggrolls 的 N1–N5 落在 1–5）
+    if 0 <= int(number) <= 9:
+        return int(round(number * 10000))
+    return int(number)
+
+
+def strip_bracket_notation(text):
+    """把「漢字[かんじ]」记法还原成无括号的词形：飴[あめ] → 飴、嚙[か]む → 嚙む。
+
+    eggrolls 的 VocabKanji 有 174 条带这种注音括号（原生字段就长这样），它直接成为
+    练习集的规范词头。词头会出现在题目、判定页大标题、统计与待复习清单里，留着方括号
+    等于把原始记法漏给用户。读音另有 VocabFurigana 字段，不依赖这里剥下来的内容，
+    所以直接去掉括号段即可，不重新拼读音。
+    """
+    return re.sub(r'\[[^\[\]]*\]', '', text or '')
+
+
 def _relations(fields, mapping):
     """从 SentTypeN=関/対 与共享 Sent* 槽位提取关系词。"""
     relations = []
@@ -136,12 +232,23 @@ def _relations(fields, mapping):
         headword = fields.get(f'SentKanji{n}', '')
         if not kind or not headword:
             continue
-        relations.append({
+        raw_reading = fields.get(f'SentFurigana{n}', '')
+        segments = _relation_segments(raw_reading)
+        relation = {
             'headword': clean(headword),
-            'reading': clean(fields.get(f'SentFurigana{n}', '')),
-            'meaning': clean(fields.get(f'SentDefSC{n}', '')),
+            'reading': clean(_relation_reading(raw_reading, segments)),
+            # 关系词释义只作胶囊里的次要文字，不渲染强调标记：<b> 由 clean 保留给
+            # 义项正文，但这里用 esc 输出，留着只会把标签本身显示给用户。
+            'meaning': _RELATION_MARKUP_RE.sub('', clean(fields.get(f'SentDefSC{n}', ''))),
             'kind': kind,
-        })
+        }
+        # 分段带上逐段读音：运行时据此把每个汉字段包成自己的 ruby，
+        # 不再靠「读音只属于末项」这类猜测
+        if segments:
+            relation['segments'] = [
+                {k: clean(v) for k, v in part.items()} for part in segments
+            ]
+        relations.append(relation)
     return relations
 
 
@@ -171,7 +278,7 @@ def sense_from_note(note, mapping, structured=True):
                 clean(_pick(note, mapping, 'example')),
                 clean(_pick(note, mapping, 'exampleTranslation')),
                 _pick(note, mapping, 'audioKey') or None,
-                int(_pick(note, mapping, 'frequency', '99999') or 99999)]
+                _frequency(_pick(note, mapping, 'frequency', ''))]
     sense = {
         'reading': reading,
         'meaning': clean(_pick(note, mapping, 'meaning')),
@@ -180,7 +287,7 @@ def sense_from_note(note, mapping, structured=True):
         'example': clean(_pick(note, mapping, 'example')),
         'exampleTranslation': clean(_pick(note, mapping, 'exampleTranslation')),
         'audioKey': _pick(note, mapping, 'audioKey') or None,
-        'frequency': int(_pick(note, mapping, 'frequency', '99999') or 99999),
+        'frequency': _frequency(_pick(note, mapping, 'frequency', '')),
         'relations': _relations(note, mapping),
         'extra': _extra(note, mapping),
     }
@@ -296,7 +403,8 @@ def build_deck(notes, manifest, subdeck=None):
 
     groups = collections.OrderedDict()
     for note in notes:
-        word = clean(_pick(note, mapping, 'headword'))
+        # 词头剥掉「漢字[かんじ]」注音括号：它会出现在题目与判定页大标题上
+        word = clean(strip_bracket_notation(_pick(note, mapping, 'headword')))
         if not word:
             continue
         groups.setdefault(word, []).append(note)
