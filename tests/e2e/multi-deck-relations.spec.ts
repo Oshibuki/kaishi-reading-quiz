@@ -35,6 +35,40 @@ import { CASES, COLORS, type Art, type Theme, type Scheme } from './helpers/four
  * 只展示，所以下面关于队列 / 判定 / 调度的断言逐条保持不变。
  */
 
+/** 关系词胶囊里「词条」与「释义」两侧的计算样式（词条是 <span lang="ja">，释义是 .rel-mean）。 */
+type RelTagStyle = {
+  /** 词条字号，如 '20px'。 */
+  size: string;
+  /** 词条字重，如 '600'。 */
+  weight: string;
+  /** 词条颜色（浏览器算出的 rgb）。 */
+  color: string;
+  /** 页面按 var(--primary) 解析出的主色：独立来源，避免拿词条自己的颜色当期望值（那是自证）。 */
+  primary: string;
+};
+
+/** 读第一枚关系词胶囊的词条样式；主色用探针元素单独解析。 */
+async function relTagStyle(page: Page): Promise<RelTagStyle> {
+  return page.evaluate(() => {
+    const tag = document.querySelector<HTMLElement>('#app .rel-tag');
+    if (!tag) throw new Error('relTagStyle: 页面上没有 #app .rel-tag');
+    const head = tag.querySelector<HTMLElement>('span[lang="ja"]');
+    if (!head) throw new Error('relTagStyle: 胶囊里没有词条 span[lang="ja"]');
+    const cs = getComputedStyle(head);
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--primary)';
+    tag.appendChild(probe);
+    const primary = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      size: cs.fontSize,
+      weight: cs.fontWeight,
+      color: cs.color,
+      primary,
+    };
+  });
+}
+
 /** 预置主题与风格后切到 eggrolls 样本并答到「高校」的判定页。
  *  默认筛选（只含汉字的词）下样本集只有「高校」一个词，题目确定。 */
 async function openSampleVerdict(
@@ -74,6 +108,93 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     const tag = card.locator('.rel-tag').first();
     await expect(tag, '关联词应显示「高等学校」').toContainText('高等学校');
     await expect(tag, '关联词应显示释义').toContainText('高级中学');
+    // 样本这条关系词的 reading 与词头相同（不是假名），按既有原则诚实纯文本、不标 ruby
+    await expect(tag.locator('ruby'), '无假名的词条不应硬造 ruby').toHaveCount(0);
+  });
+
+  test('胶囊词条突出显示：20px 主色半粗，释义仍是 14px 灰色（#112）', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await selectDeck(page, SECOND_DECK_ID);
+    await startRound(page);
+    await submitAnswer(page, WRONG_READING);
+
+    const style = await relTagStyle(page);
+    expect(style.size, `词条字号应为副标题级 20px，实际：${style.size}`).toBe('20px');
+    expect(style.weight, `词条应为半粗 600，实际：${style.weight}`).toBe('600');
+    expect(
+      style.color,
+      `词条应取主题主色（期望 ${style.primary}，实际 ${style.color}）`,
+    ).toBe(style.primary);
+    // 释义不动：仍是标签体字号 + 次要文字色，且与词条颜色不同才谈得上层级
+    const mean = await page.locator('#app .rel-tag .rel-mean').first().evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { size: cs.fontSize, color: cs.color };
+    });
+    expect(mean.size, `释义应保持标签体 14px，实际：${mean.size}`).toBe('14px');
+    expect(
+      mean.color,
+      `释义应保持灰色次要文字，实际与词条同为 ${style.color}`,
+    ).not.toBe(style.color);
+  });
+
+  test('胶囊词条的夹心括号假名还原成 ruby：假名只包住汉字，括号不外泄（#112）', async ({ page }) => {
+    // 真实集里有 121 条这类 reading（悪[わる]い、お 姉[ねえ]さん）：整串塞进 <rt> 会把
+    // 方括号和送假名一起标到词头上。样本分片本来没有这类数据，这里换成真实形态验证渲染。
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    await selectDeck(page, SECOND_DECK_ID);
+    await page.evaluate(async () => {
+      const url = new URL('assets/decks/eggrolls-sample/deck-slices/slice-00.js', document.baseURI).href;
+      const mod = (await import(url)) as { SLICE: [unknown, unknown][] };
+      mod.SLICE[0][0][0] = {
+        ...(mod.SLICE[0][0][0] as Record<string, unknown>),
+        relations: [
+          { headword: '悪い', reading: '悪[わる]い', meaning: '坏', kind: 'synonym' },
+          { headword: 'お姉さん', reading: 'お 姉[ねえ]さん', meaning: '姐姐', kind: 'synonym' },
+          // 多余括号是脏数据：没有单一注音可还原，退回纯文本，不把方括号渲染出来
+          { headword: '高い', reading: '高[たか]い[のこり]', meaning: '高', kind: 'synonym' },
+        ],
+      };
+    });
+    await startRound(page);
+    await submitAnswer(page, WRONG_READING);
+
+    const card = page.locator('#app .rel-card');
+    const tags = card.locator('.rel-tag');
+    await expect(tags, '三个关联词应各是一枚胶囊').toHaveCount(3);
+
+    // 每枚胶囊词条的基础文字（去掉 rt/rp 后的可见词形）与 ruby 里的假名
+    const rendered = await tags.evaluateAll((els) =>
+      els.map((li) => {
+        const head = li.querySelector('span[lang="ja"]')!;
+        const clone = head.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+        return {
+          text: clone.textContent ?? '',
+          rubyCount: head.querySelectorAll('ruby').length,
+          rt: Array.from(head.querySelectorAll('rt')).map((rt) => rt.textContent ?? ''),
+          html: head.innerHTML,
+        };
+      }),
+    );
+    expect(
+      rendered.map((r) => r.text),
+      '词形应保持原样（空格与送假名都保留，只去掉括号记法）',
+    ).toEqual(['悪い', 'お 姉さん', '高い']);
+    expect(rendered[0].rubyCount, '「悪[わる]い」应还原成一枚 ruby').toBe(1);
+    expect(rendered[0].rt, '「悪[わる]い」的假名应只有「わる」').toEqual(['わる']);
+    expect(rendered[0].html).toBe('<ruby>悪<rp>(</rp><rt>わる</rt><rp>)</rp></ruby>い');
+    expect(rendered[1].rt, '「お 姉[ねえ]さん」的假名应只有「ねえ」').toEqual(['ねえ']);
+    expect(rendered[1].html).toBe('お <ruby>姉<rp>(</rp><rt>ねえ</rt><rp>)</rp></ruby>さん');
+    expect(rendered[2].rubyCount, '多余括号没有单一注音，应退回纯文本').toBe(0);
+
+    // 不把未解析的括号串交给读屏与视觉：卡片全文都不该出现方括号
+    await expect(card, '判定页不应出现未解析的括号记法').not.toContainText('[');
+    await expect(card).not.toContainText(']');
+    const rtTexts = await card.locator('.rel-tag rt').allTextContents();
+    expect(rtTexts.length, '两条夹心括号关系词各应有一枚 rt').toBe(2);
+    for (const text of rtTexts) {
+      expect(text, `rt 里只能是干净假名，实际：${text}`).not.toMatch(/[\[\]]/);
+    }
   });
 
   test('反义关系词进「反义词」分组，两种类型可区分（样本切片变异）', async ({ page }) => {
@@ -199,6 +320,12 @@ test.describe('四主题下关系词附件不破坏布局', () => {
         expect(border, `${combo} 附件分隔线应取角色层弱描边，实际：${border}`).toBe(
           COLORS[combo].outline,
         );
+        // #112：词条突出显示取主色，四组合下各是自己的强调色（不是写死的粉/红）
+        const head = await rels
+          .locator('.rel-tag span[lang="ja"]')
+          .first()
+          .evaluate((el) => getComputedStyle(el).color);
+        expect(head, `${combo} 词条应取该组合的主色，实际：${head}`).toBe(COLORS[combo].primary);
         expect(await overflowAt(page), `${combo} 判定页不应横向溢出`).toEqual([]);
       });
     }

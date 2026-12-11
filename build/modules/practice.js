@@ -99,11 +99,34 @@ const TAG_ICO_SKIP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none
 
 // 关系词胶囊标签里的 ruby：假名标在汉字上方。数据里的 reading 有时是词头本身的
 // 重复（不是假名），这时加 ruby 只是把同一个词写两遍，退回纯文本。
+// 另有一些槽位的 reading 是「夹心括号」记法（悪[わる]い、お 姉[ねえ]さん）：括号
+// 之外还有假名，整串塞进 <rt> 会把方括号和词形一起标到词头上。这类按片段还原——
+// 每段「漢字[かんじ]」变成一枚 ruby，其余字符（空格、送假名）原样保留；任何未被
+// 该记法完整覆盖的括号都视为脏数据，退回纯文本，不把原始括号渲染出来。
+const REL_BRACKET_RE = /([\u3400-\u9fff\uf900-\ufaff]+)\[([^\[\]]+)\]/g;
+const REL_BARE_BRACKET_RE = /[\[\]]/;
 function relRubyHTML(rel){
   const base = rel.headword || '';
   const reading = rel.reading || '';
   if (!KANJI_RE.test(base) || !reading || reading === base) return esc(base);
-  return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+  if (!REL_BARE_BRACKET_RE.test(reading)) {
+    return `<ruby>${esc(base)}<rp>(</rp><rt>${esc(reading)}</rt><rp>)</rp></ruby>`;
+  }
+  const parts = [];
+  let last = 0;
+  for (const m of reading.matchAll(REL_BRACKET_RE)) {
+    const gap = reading.slice(last, m.index);
+    // 括号必须被该记法整串吃干净：夹在汉字前的 `お[お]` 或多余的后括号都是脏数据，
+    // 渲染出来只会把方括号暴露给用户，退回纯文本。
+    if (REL_BARE_BRACKET_RE.test(gap)) return esc(base);
+    if (gap) parts.push(esc(gap));
+    parts.push(`<ruby>${esc(m[1])}<rp>(</rp><rt>${esc(m[2])}</rt><rp>)</rp></ruby>`);
+    last = m.index + m[0].length;
+  }
+  const tail = reading.slice(last);
+  if (!parts.length || REL_BARE_BRACKET_RE.test(tail)) return esc(base);
+  if (tail) parts.push(esc(tail));
+  return parts.join('');
 }
 
 // ---- 「错在哪」句子构造：依赖界面文案，留在视图层；纯函数判定在 kana.js。

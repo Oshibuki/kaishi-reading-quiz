@@ -275,6 +275,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .rel-h{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0;color:var(--on-surface)}
 .rel-tags{list-style:none;margin:0;padding:0;display:flex;gap:8px;flex-wrap:wrap}
 .rel-tag{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--outline);border-radius:var(--shape-pill);background:var(--surface-card);color:var(--on-surface);font-size:var(--type-body)}
+/* 词条抬到副标题级 + 主色 + 半粗，与释义（14px 灰色标签体）拉开层级（#112）：
+   只动日文词条这一侧，释义沿用 .rel-mean 自己的字号与颜色。 */
+.rel-tag>span[lang="ja"]{font-size:var(--type-subtitle);font-weight:600;line-height:1.3;color:var(--primary)}
 .rel-tag ruby{ruby-position:over}
 .rel-tag rt{font-size:.72em;font-weight:500;color:var(--on-surface-variant);letter-spacing:.06em;font-family:var(--font-zh)}
 .rel-mean{color:var(--on-surface-variant);font-size:var(--type-label);line-height:20px}
