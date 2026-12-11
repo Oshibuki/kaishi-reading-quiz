@@ -252,7 +252,9 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 .verdict-ans-v mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
 /* #104：答错时多出的小标签，与「你的答案」同行附近；描边 + 文字，不只靠颜色。 */
 /* 独立例句区（#91）：默认 3 条 + 「展开另外 N 条」。每条 = 朗读按钮 + 原句 + 译文。 */
-.examples{margin-top:16px;padding-top:16px;border-top:1px solid var(--outline-variant)}
+/* 例句嵌在判定卡片内（.verdict-body 末尾）：分隔线仍在，外边距收掉——
+   卡片自身的内边距已经给了呼吸，再加 16px 会让它跟上方元信息脱开。 */
+.examples{margin-top:14px;padding-top:14px;border-top:1px solid var(--outline-variant)}
 .ex-title{font-size:var(--type-body);line-height:24px;font-weight:700;margin:0 0 8px}
 .ex-list{list-style:none;margin:0;padding:0}
 .ex-item{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--outline-variant)}

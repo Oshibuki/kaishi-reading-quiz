@@ -370,13 +370,13 @@ export function answerHTML(chTop){
         </div>
         ${you}${nextLine}
         <p class="verdict-meta"><span class="meta">${countText('senseOne', 'senseCount', d.r.length)}</span></p>
+        ${examples}
       </div>
     </div>
     ${L.ok || L.kind === 'skip'
       ? `<p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span></p>`
       /* 答错时正确读音已在卡片里的对比块逐字给出，这里不重复 */
       : ''}
-    ${examples}
   </div>
   <div class="answer-senses">
     <ol class="rd-list">${rows}</ol>

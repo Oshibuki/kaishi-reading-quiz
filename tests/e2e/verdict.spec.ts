@@ -328,6 +328,36 @@ test.describe('判定页差异对比（你的答案 vs 正确读音）', () => {
 });
 
 test.describe('判定页例句独立区', () => {
+  test('例句嵌在判定卡片内部，不再占用卡片下方的独立区', async ({ page }) => {
+    // 用户反馈：判定卡片右下方有成片空白，而例句被推到卡片外面、还要滚动才看得到。
+    // 例句现在落在 .verdict-body 末尾，卡片高度自然吸收它。
+    await page.setViewportSize({ width: 1765, height: 748 });
+    await openApp(page, { storage: { [STORAGE.settings]: settings() } });
+    const [word] = await deckWords(page, 1);
+    await openQuizFor(page, word);
+    await seedFiveSentences(page, word);
+    await submitAnswer(page, 'よみ0');
+
+    const box = await page.evaluate(() => {
+      const ex = document.querySelector('#app .examples')!;
+      const verdict = document.querySelector('#app .verdict')!;
+      const eb = ex.getBoundingClientRect();
+      const vb = verdict.getBoundingClientRect();
+      const body = document.querySelector('.verdict-body')!;
+      return {
+        inside: ex.closest('.verdict') === verdict,
+        withinBounds: eb.top >= vb.top && eb.bottom <= vb.bottom + 1,
+        cardH: Math.round(vb.height),
+        verdictBodyNoExH: Math.round(body.getBoundingClientRect().height - eb.height),
+        viewportH: window.innerHeight,
+      };
+    });
+    expect(box.inside, '例句应挂在判定卡片内部').toBe(true);
+    expect(box.withinBounds, '例句应落在判定卡片的几何范围内').toBe(true);
+    // 这条夹具塞了 5 条例句，必然超高；这里只钉「不再作为卡片外的独立区」这个位置契约
+    expect(box.cardH, '判定卡片应把例句算进自己的高度').toBeGreaterThan(box.verdictBodyNoExH);
+  });
+
   test('默认显示 3 条，其余折在「展开另外 N 条」里，义项区不再平铺例句', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings() } });
     const [word] = await deckWords(page, 1);
