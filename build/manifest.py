@@ -32,6 +32,9 @@ RELATION_KINDS = {'関': 'synonym', '対': 'antonym'}
 # Anki 录音标记：义项录音键来自 [sound:文件名]
 SOUND_RE = re.compile(r'\[sound:(.+?)\]')
 
+# 关系词假名的括号记法：整串是「词形[读音]」，只认单个末尾括号
+_RELATION_BRACKET_RE = re.compile(r'.+\[([^\[\]]+)\]')
+
 # 练习集 ID 兼作 data/decks/ 与 dist 里的目录名：只允许路径安全字符；
 # 默认练习集的 ID 是保留名，命名空间练习集不得占用。
 DEFAULT_SET_ID = 'kaishi-1.5k'
@@ -128,6 +131,19 @@ def subdeck_of(note, rule, tag_prefix=''):
     return None
 
 
+def _relation_reading(value):
+    """关系词假名取干净读音：eggrolls 的 SentFuriganaN 记作「漢字[かんじ]」。
+
+    判定页把 reading 当 ruby 注音直接渲染，原样保留会把词形和方括号一起标在词头
+    上方。只解析「整串恰好一个末尾括号」的形式（如「豪州[ごうしゅう]」）；多词
+    多括号（「一[ひと]つ・ 二[ふた]つ」）或括号夹在中间（「答[こた]え」）没有单一
+    注音，退回原值，不做过度解析。
+    """
+    text = value or ''
+    m = _RELATION_BRACKET_RE.fullmatch(text.strip())
+    return m.group(1).strip() if m else text
+
+
 def _relations(fields, mapping):
     """从 SentTypeN=関/対 与共享 Sent* 槽位提取关系词。"""
     relations = []
@@ -138,7 +154,7 @@ def _relations(fields, mapping):
             continue
         relations.append({
             'headword': clean(headword),
-            'reading': clean(fields.get(f'SentFurigana{n}', '')),
+            'reading': clean(_relation_reading(fields.get(f'SentFurigana{n}', ''))),
             'meaning': clean(fields.get(f'SentDefSC{n}', '')),
             'kind': kind,
         })

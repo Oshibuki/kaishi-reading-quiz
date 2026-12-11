@@ -5,6 +5,7 @@
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fixtures import (eggrolls_notes, EGGROLLS_ROOT,  # noqa: E402
+from fixtures import (eggrolls_notes, eggrolls_relation_notes,  # noqa: E402
+                      EGGROLLS_ROOT, real_mp3,
                       make_eggrolls_apkg as _make_eggrolls_apkg, write_manifest)
 
 BUILD = Path(__file__).resolve().parents[1] / 'build.py'
@@ -101,6 +103,62 @@ class ManifestFieldMappingTest(unittest.TestCase):
             self.assertNotIn('VocabDefTC', extra, '繁体释义已影射到 meaningTC，不应留在 extra')
 
 
+class ManifestApkgOverrideTest(unittest.TestCase):
+    """`--apkg` 覆盖清单里的 source.apkg：清单只写文件名，机器路径由命令行传。
+
+    真实 eggrolls 卡包 387MB，不入库；清单里只保留文件名，构建时用 --apkg 指向
+    本机下载目录里的那一份，清单本身保持可提交。
+    """
+
+    def test_apkg_argument_overrides_manifest_source_path(self):
+        """清单只写文件名（相对清单目录找不到），--apkg 给出机器路径即可正常导入。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'downloads' / 'eggrolls.apkg'
+            apkg_path.parent.mkdir()
+            make_eggrolls_apkg(apkg_path)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path)  # source.apkg 只有文件名，清单目录里没有这个文件
+
+            r = run_data('--manifest', manifest_path, '--apkg', apkg_path,
+                         '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual([e['w'] for e in deck],
+                             ['高校', 'なす', '〜やすい', '再来月', 'オーストラリア'])
+
+    def test_apkg_argument_wins_over_a_resolvable_manifest_relative_path(self):
+        """清单目录里有同名卡包时，--apkg 仍以命令行为准，不静默混用两份数据。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            # 清单目录里的同名卡包只有一条笔记，用来证明 --apkg 生效
+            stub = td / 'eggrolls-JLPT10k-v3.5.apkg'
+            _make_eggrolls_apkg(stub, eggrolls_notes()[:1])
+            arm = td / 'arm.apkg'
+            make_eggrolls_apkg(arm)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path)
+
+            r = run_data('--manifest', manifest_path, '--apkg', arm, '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+            self.assertEqual(len(deck), 5, '--apkg 指定的卡包应覆盖清单里的同名文件')
+
+    def test_missing_apkg_argument_fails_readably_without_writing_data(self):
+        """--apkg 指向不存在的文件：可读失败并指出路径，不留半成品数据。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path)
+
+            r = run_data('--manifest', manifest_path, '--apkg', td / 'nope.apkg',
+                         '--out', td / 'data')
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('nope.apkg', r.stderr)
+            self.assertNotIn('Traceback', r.stderr)
+            self.assertFalse((td / 'data' / 'deck.json').exists())
+
+
 class ManifestSubdeckTest(unittest.TestCase):
     def test_first_tag_segment_selects_subdecks(self):
         """3 段 tag 取末段、2 段 tag 取整段；不同子卡组可分别过滤。"""
@@ -181,6 +239,53 @@ class StructuredSenseTest(unittest.TestCase):
             entry = next(e for e in deck if e['w'] == '〜やすい')
             self.assertEqual(entry['r'][0]['relations'][0]['kind'], 'antonym')
             self.assertEqual(entry['r'][0]['relations'][0]['headword'], '〜にくい')
+
+
+class RelationReadingTest(unittest.TestCase):
+    """关系词假名：eggrolls 的 SentFuriganaN 记作「漢字[かんじ]」，产物要干净假名。
+
+    判定页把 reading 当作 ruby 的注音直接渲染，原样保留「豪州[ごうしゅう]」会把
+    括号和汉字一起标在词形上方。多词多括号的写法（「一[ひと]つ・ 二[ふた]つ」）
+    没有单一注音，退回原值即可，不要过度解析。
+    """
+
+    def _relation_readings(self, td, readings):
+        apkg_path = td / 'eggrolls.apkg'
+        _make_eggrolls_apkg(apkg_path, eggrolls_relation_notes(readings))
+        manifest_path = td / 'manifest.json'
+        write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+        r = run_data('--manifest', manifest_path, '--out', td / 'data')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+        return [e['r'][0]['relations'][0]['reading'] for e in deck]
+
+    def test_bracketed_kanji_reading_is_unwrapped_to_plain_kana(self):
+        """「豪州[ごうしゅう]」→「ごうしゅう」：取括号内内容，去掉词形与方括号。"""
+        with tempfile.TemporaryDirectory() as td:
+            readings = self._relation_readings(Path(td), [('豪州', '豪州[ごうしゅう]')])
+            self.assertEqual(readings, ['ごうしゅう'])
+
+    def test_plain_kana_reading_is_kept_as_is(self):
+        """没有方括号的读音原样保留：不能把纯假名再拆一遍。"""
+        with tempfile.TemporaryDirectory() as td:
+            readings = self._relation_readings(
+                Path(td), [('高等学校', '高等学校[こうとうがっこう]'),
+                           ('〜やすい', '〜やすい')])
+            self.assertEqual(readings, ['こうとうがっこう', '〜やすい'])
+
+    def test_multi_word_reading_with_several_brackets_keeps_original(self):
+        """多词多括号（「一[ひと]つ・ 二[ふた]つ」）没有单一注音，退回原值。"""
+        with tempfile.TemporaryDirectory() as td:
+            multi = '一[ひと]つ・ 二[ふた]つ'
+            readings = self._relation_readings(Path(td), [('一', multi)])
+            self.assertEqual(readings, [multi])
+
+    def test_brackets_that_do_not_span_the_whole_value_keep_original(self):
+        """方括号不在整串末尾或夹着别的字时保持原值：只解析整串的单一末尾括号。"""
+        with tempfile.TemporaryDirectory() as td:
+            readings = self._relation_readings(
+                Path(td), [('答え', '答[こた]え'), ('前置', '前[まえ]もって')])
+            self.assertEqual(readings, ['答[こた]え', '前[まえ]もって'])
 
 
 class LegacyShapeCompatibilityTest(unittest.TestCase):
@@ -266,12 +371,16 @@ def make_eggrolls_apkg(path):
     _make_eggrolls_apkg(path, eggrolls_notes())
 
 
-MP3 = b'\xff\xfb\x90\x00fake-mp3-bytes'
+HAVE_FFMPEG = shutil.which('ffmpeg')
+NEED_FFMPEG = unittest.skipUnless(HAVE_FFMPEG, '缺少 ffmpeg，跳过需要转码录音的用例')
 
 
+@NEED_FFMPEG
 class ManifestAudioTest(unittest.TestCase):
+    """清单导入的录音与中文卡包路径一样经 ffmpeg 转码，键仍是媒体序号字符串。"""
+
     def test_sound_fields_resolve_to_media_index_keys_and_files(self):
-        """[sound:文件名] 经包内 media 映射解析成序号键，录音字节原样写进 audio/<键>.mp3。
+        """[sound:文件名] 经包内 media 映射解析成序号键，录音写进 audio/<键>.mp3。
 
         键形状与默认 Kaishi 数据一致（媒体序号字符串），没有命中媒体的 [sound:...]
         不留下原始文本，义项回退语音朗读。
@@ -280,7 +389,7 @@ class ManifestAudioTest(unittest.TestCase):
             td = Path(td)
             apkg_path = td / 'eggrolls.apkg'
             _make_eggrolls_apkg(apkg_path, eggrolls_notes(),
-                                media={'高校.mp3': MP3, 'なす.mp3': MP3 + b'2'})
+                                media={'高校.mp3': real_mp3()})
             manifest_path = td / 'manifest.json'
             write_manifest(manifest_path, source={'apkg': str(apkg_path)})
 
@@ -289,20 +398,68 @@ class ManifestAudioTest(unittest.TestCase):
             deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
             by_word = {e['w']: e for e in deck}
             self.assertEqual(by_word['高校']['r'][0]['audioKey'], '0')
-            self.assertEqual(by_word['なす']['r'][0]['audioKey'], '1')
+            self.assertIsNone(by_word['なす']['r'][0]['audioKey'],
+                              'media 里没有的 [sound:...] 不该留下原始文本')
             self.assertIsNone(by_word['〜やすい']['r'][0]['audioKey'],
                               'media 里没有的 [sound:...] 不该留下原始文本')
             self.assertEqual(sorted(p.name for p in (td / 'data' / 'audio').glob('*.mp3')),
-                             ['0.mp3', '1.mp3'])
-            self.assertEqual((td / 'data' / 'audio' / '0.mp3').read_bytes(), MP3)
-            self.assertEqual((td / 'data' / 'audio' / '1.mp3').read_bytes(), MP3 + b'2')
+                             ['0.mp3'])
+            self.assertGreater((td / 'data' / 'audio' / '0.mp3').stat().st_size, 0,
+                               '转码后的录音不应是空文件')
 
-    def test_manifest_audio_copies_bytes_without_ffmpeg(self):
-        """清单导入的录音按原样复制字节、不转码：没有 ffmpeg 也能产出完整数据。"""
+    def test_manifest_audio_is_transcoded_at_the_requested_bitrate(self):
+        """清单导入的录音与中文卡包路径一样走 ffmpeg 转码：单声道 22.05kHz、按 --bitrate。
+
+        真实 eggrolls 包的原始录音合计约 97MB，原样入库不可接受；转码后体积按码率收敛。
+        """
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             apkg_path = td / 'eggrolls.apkg'
-            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': MP3})
+            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': real_mp3()})
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+
+            r = run_data('--manifest', manifest_path, '--bitrate', '8k', '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = td / 'data' / 'audio' / '0.mp3'
+            self.assertTrue(out.is_file())
+            probe = subprocess.run(
+                ['ffprobe', '-v', 'error', '-show_entries', 'stream=channels,sample_rate,bit_rate',
+                 '-of', 'default=noprint_wrappers=1', str(out)],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(probe.returncode, 0, probe.stderr)
+            stream = dict(line.split('=', 1) for line in probe.stdout.split() if '=' in line)
+            self.assertEqual(stream['channels'], '1', '转码应压成单声道')
+            self.assertEqual(stream['sample_rate'], '22050', '转码采样率应为 22.05kHz')
+            self.assertEqual(stream['bit_rate'], '8000', '码率应取自 --bitrate')
+
+    def test_transcoding_replaces_package_bytes_instead_of_copying_them(self):
+        """落盘的字节是转码结果，不是包内原样复制：原始体积与产物体积不同。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'eggrolls.apkg'
+            source = real_mp3()
+            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': source})
+            manifest_path = td / 'manifest.json'
+            write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+
+            r = run_data('--manifest', manifest_path, '--out', td / 'data')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            written = (td / 'data' / 'audio' / '0.mp3').read_bytes()
+            self.assertNotEqual(written, source, '落盘字节应是转码产物，而不是包内原样复制')
+            self.assertTrue(written.startswith((b'ID3', b'\xff\xfb')),
+                            '产物应是 mp3 容器（ID3 标签或 mp3 帧）')
+
+
+class ManifestAudioWithoutFfmpegTest(unittest.TestCase):
+    """没有 ffmpeg 时清单导入的表现：有录音要转码就要求装 ffmpeg，且不写半成品。"""
+
+    def test_manifest_import_requires_ffmpeg_when_recordings_exist(self):
+        """清单导入有录音要转码时，缺 ffmpeg 给可读提示，不崩栈也不留半成品。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            apkg_path = td / 'eggrolls.apkg'
+            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': real_mp3()})
             manifest_path = td / 'manifest.json'
             write_manifest(manifest_path, source={'apkg': str(apkg_path)})
 
@@ -311,11 +468,14 @@ class ManifestAudioTest(unittest.TestCase):
                 cmd = [sys.executable, str(BUILD), 'data', '--manifest', str(manifest_path),
                        '--out', str(td / 'data')]
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=env)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual((td / 'data' / 'audio' / '0.mp3').read_bytes(), MP3)
+            self.assertNotEqual(r.returncode, 0, '有录音要转码时缺 ffmpeg 不应假装成功')
+            self.assertIn('需要先安装 ffmpeg', r.stderr)
+            self.assertNotIn('Traceback', r.stderr)
+            self.assertFalse((td / 'data' / 'deck.json').exists(), '失败时不应留下半成品数据')
 
 
 class SetNamespaceTest(unittest.TestCase):
+    @NEED_FFMPEG
     def test_set_id_writes_namespaced_source_data(self):
         """--set-id 把本次导入写成命名空间练习集：<out>/decks/<id>/（deck.json + audio/<id>/）。
 
@@ -325,7 +485,7 @@ class SetNamespaceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             apkg_path = td / 'eggrolls.apkg'
-            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': MP3})
+            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': real_mp3()})
             manifest_path = td / 'manifest.json'
             write_manifest(manifest_path, source={'apkg': str(apkg_path)})
 
@@ -337,7 +497,8 @@ class SetNamespaceTest(unittest.TestCase):
             deck = json.loads((set_dir / 'deck.json').read_text(encoding='utf-8'))
             keys = {s['audioKey'] for e in deck for s in e['r'] if s.get('audioKey')}
             self.assertEqual(keys, {'eggrolls-jlpt10k/0'}, '录音键应带练习集命名空间')
-            self.assertEqual((set_dir / 'audio' / 'eggrolls-jlpt10k' / '0.mp3').read_bytes(), MP3)
+            self.assertGreater((set_dir / 'audio' / 'eggrolls-jlpt10k' / '0.mp3')
+                               .stat().st_size, 0, '命名空间集应写出转码后的录音')
             self.assertFalse((set_dir / 'audio' / '0.mp3').exists(),
                              '命名空间集不应留下未带命名空间的录音')
             self.assertFalse((td / 'data' / 'deck.json').exists(),
@@ -350,7 +511,7 @@ class SetNamespaceTest(unittest.TestCase):
             manifest_path = td / 'manifest.json'
             write_manifest(manifest_path)
             apkg_path = td / 'eggrolls.apkg'
-            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': MP3})
+            _make_eggrolls_apkg(apkg_path, eggrolls_notes(), media={'高校.mp3': real_mp3()})
             write_manifest(manifest_path, source={'apkg': str(apkg_path)})
             data_dir = td / 'bad-data'
             for bad in ('../evil', 'a/b', 'kaishi-1.5k', '', '.hidden'):
@@ -363,6 +524,7 @@ class SetNamespaceTest(unittest.TestCase):
             self.assertFalse(data_dir.exists(),
                              'ID 校验失败应发生在建目录之前，不留下半成品')
 
+    @NEED_FFMPEG
     def test_subdeck_builds_a_complete_second_set(self):
         """--subdeck 从同一卡包生成完整第二练习集：index/slices/full/audio 全来自该子卡组。
 
@@ -372,7 +534,7 @@ class SetNamespaceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             notes = eggrolls_notes()
-            media = {'高校.mp3': MP3, 'なす.mp3': MP3 + b'2'}
+            media = {'高校.mp3': real_mp3(), 'なす.mp3': real_mp3()[:-1]}
             apkg_path = td / 'eggrolls.apkg'
             _make_eggrolls_apkg(apkg_path, notes, media=media)
             manifest_path = td / 'manifest.json'
@@ -392,8 +554,9 @@ class SetNamespaceTest(unittest.TestCase):
                              '子卡组筛选应只留下该子卡组的词条')
             self.assertEqual(sorted(p.name for p in (set_dir / 'audio' / 'eggrolls-n5').glob('*.mp3')),
                              ['eggrolls-n5/0.mp3'.split('/')[-1], 'eggrolls-n5/1.mp3'.split('/')[-1]])
-            self.assertEqual((set_dir / 'audio' / 'eggrolls-n5' / '0.mp3').read_bytes(), MP3)
-            self.assertEqual((set_dir / 'audio' / 'eggrolls-n5' / '1.mp3').read_bytes(), MP3 + b'2')
+            for name in ('0.mp3', '1.mp3'):
+                self.assertGreater((set_dir / 'audio' / 'eggrolls-n5' / name).stat().st_size, 0,
+                                   f'子卡组集合应写出转码后的录音 {name}')
 
             site = run_build_site('--data', td / 'data', '--out', td / 'dist')
             self.assertEqual(site.returncode, 0, site.stderr)

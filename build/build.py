@@ -45,6 +45,20 @@ def encode_audio(src, dst, bitrate):
                     '-ac', '1', '-ar', '22050', '-b:a', bitrate, str(dst)], check=True)
 
 
+def transcode_audio_bytes(blob, bitrate):
+    """把卡包里的一段录音字节转码成单声道 22.05kHz mp3，返回字节。
+
+    ffmpeg 按内容探测格式，不需要扩展名；临时目录随调用销毁，不落任何中间产物
+    到源数据目录。转码失败抛 CalledProcessError，由调用方决定跳过还是失败。
+    """
+    with tempfile.TemporaryDirectory() as tmp_str:
+        tmp = Path(tmp_str)
+        src, dst = tmp / 'in', tmp / 'out.mp3'
+        src.write_bytes(blob)
+        encode_audio(src, dst, bitrate)
+        return dst.read_bytes()
+
+
 def require_ffmpeg():
     """转码录音需要 ffmpeg；只读卡包、不转码时不该要求它。"""
     if not shutil.which('ffmpeg'):
@@ -119,26 +133,58 @@ def load_zh_apkg(apkg_path, bitrate):
 AUDIO_DATA_URL_PREFIX = 'data:audio/mpeg;base64,'
 
 
-def load_from_manifest(manifest_path, subdeck=None, set_id=None):
+def drop_missing_audio(deck, audio):
+    """清掉指向缺失录音的义项键：转码失败的词回退语音朗读，不留悬空引用。"""
+    for entry in deck:
+        for sense in entry['r']:
+            if isinstance(sense, dict):
+                if sense.get('audioKey') and sense['audioKey'] not in audio:
+                    sense['audioKey'] = None
+            elif len(sense) > 6 and sense[6] and sense[6] not in audio:
+                sense[6] = None
+
+
+def load_from_manifest(manifest_path, subdeck=None, set_id=None, apkg=None,
+                       bitrate='24k'):
     """按练习集清单读取卡包，生成词条与录音字节。
 
+    `apkg` 给出时覆盖清单声明的 source.apkg：清单只写文件名（可提交），真实卡包
+    路径由命令行传入，构建时不必把大文件放进仓库。相对路径按当前工作目录解析。
+
     先按子卡组筛掉不属于本集的笔记，再把影射录音字段里的 [sound:文件名] 解析成
-    媒体序号键；命名空间练习集（--set-id）给键加上 <set-id>/ 前缀，默认 Kaishi
-    路径不带 set_id、键形状不变。最后只保留词条真正引用的录音，让练习集的音频
-    目录与数据一一对应。
+    媒体序号键；录音与中文卡包路径一样经 ffmpeg 转码成单声道 22.05kHz mp3（按
+    `bitrate`），原始录音合计近百 MB，原样入库不可接受。命名空间练习集（--set-id）
+    给键加上 <set-id>/ 前缀，默认 Kaishi 路径不带 set_id、键形状不变。最后只保留
+    词条真正引用的录音，让练习集的音频目录与数据一一对应。
     """
     spec = deck_manifest.load_manifest(manifest_path)
-    source = spec['source']['apkg']
-    apkg_path = Path(source)
-    if not apkg_path.is_absolute():
-        apkg_path = spec['_dir'] / apkg_path
+    if apkg is not None:
+        apkg_path = Path(apkg)
+        if not apkg_path.is_absolute():
+            apkg_path = Path.cwd() / apkg_path
+    else:
+        source = spec['source']['apkg']
+        apkg_path = Path(source)
+        if not apkg_path.is_absolute():
+            apkg_path = spec['_dir'] / apkg_path
     notes = deck_manifest.read_notes_with_subdeck(
         apkg_path, spec['fields'], spec['subdeck']['rule'],
         spec['subdeck'].get('tagPrefix', ''))
     if subdeck is not None:
         notes = [n for n in notes if n.get('_subdeck') == subdeck]
     notes, audio = deck_manifest.resolve_audio(apkg_path, notes, spec['fields'])
+    # 没有录音就没有转码这一步，也就没有 ffmpeg 这个前置依赖
+    if audio:
+        require_ffmpeg()
+        transcoded = {}
+        for key, blob in audio.items():
+            try:
+                transcoded[key] = transcode_audio_bytes(blob, bitrate)
+            except subprocess.CalledProcessError:
+                print(f'警告：录音 {key} 转码失败，已跳过（该词会改用语音朗读）')
+        audio = transcoded
     deck = deck_manifest.build_deck(notes, spec)
+    drop_missing_audio(deck, audio)
     if set_id is not None:
         for e in deck:
             for s in e['r']:
@@ -928,6 +974,9 @@ def run_data(argv):
     source.add_argument('--manifest', help='练习集清单（manifest.json）；声明来源、字段影射、子卡组与能力')
     ap.add_argument('--subdeck', help='从卡包中只导入指定子卡组（配合 --manifest）')
     ap.add_argument('--set-id', help='写成命名空间练习集：<out>/decks/<id>/（配合 --manifest）')
+    ap.add_argument('--apkg',
+                    help='覆盖清单声明的 source.apkg（配合 --manifest）：清单只写文件名，'
+                         '真实卡包路径由命令行传入，不入库')
     ap.add_argument('--en-apkg', help='英文牌组文件路径（.apkg），用于附加英文义项')
     ap.add_argument('--bitrate', default='24k', help='从卡包转码录音时的码率，默认 24k')
     ap.add_argument('--out', default='data', help='输出目录，默认 data')
@@ -939,6 +988,8 @@ def run_data(argv):
         ap.error('--subdeck 需要配合 --manifest 使用')
     if args.set_id is not None and not args.manifest:
         ap.error('--set-id 需要配合 --manifest 使用')
+    if args.apkg and not args.manifest:
+        ap.error('--apkg 需要配合 --manifest 使用')
     if args.set_id is not None:
         err = deck_manifest.validate_set_id(args.set_id)
         if err:
@@ -951,8 +1002,10 @@ def run_data(argv):
     try:
         if args.manifest:
             # 清单路径是展开阶段的新入口：按影射读取字段、筛子卡组、产出结构化义项。
-            # 录音按包内原样复制（不转码，不需要 ffmpeg），键已是媒体序号字符串。
-            deck, audio = load_from_manifest(args.manifest, args.subdeck, args.set_id)
+            # 录音按 --bitrate 转码成单声道 22.05kHz（与中文卡包路径同一套 ffmpeg 逻辑），
+            # 键已是媒体序号字符串。
+            deck, audio = load_from_manifest(args.manifest, args.subdeck, args.set_id,
+                                             args.apkg, args.bitrate)
         else:
             if args.zh_apkg:
                 deck, audio = load_zh_apkg(args.zh_apkg, args.bitrate)

@@ -9,6 +9,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+REPO = Path(__file__).resolve().parents[2]
+# 一段已提交的真实录音：需要「ffmpeg 能解码的输入」时用它，不另造合成音频
+REAL_MP3_PATH = REPO / 'data' / 'audio' / '0.mp3'
+
+
+def real_mp3():
+    """已提交录音的字节（data/audio/0.mp3），作为需要转码的卡包媒体夹具。"""
+    return REAL_MP3_PATH.read_bytes()
+
 # Kaishi 英文牌的 14 个字段，顺序与牌组定义一致（测试里会打乱写入顺序）
 EN_FIELDS = ['Word', 'Word Reading', 'Word Meaning', 'Word Furigana',
              'Word Audio', 'Sentence', 'Sentence Meaning', 'Sentence Furigana',
@@ -236,6 +245,33 @@ def eggrolls_notes():
         n(f'{EGGROLLS_ROOT}::3-N3::N3高频', 'オーストラリア', '⑤', '名', 'Australia',
           '澳大利亚', '澳洲', 'オーストラリア.mp3', order='23'),
     ]
+
+
+def eggrolls_relation_notes(readings):
+    """造一批 eggrolls 小样本，每条附带一个「関」关系词，供括号假名解析用例使用。
+
+    readings 是 [(关系词词形, SentFurigana2 的原值)]；词头依次用固定样本里的前几个，
+    保证不同义词头唯一、子卡组规则不变。
+    """
+    vocab = [('高校', 'こうこう'), ('なす', 'なす'), ('再来月', 'さらいげつ'),
+             ('〜やすい', '〜やすい'), ('オーストラリア', 'Australia')]
+    notes = []
+    for i, (headword, furigana) in enumerate(readings):
+        kanji, reading = vocab[i % len(vocab)]
+        notes.append({
+            'tags': f' {EGGROLLS_ROOT}::1-N5 {EGGROLLS_ROOT}::v26.11.20 ',
+            'did': 1756820802991,
+            'VocabKanji': kanji, 'VocabPitch': '', 'VocabPoS': '名',
+            'VocabFurigana': reading, 'VocabDefSC': f'释义{i}', 'VocabDefTC': f'釋義{i}',
+            'VocabPlus': '', 'VocabAudio': '',
+            'SentKanji1': f'{kanji}を使う。', 'SentFurigana1': f'{reading}を使う。',
+            'SentDefSC1': '例句。', 'SentDefTC1': '例句。',
+            'SentType1': '', 'SentType2': '関', 'SentKanji2': headword,
+            'SentFurigana2': furigana, 'SentDefSC2': '关系词释义', 'SentDefTC2': '关系词释义',
+            'SentType3': '', 'SentType4': '', 'Order': str(100 + i),
+            'NoteID': f'uuid-{kanji}', 'Alt1': '', 'Alt2': '',
+        })
+    return notes
 
 
 def write_legacy_page(path, deck, audio=None):
