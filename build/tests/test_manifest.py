@@ -273,19 +273,23 @@ class RelationReadingTest(unittest.TestCase):
                            ('〜やすい', '〜やすい')])
             self.assertEqual(readings, ['こうとうがっこう', '〜やすい'])
 
-    def test_multi_word_reading_with_several_brackets_keeps_original(self):
-        """多词多括号（「一[ひと]つ・ 二[ふた]つ」）没有单一注音，退回原值。"""
-        with tempfile.TemporaryDirectory() as td:
-            multi = '一[ひと]つ・ 二[ふた]つ'
-            readings = self._relation_readings(Path(td), [('一', multi)])
-            self.assertEqual(readings, [multi])
+    def test_multi_word_reading_takes_the_first_segment(self):
+        """多词多括号（一[ひと]つ・ 二[ふた]つ）逐段解析：扁平 reading 取首段。
 
-    def test_brackets_that_do_not_span_the_whole_value_keep_original(self):
-        """方括号不在整串末尾或夹着别的字时保持原值：只解析整串的单一末尾括号。"""
+        逐段读音进 `segments`，每个词自带自己的假名；扁平 `reading` 只是给不识
+        segments 的老消费者留的兼容值。具体分段由 RelationSegmentParsingTest 覆盖。
+        """
+        with tempfile.TemporaryDirectory() as td:
+            readings = self._relation_readings(
+                Path(td), [('一', '一[ひと]つ・ 二[ふた]つ')])
+            self.assertEqual(readings, ['ひと'])
+
+    def test_brackets_inside_the_word_are_parsed_too(self):
+        """方括号夹在词中间（答[こた]え）同样解析：不是只认整串末尾括号。"""
         with tempfile.TemporaryDirectory() as td:
             readings = self._relation_readings(
                 Path(td), [('答え', '答[こた]え'), ('前置', '前[まえ]もって')])
-            self.assertEqual(readings, ['答[こた]え', '前[まえ]もって'])
+            self.assertEqual(readings, ['こた', 'まえ'])
 
 
 class LegacyShapeCompatibilityTest(unittest.TestCase):
@@ -781,3 +785,62 @@ class CommittedEggrollsManifestsTest(unittest.TestCase):
         for entry in registry['sets']:
             self.assertTrue(entry.get('name', {}).get('zh'),
                             f'{entry["id"]} 缺少中文显示名，选择器会显示裸 ID')
+
+
+class RelationSegmentParsingTest(unittest.TestCase):
+    """关系词读音按「漢字[かんじ]」逐段解析：每段读音必须属于自己那个词。
+
+    源字段有四种形态：整串单括号、夹心括号、多段带送假名、多段整词。只认「整串
+    一个末尾括号」会让其余三种把读音盖到整个词头上——「月曜日・…・日曜日」标成
+    一个「にちようび」、「二十人」标成一个「にん」，都是可见的错位。
+    """
+
+    def _relations(self, td, furigana):
+        notes = eggrolls_notes()
+        notes[0]['SentType2'] = '関'
+        notes[0]['SentKanji2'] = '二十人'
+        notes[0]['SentFurigana2'] = furigana
+        notes[0]['SentDefSC2'] = '二十人'
+        apkg_path = td / 'eggrolls.apkg'
+        _make_eggrolls_apkg(apkg_path, notes)
+        manifest_path = td / 'manifest.json'
+        write_manifest(manifest_path, source={'apkg': str(apkg_path)})
+        r = run_data('--manifest', manifest_path, '--out', td / 'data')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        deck = json.loads((td / 'data' / 'deck.json').read_text(encoding='utf-8'))
+        return deck[0]['r'][0]['relations'][0]
+
+    def test_multi_segment_furigana_keeps_every_reading(self):
+        """多段整词：每项带自己的读音，不是只留末项。"""
+        with tempfile.TemporaryDirectory() as td:
+            rel = self._relations(
+                Path(td),
+                '月曜日[げつようび]・ 火曜日[かようび]・ 日曜日[にちようび]')
+            self.assertEqual(
+                [s.get('reading') for s in rel['segments'] if s.get('reading')],
+                ['げつようび', 'かようび', 'にちようび'],
+                '三段读音都要留住，且各自对应自己的词',
+            )
+            self.assertEqual(rel['reading'], 'げつようび', '扁平读音取首段')
+
+    def test_emphasis_tags_do_not_leak_into_segments(self):
+        """源数据带 <b> 强调时只当标记剥掉，不进词形也不进假名。"""
+        with tempfile.TemporaryDirectory() as td:
+            rel = self._relations(Path(td), '<b>二十[にじゅう]</b> 人[にん]')
+            for seg in rel['segments']:
+                for v in seg.values():
+                    self.assertNotIn('<b>', v, f'标记不该出现在片段里：{v}')
+                    self.assertNotIn('</b>', v)
+            self.assertEqual(
+                [(s.get('base'), s.get('reading')) for s in rel['segments'] if s.get('reading')],
+                [('二十', 'にじゅう'), ('人', 'にん')],
+                '两段读音各自对应自己的词，不会被压成一个',
+            )
+
+    def test_single_bracket_relation_also_gets_segments(self):
+        """整串单括号也走分段：运行时统一按片段渲染，不必分两条路径。"""
+        with tempfile.TemporaryDirectory() as td:
+            rel = self._relations(Path(td), '二十人[にじゅうにん]')
+            self.assertEqual(rel['segments'],
+                             [{'base': '二十人', 'reading': 'にじゅうにん'}])
+            self.assertEqual(rel['reading'], 'にじゅうにん')

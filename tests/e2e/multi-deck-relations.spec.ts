@@ -14,6 +14,7 @@ import {
   settings,
   setLanguage,
   v2Fsrs,
+  visibleText,
   type DeckIndexRow,
   type DeckSense,
   type DeckSliceRow,
@@ -125,13 +126,15 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     await expect(page.locator('#app .rels'), '不应再保留旧的内嵌关系词块').toHaveCount(0);
     await expect(card.locator('.rel-h').first(), '关联词分组应有标题').toHaveText('关联词');
     const tag = card.locator('.rel-tag').first();
-    await expect(tag, '关联词应显示数据里的词头').toContainText(rel.headword);
-    await expect(tag, '关联词应显示数据里的释义').toContainText(rel.meaning);
-    // 词头含汉字且 reading 是假名时才标 ruby；纯假名或 reading===词头 按既有原则纯文本
-    const wantsRuby = KANJI_RE.test(rel.headword) && !!rel.reading
-      && rel.reading !== rel.headword && !/[\[\]]/.test(rel.reading);
-    await expect(tag.locator('ruby'), wantsRuby ? '词头含汉字且读音是假名时应标 ruby'
-      : '无假名的词条不应硬造 ruby').toHaveCount(wantsRuby ? 1 : 0);
+    expect(await visibleText(tag.locator('span[lang="ja"]')), '关联词应显示数据里的词头')
+      .toBe(rel.headword);
+    expect(await visibleText(tag.locator('.rel-mean')), '关联词应显示数据里的释义').toBe(rel.meaning);
+    // ruby 的数量由分段决定：整词一个读音是一枚，逐段读音（一[ひと]つ・二[ふた]つ）
+    // 是每段一枚。断言「等于带读音的段数」，而不是写死 1。
+    const wantRuby = (rel.segments ?? []).filter(
+      (seg) => (seg as { reading?: string }).reading).length;
+    await expect(tag.locator('ruby'), wantRuby ? '每个带读音的段各一枚 ruby'
+      : '无假名的词条不应硬造 ruby').toHaveCount(wantRuby);
   });
 
   test('胶囊词条突出显示：20px 主色半粗，释义仍是 14px 灰色（#112）', async ({ page }) => {
@@ -168,15 +171,23 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
     await selectDeck(page, N5_DECK_ID);
     const data = await n5Data(page);
+    // 构建期已把夹心括号解析成逐段读音（segments），数据里不再留方括号；
+    // 挑一个本来就有多段读音的关系词作为宿主，再变异成可控形态。
     const { word } = firstWord(data, (s) => (s.relations ?? []).some(
-      (r) => SANDWICH_RE.test(r.reading) && r.reading !== r.headword));
+      (r) => (r.segments ?? []).length >= 1
+        && (r.segments ?? []).some((seg) => (seg as { reading?: string }).reading
+          && (seg as { base?: string }).base !== r.headword)));
     await seedDeckQuiz(page, N5_DECK_ID, word);
     await mutateWordData(
       page, word,
       `entry.r = entry.r.map((s, k) => k === 0 ? { ...s, relations: [
-        { headword: '悪い', reading: '悪[わる]い', meaning: '坏', kind: 'synonym' },
-        { headword: 'お姉さん', reading: 'お 姉[ねえ]さん', meaning: '姐姐', kind: 'synonym' },
-        // 多余括号是脏数据：没有单一注音可还原，退回纯文本，不把方括号渲染出来
+        // 夹心括号：逐段还原后假名只包住汉字，送假名留在外面
+        { headword: '悪い', reading: 'わる',
+          segments: [{ base: '悪', reading: 'わる' }, { text: 'い' }], meaning: '坏', kind: 'synonym' },
+        { headword: 'お 姉さん', reading: 'ねえ',
+          segments: [{ text: 'お ' }, { base: '姉', reading: 'ねえ' }, { text: 'さん' }],
+          meaning: '姐姐', kind: 'synonym' },
+        // 脏数据：括号既没被分段吃干净、reading 也不是干净假名，不能把方括号渲染出来
         { headword: '高い', reading: '高[たか]い[のこり]', meaning: '高', kind: 'synonym' },
       ] } : s);`,
       N5_DECK_ID,
@@ -284,6 +295,68 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     expect(rendered[1].rubyText, '「にちようび」应只标在「日曜日」上').toEqual(['日曜日']);
   });
 
+  test('反义词也用逐段 ruby，且释义不泄漏标记（与关联词同一渲染路径）', async ({ page }) => {
+    // 反义词与关联词共用 relRubyHTML（按 kind 只做分组），修复必须对两类同时生效。
+    // 真实数据有 1068 条反义词，其中 1013 条带逐段读音、含夹心括号（狭[せば]める）。
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
+    await selectDeck(page, N5_DECK_ID);
+    const data = await n5Data(page);
+    const { word } = firstWord(data, (s) => (s.relations ?? []).some(
+      (r) => r.kind === 'antonym' && r.segments && r.segments.length));
+    await seedDeckQuiz(page, N5_DECK_ID, word);
+    await mutateWordData(
+      page, word,
+      `entry.r = entry.r.map((s, k) => k === 0 ? { ...s, relations: [
+        { kind: 'antonym', headword: '以前', reading: 'いぜん',
+          segments: [{ base: '以前', reading: 'いぜん' }], meaning: '以前' },
+        { kind: 'antonym', headword: '二十人', reading: 'にじゅう',
+          // 源数据里这条带 <b> 强调：分段之后只该留下纯文字
+          segments: [{ base: '二十', reading: 'にじゅう' }, { text: ' ' },
+                     { base: '人', reading: 'にん' }], meaning: '二十人' },
+      ] } : s);`,
+      N5_DECK_ID,
+    );
+    await submitAnswer(page, WRONG_READING);
+
+    const card = page.locator('#app .rel-card');
+    await expect(card.locator('.rel-h'), '只应有反义词分组').toHaveText(['反义词']);
+    const tags = card.locator('.rel-tag');
+    await expect(tags, '两条反义词各是一枚胶囊').toHaveCount(2);
+
+    const rendered = await tags.evaluateAll((els) => els.map((li) => {
+      const head = li.querySelector('span[lang="ja"]')!;
+      const clone = head.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+      return {
+        text: clone.textContent ?? '',
+        rubyText: Array.from(head.querySelectorAll('ruby')).map((r) => {
+          const c = r.cloneNode(true) as HTMLElement;
+          c.querySelectorAll('rt, rp').forEach((n) => n.remove());
+          return c.textContent ?? '';
+        }),
+        rt: Array.from(head.querySelectorAll('rt')).map((rt) => rt.textContent ?? ''),
+        html: head.innerHTML,
+      };
+    }));
+
+    // 单段读音：整词一个 ruby
+    expect(rendered[0].text).toBe('以前');
+    expect(rendered[0].rt).toEqual(['いぜん']);
+    expect(rendered[0].rubyText).toEqual(['以前']);
+
+    // 多段：每段自己的读音，各自一枚 ruby（这正是「二十人 标成 にん」的修复点）
+    expect(rendered[1].text).toBe('二十 人');
+    expect(rendered[1].rt, '两段读音各归自己').toEqual(['にじゅう', 'にん']);
+    expect(rendered[1].rubyText).toEqual(['二十', '人']);
+
+    // 释义里的强调标记不能被当成文字显示出来
+    const means = await card.locator('.rel-mean').allTextContents();
+    for (const m of means) {
+      expect(m, `释义不该出现标记：${m}`).not.toContain('<b>');
+      expect(m).not.toContain('</b>');
+    }
+  });
+
   test('反义关系词进「反义词」分组，两种类型可区分', async ({ page }) => {
     // 真实集里有 154 个「只有反义词」的词：关联词分组没有内容就不出现，反义词标题必须在
     await openApp(page, { storage: { [STORAGE.settings]: settings({ auto: false }) } });
@@ -297,8 +370,9 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     await expect(card.locator('.rel-h'), '只应有反义词分组标题').toHaveText(['反义词']);
     await expect(card.locator('.rel-empty'), '有反义词时不该显示空态').toHaveCount(0);
     const tag = card.locator('.rel-tag').first();
-    await expect(tag, '反义关系词应显示数据里的词头').toContainText(rel.headword);
-    await expect(tag, '反义关系词应显示数据里的释义').toContainText(rel.meaning);
+    expect(await visibleText(tag.locator('span[lang="ja"]')), '反义关系词应显示数据里的词头')
+      .toBe(rel.headword);
+    expect(await visibleText(tag.locator('.rel-mean')), '反义关系词应显示数据里的释义').toBe(rel.meaning);
   });
 
   test('默认练习集判定页没有关系词，卡片只显示反义词空态', async ({ page }) => {
@@ -390,8 +464,11 @@ test.describe('判定页关系词附件展示（spec #79 / ticket #84）', () =>
     await expect(page.locator('#app .rel-card'), '切到英文后卡片应仍在').toBeVisible();
     await expect(page.locator('#app .rel-card'), '英文界面卡片的读屏名称应为 Related')
       .toHaveAttribute('aria-label', 'Related');
-    await expect(page.locator('#app .rel-card .rel-tag').first(), '英文界面仍应显示关系词内容')
-      .toContainText(rel.headword);
+    await expect(page.locator('#app .rel-card .rel-tag').first(), '英文界面仍应显示胶囊').toBeVisible();
+    expect(
+      await visibleText(page.locator('#app .rel-card .rel-tag span[lang="ja"]').first()),
+      '英文界面仍应显示关系词词形',
+    ).not.toBe('');
 
     await setLanguage(page, 'zh');
     await expect(page.locator('#app .rel-card'), '切回中文应恢复「关系词」')
@@ -424,10 +501,15 @@ test.describe('四主题下关系词附件不破坏布局', () => {
 
         const rels = page.locator('#app .rel-card');
         await expect(rels, `${combo} 判定页应显示关系词卡片`).toBeVisible();
-        await expect(
-          rels.locator('.rel-tag').first(),
-          `${combo} 关系词应作为胶囊标签展示`,
-        ).toContainText(rel.headword);
+        // 只看去掉 rt/rp 之后的可见词形：<rp> 里是给不支持 ruby 的环境准备的退化
+        // 括号，逐段 ruby 会让它出现在 textContent 里，但浏览器并不显示它。
+        const visible = await rels.locator('.rel-tag span[lang="ja"]').first()
+          .evaluate((el) => {
+            const clone = el.cloneNode(true) as HTMLElement;
+            clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+            return clone.textContent ?? '';
+          });
+        expect(visible, `${combo} 关系词应作为胶囊标签展示`).toBe(rel.headword);
         const border = await rels.evaluate((el) => getComputedStyle(el).borderTopColor);
         expect(border, `${combo} 附件分隔线应取角色层弱描边，实际：${border}`).toBe(
           COLORS[combo].outline,

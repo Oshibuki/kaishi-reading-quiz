@@ -32,8 +32,11 @@ RELATION_KINDS = {'関': 'synonym', '対': 'antonym'}
 # Anki 录音标记：义项录音键来自 [sound:文件名]
 SOUND_RE = re.compile(r'\[sound:(.+?)\]')
 
-# 关系词假名的括号记法：整串是「词形[读音]」，只认单个末尾括号
-_RELATION_BRACKET_RE = re.compile(r'.+\[([^\[\]]+)\]')
+# 关系词假名的括号记法：每一段「漢字[かんじ]」，一个槽位里可以有多段
+# （一[ひと]つ・ 二[ふた]つ / 月曜日[げつようび]・…）。整串单括号是老规则的特例。
+_RELATION_BRACKET_RE = re.compile(r'([\u3400-\u9fff\uf900-\ufaff]+)\[([^\[\]]+)\]')
+# 括号记法旁边允许出现的非假名标记：强调标签与分隔符，拼 ruby 时按纯文本处理
+_RELATION_MARKUP_RE = re.compile(r'</?b>|</?br>')
 
 # 练习集 ID 兼作 data/decks/ 与 dist 里的目录名：只允许路径安全字符；
 # 默认练习集的 ID 是保留名，命名空间练习集不得占用。
@@ -131,14 +134,50 @@ def subdeck_of(note, rule, tag_prefix=''):
     return None
 
 
-def _relation_reading(value):
-    """关系词假名取干净读音：eggrolls 的 SentFuriganaN 记作「漢字[かんじ]」。
+def _relation_segments(value):
+    """把 SentFuriganaN 的「漢字[かんじ]」记法解析成逐段读音，供 ruby 直接用。
 
-    判定页把 reading 当 ruby 注音直接渲染，原样保留会把词形和方括号一起标在词头
-    上方。只解析「整串恰好一个末尾括号」的形式（如「豪州[ごうしゅう]」）；多词
-    多括号（「一[ひと]つ・ 二[ふた]つ」）或括号夹在中间（「答[こた]え」）没有单一
-    注音，退回原值，不做过度解析。
+    源字段有四种形态，全都得吃下，否则注音会错位：
+    1. 整串单括号：豪州[ごうしゅう]            → [(豪州, ごうしゅう)]
+    2. 夹心括号：  悪[わる]い                   → [(悪, わる)] + 尾部「い」
+    3. 多段带送假名：一[ひと]つ・ 二[ふた]つ    → [(一,ひと),(二,ふた)] + 各种「つ」「・」
+    4. 多段整词：  月曜日[げつようび]・…・日曜日[にちようび] → 每项一段
+
+    返回 `{'segments': [{'base', 'reading'}], 'rest': [词形片段]}` 太笨重；这里直接
+    返回「按出现顺序排列的片段表」：`[{'text': 词形}, {'base': 汉字, 'reading': 假名}]`，
+    构建期就能确定每段读音属于哪个词，运行时只负责拼 HTML，不再猜。
+
+    解析不了（有括号没被任何段落吃干净）时返回 None，调用方保留原值。
     """
+    text = (value or '').strip()
+    if not text:
+        return None
+    if not _RELATION_BRACKET_RE.search(text):
+        return None
+    parts = []
+    pos = 0
+    for m in _RELATION_BRACKET_RE.finditer(text):
+        gap = text[pos:m.start()]
+        # 括号记法之外允许有「送假名 / ・ / 空格 / <b></b>」，把它们当纯文本片段
+        gap = _RELATION_MARKUP_RE.sub('', gap)
+        if gap:
+            parts.append({'text': gap})
+        parts.append({'base': m.group(1), 'reading': m.group(2).strip()})
+        pos = m.end()
+    tail = _RELATION_MARKUP_RE.sub('', text[pos:])
+    if tail:
+        parts.append({'text': tail})
+    if not any('reading' in p for p in parts):
+        return None
+    return parts
+
+
+def _relation_reading(value, parts):
+    """关系词的扁平读音：分段时取第一段的假名；解析不出分段时退回旧规则。"""
+    if parts:
+        for part in parts:
+            if part.get('reading'):
+                return part['reading']
     text = value or ''
     m = _RELATION_BRACKET_RE.fullmatch(text.strip())
     return m.group(1).strip() if m else text
@@ -193,12 +232,23 @@ def _relations(fields, mapping):
         headword = fields.get(f'SentKanji{n}', '')
         if not kind or not headword:
             continue
-        relations.append({
+        raw_reading = fields.get(f'SentFurigana{n}', '')
+        segments = _relation_segments(raw_reading)
+        relation = {
             'headword': clean(headword),
-            'reading': clean(_relation_reading(fields.get(f'SentFurigana{n}', ''))),
-            'meaning': clean(fields.get(f'SentDefSC{n}', '')),
+            'reading': clean(_relation_reading(raw_reading, segments)),
+            # 关系词释义只作胶囊里的次要文字，不渲染强调标记：<b> 由 clean 保留给
+            # 义项正文，但这里用 esc 输出，留着只会把标签本身显示给用户。
+            'meaning': _RELATION_MARKUP_RE.sub('', clean(fields.get(f'SentDefSC{n}', ''))),
             'kind': kind,
-        })
+        }
+        # 分段带上逐段读音：运行时据此把每个汉字段包成自己的 ruby，
+        # 不再靠「读音只属于末项」这类猜测
+        if segments:
+            relation['segments'] = [
+                {k: clean(v) for k, v in part.items()} for part in segments
+            ]
+        relations.append(relation)
     return relations
 
 

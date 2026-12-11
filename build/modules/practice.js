@@ -115,6 +115,15 @@ const REL_ITEM_SPLIT_RE = /・/;
 function relRubyHTML(rel){
   const base = rel.headword || '';
   const reading = rel.reading || '';
+  // 构建期已把「漢字[かんじ]」记法解析成逐段读音（含多段与夹心括号）：
+  // 优先按分段拼，每段汉字自带自己的 ruby，不会出现读音盖错词头的情况。
+  if (Array.isArray(rel.segments) && rel.segments.length) {
+    const html = rel.segments.map((seg) => (seg.reading
+      ? `<ruby>${esc(seg.base || '')}<rp>(</rp><rt>${esc(seg.reading)}</rt><rp>)</rp></ruby>`
+      : esc(seg.text || ''))).join('');
+    // 构造期不写死 <b>，但源数据里可能带强调标签；这里只保留纯文本，不渲染标记
+    return html || esc(base);
+  }
   if (!KANJI_RE.test(base) || !reading || reading === base) return esc(base);
   if (!REL_BARE_BRACKET_RE.test(reading)) {
     // 列表词头：读音只属于末项。末项不含汉字时（サラダオイル）整串退回纯文本，

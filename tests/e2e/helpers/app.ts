@@ -618,3 +618,18 @@ export async function seedDeckQuiz(page: Page, deckId: string, word: string): Pr
   await expect(page.locator('html[data-booted="1"]'), '预置会话后应完成首帧渲染')
     .toHaveAttribute('data-booted', '1');
 }
+
+/**
+ * 元素**可见词形**：去掉 `rt`（假名）与 `rp`（不支持 ruby 时的退化括号）后的文本。
+ *
+ * `toContainText` 读的是 `textContent`，会把 `<rp>(</rp><rt>じゅう</rt><rp>)</rp>`
+ * 里的括号和假名一起算进去。逐段 ruby 之后 `<rp>` 从一处变成多处，拿 textContent
+ * 断言词头会误判成「多了括号」。浏览器不显示 rp，所以要按可见文本断言。
+ */
+export async function visibleText(locator: Locator): Promise<string> {
+  return locator.evaluate((el) => {
+    const clone = el.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('rt, rp').forEach((n) => n.remove());
+    return clone.textContent ?? '';
+  });
+}

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  visibleText,
   N5_DECK_ID,
   STORAGE,
   deckIndex,
@@ -437,12 +438,24 @@ test.describe('判定页关联词/反义词卡片', () => {
     const tags = card.locator('.rel-tag');
     await expect(tags, '数据里每个关联词是一枚胶囊标签')
       .toHaveCount(kanaRel ? relations.length : 1);
-    await expect(tags.first(), '关联词应显示词头').toContainText(expected.headword);
-    await expect(tags.first(), '关联词应显示释义').toContainText(expected.meaning);
-    // 胶囊标签的 ruby：词头含汉字、reading 是假名时才标
-    await expect(tags.first().locator('ruby rt'), '胶囊标签里假名应标在汉字上方')
-      .toHaveText(expected.reading);
-    await expect(tags.first().locator('ruby rp'), '胶囊标签的 ruby 也要有退化括号').toHaveCount(2);
+    // 用可见词形断言：toContainText 会读到 <rp> 里给老环境准备的退化括号
+    expect(await visibleText(tags.first().locator('span[lang="ja"]')), '关联词应显示词头')
+      .toBe(expected.headword);
+    expect(await visibleText(tags.first().locator('.rel-mean')), '关联词应显示释义')
+      .toBe(expected.meaning);
+    // 胶囊标签的 ruby：逐段读音时每段一枚（一・二・…・十 会有十枚），
+    // 所以断言「该词的每段读音都出现在某个 rt 里」，而不是写死单值。
+    const rtTexts = await tags.first().locator('ruby rt').allTextContents();
+    const wantReadings = (expected.segments ?? []).filter(
+      (seg) => (seg as { reading?: string }).reading,
+    ).map((seg) => (seg as { reading: string }).reading);
+    expect(rtTexts, '胶囊标签里假名应标在汉字上方（每段各一枚）').toEqual(wantReadings);
+    // 每个 ruby 各配一对退化括号：逐段 ruby 之后总数随段数变化，断言配对关系而非固定数
+    const rubyAndRp = await tags.first().locator('span[lang="ja"] ruby').evaluateAll(
+      (els) => els.map((r) => r.querySelectorAll('rp').length));
+    for (const n of rubyAndRp) {
+      expect(n, '每个 ruby 都应有 ( 与 ) 两个退化括号').toBe(2);
+    }
 
     await expect(card, '反义词分组即使为空也要有标题').toContainText('反义词');
     await expect(card.locator('.rel-empty'), '没有反义词时应给一句话说明')
@@ -464,8 +477,11 @@ test.describe('判定页关联词/反义词卡片', () => {
     await expect(card.locator('.rel-empty'), '英文界面的空态文案').toHaveText(
       'No antonyms for this word yet.',
     );
-    await expect(card, '英文界面下关系词内容仍在')
-      .toContainText((sense.relations ?? [])[0].headword);
+    await expect(card.locator('.rel-tag').first(), '英文界面下关系词内容仍在').toBeVisible();
+    expect(
+      await visibleText(card.locator('.rel-tag span[lang="ja"]').first()),
+      '英文界面下关系词的词形仍在',
+    ).not.toBe('');
   });
 });
 

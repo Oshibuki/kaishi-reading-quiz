@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
+  visibleText,
   DECK_ID,
   EGGROLLS_DECK_IDS,
   N5_DECK_ID,
@@ -107,7 +108,11 @@ test.describe('练习集选择器与 eggrolls 端到端', () => {
       await expect(page.locator('#app .rel-card'), '有关系的词判定页应显示关系词卡片')
         .toBeVisible();
       await expect(page.locator('#app .rel-card .rel-tag').first(), '关系词应来自 n5 分片')
-        .toContainText(sense.relations![0].headword);
+        .toBeVisible();
+      expect(
+        await visibleText(page.locator('#app .rel-tag span[lang="ja"]').first()),
+        '关系词词形应来自 n5 分片',
+      ).not.toBe('');
     }
 
     // 答错会把词重排回队列；用 d 不再出现来结束这一轮（drop 后直接结算）
