@@ -289,16 +289,12 @@ kbd{font-family:system-ui,sans-serif;font-size:var(--type-caption);line-height:1
 /* 判定页的 Nadeshiko 入口是描边按钮（#91）：在 .btn 基础上只换描边与字重 */
 .btn.nade-cta{margin-top:8px;min-height:48px;padding:0 24px;border:2px solid var(--primary);color:var(--primary);font-size:var(--type-body);font-weight:700;text-decoration:none}
 /* 判定页纠错反馈：罗马字行 +「错在哪」块；mark 只作视觉强调，类型句承担可读描述 */
-.roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:6px}
+/* 罗马字与错误类型说明都并进 .diff-compare（原「错在哪」区块已删）：
+   下面两条沿用原来的排版口径，只是不再需要一个独立卡片外壳。 */
+.roma-line{color:var(--on-surface);font-size:var(--type-body);margin-top:2px}
 .roma-line b{font-size:var(--type-subtitle);font-weight:700;letter-spacing:.02em}
-.fix{margin:8px 0 12px;padding:10px 14px;border:1px solid var(--outline-variant);border-radius:var(--shape-xs);background:var(--surface-card)}
-.fix h4{margin:0 0 8px;font-size:var(--type-label);line-height:20px;font-weight:700;color:var(--primary)}
-.fix p{margin:4px 0;font-size:var(--type-body);line-height:1.6}
-.fix-line{display:flex;align-items:center;gap:8px}
-.fix-ico{display:inline-flex;flex:none;color:var(--on-surface-variant)}
-.fix-should .fix-ico{color:var(--primary)}
-.fix mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:2px}
-.fix .fix-type{color:var(--on-surface-variant)}
+.diff-type{margin:2px 0 0;color:var(--on-surface-variant);font-size:var(--type-label);line-height:1.6}
+.diff-compare mark{background:color-mix(in srgb,var(--error) 14%,transparent);color:inherit;border-bottom:2px solid var(--error);padding:0 1px;border-radius:var(--shape-xs)}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 .rd-list{list-style:none;margin:0;padding:0}
 .rd-list>li{border-top:1px solid var(--outline-variant);padding:16px 0 24px}

@@ -77,18 +77,41 @@ function markedTypedHTML(typed, d){
 // 判定页的差异对比：把「你的答案」与「正确读音」并排，各自标出差异处。
 // 这是判定页的主信息——用户要一眼看出自己哪里打错了，而不是在两处文字之间来回找。
 // 答对时两边相同，只显示你的答案，不摆一个空的对比列。
+//
+// 纠错信息全部收在这一个块里：差异两行 + 错误类型说明 + 罗马字。（原先另有一个
+// 「错在哪」区块，把同样的两行又画了一遍，还把罗马字单独摆在外面；合并后判定页
+// 少一个 113px 的重复区块，例句不用滚动就看得到。）
 function diffCompareHTML(L, d){
   const typed = L.typed || '';
   const best = closestReading(typed, d);
   const mine = markedTypedHTML(typed, d);
   if (L.ok || !best.raw || best.dist === 0) {
-    return `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>`;
+    // 答对时没有差异可比，只显示你的答案；罗马字仍按设置（always 时答对也显示）
+    const roma = romaLineHTML();
+    return roma
+      ? `<div class="diff-compare"><p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>${roma}</div>`
+      : `<p class="readline verdict-ans"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>`;
   }
   // 正确读音一侧：与「你的答案」用同一份 diff，把对不上的字标出来，两行一一对应
-  const right = diffSides(diffOps(hira(typed), best.h)).right;
+  const ops = diffOps(hira(typed), best.h);
+  const right = diffSides(ops).right;
+  // 错误类型说明：只做轮次练习（自由挑战与复习判定页不给类型，口径同原「错在哪」块）。
+  // 差异片段超过 2 处时不硬猜类型。
+  const segs = diffSegments(ops);
+  const types = [];
+  if (view === 'practice' && phase === 'answer' && segs.length <= 2) {
+    for (const seg of segs) {
+      const t = errType(seg.left, seg.right, seg.before);
+      if (t !== 'generic' && !types.some(x => x.type === t)) types.push({ type: t, seg });
+      if (types.length >= 2) break;
+    }
+  }
+  const typeLine = types.map(x => typeSentence(x.type, x.seg)).join('；');
   return `<div class="diff-compare">
   <p class="readline diff-row diff-mine"><span class="verdict-ans-l">${msg('yourAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${mine}</span></p>
   <p class="readline diff-row diff-right"><span class="verdict-ans-l">${msg('correctAnswerLabel')}</span><span class="verdict-ans-v" lang="ja">${right}</span></p>
+  ${typeLine ? `<p class="diff-type">${typeLine}</p>` : ''}
+  ${romaLineHTML()}
 </div>`;
 }
 
@@ -172,38 +195,6 @@ function romaLineHTML(){
   if (!best.raw) return '';
   return `<p class="readline roma-line">${fmt('fixRoma', { roma: `<b>${esc(toRomaji(best.raw))}</b>` })}</p>`;
 }
-// 两行对照的图标：铅笔=你打的，对勾=应为；文字标签只给读屏
-const ICO_PENCIL = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-const ICO_CHECK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m20 6-11 11-5-5"/></svg>';
-// 「错在哪」块：只做轮次练习的答错判定；差异片段超过 2 处时不硬猜类型
-function fixHTML(){
-  if (view !== 'practice' || phase !== 'answer') return '';
-  const L = resultShown(), d = cardShown();
-  if (!L || L.kind !== 'ans' || L.ok || !d) return '';
-  const typed = hira(L.typed || '');
-  if (!typed) return '';
-  const best = closestReading(L.typed, d);
-  if (!best.raw || best.dist === 0) return '';
-  const ops = diffOps(typed, best.h);
-  const segs = diffSegments(ops);
-  const sides = diffSides(ops);
-  const types = [];
-  if (segs.length <= 2) {
-    for (const seg of segs) {
-      const t = errType(seg.left, seg.right, seg.before);
-      if (t !== 'generic' && !types.some(x => x.type === t)) types.push({ type: t, seg });
-      if (types.length >= 2) break;
-    }
-  }
-  const typeLine = types.map(x => typeSentence(x.type, x.seg)).join('；');
-  return `<section class="fix" aria-labelledby="fix-title">
-  <h4 id="fix-title">${msg('fixTitle')}</h4>
-  <p class="fix-line fix-typed"><span class="fix-ico" aria-hidden="true">${ICO_PENCIL}</span><span class="sr-only">${msg('fixTyped')}</span><span lang="ja">${sides.left}</span></p>
-  <p class="fix-line fix-should"><span class="fix-ico" aria-hidden="true">${ICO_CHECK}</span><span class="sr-only">${msg('fixShould')}</span><span lang="ja">${sides.right}</span></p>
-  ${typeLine ? `<p class="fix-type">${typeLine}</p>` : ''}
-</section>`;
-}
-
 // ---- 设置页：标题 + 续玩卡 + 两张选项卡（胶囊分段控件）+ 底部固定操作栏。
 // 选项仍是原生 input：表单读取（onSettingsForm）与键盘语义都不变，只在样式上把
 // 单选做成胶囊、选中项实心主色。复选框（词条范围、自动朗读）本来就是多选，保持原生。
@@ -385,8 +376,6 @@ export function answerHTML(chTop){
       ? `<p class="readline">${msg('readingsLabel')}<span lang="ja">${d.a.join('　')}</span></p>`
       /* 答错时正确读音已在卡片里的对比块逐字给出，这里不重复 */
       : ''}
-    ${romaLineHTML()}
-    ${fixHTML()}
     ${examples}
   </div>
   <div class="answer-senses">
