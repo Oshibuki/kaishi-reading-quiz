@@ -73,6 +73,19 @@ python3 build/build.py site
 新增卡包是一份仓库内清单加一次构建，不需要改页面脚本：
 
 - 在 `data/decks/<练习集ID>/manifest.json` 声明卡包来源、字段影射、子卡组筛选规则与能力声明；构建期遍历清单，为每个练习集生成索引 / 分片 / 音频，浏览器只消费产物，不在运行时解析 `.apkg`。
+- 大卡包不入库：清单的 `source.apkg` 只写**文件名**，构建时用 `--apkg` 传真实路径，源 `.apkg` 留在本机（eggrolls 的 387 MB 源包就是这样排除在仓库外的）。子卡组也写在清单里（`subdeck.subdeck`），不加 `--subdeck` 就按它筛选——漏写会把整个卡包导成一个集。
+- 清单导入的录音**经 ffmpeg 转码**为单声道 22.05 kHz mp3（`--bitrate` 默认 24k，与默认集同一基线），所以 `data --manifest` 也需要 ffmpeg。
+
+导入一份新卡包：
+
+```bash
+python3 build/build.py data \
+  --manifest data/decks/<练习集ID>/manifest.json \
+  --apkg /path/to/源卡包.apkg \
+  --set-id <练习集ID>
+```
+
+产物写在 `data/decks/<练习集ID>/`（`deck.json` + `audio/<练习集ID>/*.mp3`），并在 `data/decks/manifest.json` 登记；登记顺序就是选择器的展示顺序（eggrolls 按 N5→N1 难度曲线登记），`--set-id` 自动登记的条目**没有显示名**，需要手工补 `name`。
 - 字段影射按卡包配置（例如 egg rolls 包 `w←VocabKanji`、`a←VocabPitch`/`VocabFurigana`、`r←VocabDefSC`），未影射的原生字段保留到 `extra`，不再静默丢弃。必需字段是规范词头、受容读音与中文义项；英文义项、词频、录音键、别名可选。
 - 子卡组由声明式筛选规则确定，不假设一个 note 只属于一个 deck。egg rolls 包用「第一个 tag 以 `::` 分三段，最后一段为子卡组中文名」。
 - 义项用结构化对象，兼容旧 8 元组；关联词 / 反义词作为「关系词」只在判定页展示。内容语言按能力声明支持简 / 繁 / 英，缺失时降级。
@@ -82,7 +95,7 @@ python3 build/build.py site
 依赖：
 
 - Python 3.8 及以上；`site` 只使用标准库
-- 命令行可用的 [ffmpeg](https://ffmpeg.org/)，`data --zh-apkg` 用它把录音压缩为 24kbps 单声道 mp3
+- 命令行可用的 [ffmpeg](https://ffmpeg.org/)，`data` 用它把录音压缩为 24kbps 单声道 mp3（`--zh-apkg` 与 `--manifest` 两条路径都要）
 - 命令行可用的 `zstd`，用于读取新版（`collection.anki21b`）卡包
 
 脚本同时支持新旧两种卡包，无需手动解压：旧版的 `collection.anki2`（字段名在 `col.models` 里）和新版的 `collection.anki21b`（zstd 压缩的 SQLite，字段名在 `fields` 表里）。字段一律按名称映射，不依赖固定下标；欢迎卡与空读音卡会被过滤。英文数据以 `ew`（英文词形）和 `e`（英文义项，按读音与中文字段对齐）附加到现有中文字段之后，中文字段 `w`／`a`／`f`／`r` 保持不变。`連れて来る` 等已知异形词归并到规范词头，显示时保留各自原文；别名表只在 `build/merge.py` 里存一份，构建时随数据一起写进 `dist/assets/deck.js`。产出的 `data/` 是 1476 个词条加 1490 段录音，约 5.1 MB。

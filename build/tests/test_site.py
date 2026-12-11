@@ -1315,10 +1315,6 @@ class PerSetSiteTest(unittest.TestCase):
             self.assertIn('4f89de5e', (current / 'assets' / 'deck-index.js').read_text(encoding='utf-8'))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class PerSetIndexBudgetTest(unittest.TestCase):
     """命名集的索引预算按词数折算：默认集阈值是按 1476 词调的。
 
@@ -1430,3 +1426,57 @@ class RegistryKeepsDeclarationOrderTest(unittest.TestCase):
             self.assertEqual(ids[0], 'kaishi-1.5k', '默认集仍排第一')
             self.assertEqual(ids[1:], declared,
                              '命名集必须按登记表声明顺序输出，不能按 ID 排序')
+
+class SliceTrimsBuildTimeEvidenceTest(unittest.TestCase):
+    """分片只装运行时字段：extra 这类构建期证据不进首屏载荷。
+
+    这条必须独立断言分片产物本身。check_data_consistency 两侧都调 slice_sense，
+    裁剪逻辑整个删掉它也照样绿——那样 extra 会悄悄重新膨胀到载荷里（实测占 58%，
+    eggrolls-n5 一片 47 KB 顶穿 35 KB 预算）。
+    """
+
+    def test_slice_drops_extra_but_full_deck_keeps_it(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            data = td / 'data'
+            write_data_fixture(data, [entry('私', 'わたし', '1')], {'1': MP3})
+            set_dir = data / 'decks' / SET_ID
+            (set_dir / 'audio' / SET_ID).mkdir(parents=True)
+            sense = {
+                'reading': 'こうこう', 'meaning': '高中', 'pos': '名', 'notes': '',
+                'example': '', 'exampleTranslation': '', 'exampleTranslationTC': '',
+                'audioKey': None, 'frequency': 1, 'relations': [],
+                'meaningTC': '高中',
+                # 构建期证据：真实导入里是 Sent*2/3/4、NoteID 等未影射原生字段
+                'extra': {'NoteID': 'uuid-高校', 'SentAudio1': '[sound:x.mp3]'},
+            }
+            (set_dir / 'deck.json').write_text(json.dumps([{
+                'w': '高校', 'a': ['こうこう'], 'f': 1, 'r': [sense],
+            }], ensure_ascii=False), encoding='utf-8')
+            registry = data / 'decks' / 'manifest.json'
+            registry.write_text(json.dumps({'version': 1, 'sets': [{
+                'id': SET_ID, 'path': f'decks/{SET_ID}', 'audioNamespace': SET_ID,
+                'contentLanguages': ['zh-CN'],
+            }]}, ensure_ascii=False), encoding='utf-8')
+
+            out = td / 'dist'
+            r = run_site('--data', data, '--out', out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            prefix = out / 'assets/decks' / SET_ID
+            slice_text = (prefix / 'deck-slices/slice-00.js').read_text(encoding='utf-8')
+            self.assertNotIn('extra', slice_text, '分片不该带构建期证据 extra')
+            self.assertNotIn('NoteID', slice_text)
+            self.assertNotIn('SentAudio1', slice_text)
+            # 运行时字段必须都在，否则判定页取不到数据
+            for key in ('reading', 'meaning', 'pos', 'notes', 'example',
+                        'exampleTranslation', 'audioKey', 'frequency',
+                        'meaningTC', 'exampleTranslationTC'):
+                self.assertIn(key, slice_text, f'分片丢了运行时字段 {key}')
+            # 全量词表是回退路径与数据归档，extra 要完整保留
+            full_text = (prefix / 'deck.js').read_text(encoding='utf-8')
+            self.assertIn('NoteID', full_text, '全量词表应保留完整 extra')
+
+
+if __name__ == '__main__':
+    unittest.main()

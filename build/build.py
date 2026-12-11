@@ -461,15 +461,6 @@ def sense_audio_key(sense):
     return sense[6] if len(sense) > 6 else None
 
 
-def first_sense_reading(senses):
-    """从分片的「义项数组」里取首义项读音：旧 8 元组取第 0 项，
-    结构化义项取 reading 字段（再按同样的分隔符逐字比对）。"""
-    sense = senses[0] if isinstance(senses, list) and senses else senses
-    if isinstance(sense, dict):
-        return sense.get('reading') or ''
-    return sense[0] if sense else ''
-
-
 def all_sense_readings(senses):
     """义项数组里所有读音，按出现顺序去重——与索引受容读音的构造口径一致。
 
