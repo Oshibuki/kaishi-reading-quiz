@@ -900,6 +900,53 @@ class ModuleGraphTest(unittest.TestCase):
                         text[tag.end():tag.end() + len(title)], title,
                         f'{rel} 的元素 title 与可见文本语义重复：{title}')
 
+    def test_skip_hints_use_japanese_ime_fullwidth_glyphs(self):
+        """跳过 / 不再出现的快捷键提示用日文输入法直接打出的全角 ｓ / ｄ。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            out = td / 'dist'
+            self.assertEqual(run_site('--data', fixture_data(td), '--out', out).returncode, 0)
+            i18n = (out / 'assets' / 'modules' / 'i18n.js').read_text(encoding='utf-8')
+            # 中英文各一条，逐条检查所有匹配项
+            pairs = re.findall(r"\b(skip|drop):'([^']*)'", i18n)
+            self.assertEqual(len(pairs), 4, f'中英文应有 4 条快捷键文案，实际：{pairs}')
+            for key, text in pairs:
+                self.assertIn('ｓ' if key == 'skip' else 'ｄ', text,
+                              f'{key} 提示应使用全角字符：{text}')
+                self.assertNotRegex(text, r'(?<![A-Za-z])[sd](?![A-Za-z])',
+                                    f'{key} 提示不应再写半角 s / d：{text}')
+            practice = (out / 'assets' / 'modules' / 'practice.js').read_text(encoding='utf-8')
+            m = re.search(r"howTip',\s*\{s:'<kbd>([^<]*)</kbd>',\s*d:'<kbd>([^<]*)</kbd>'\}", practice)
+            self.assertIsNotNone(m, 'howTip 应有 s / d 的 kbd 提示')
+            self.assertEqual(m.groups(), ('ｓ', 'ｄ'))
+
+    def test_halfwidth_skip_hint_makes_the_build_fail(self):
+        """变异验证：把快捷键提示改回半角 s / d 后构建必须失败。"""
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            shutil.copytree(ROOT / 'build', td / 'build')
+            i18n = td / 'build' / 'modules' / 'i18n.js'
+            src = i18n.read_text(encoding='utf-8')
+            self.assertIn("skip:'跳过（输入 ｓ）'", src)
+            i18n.write_text(src.replace("skip:'跳过（输入 ｓ）'", "skip:'跳过（输入 s）'"),
+                            encoding='utf-8')
+            r = run_build_in(td)
+            self.assertNotEqual(r.returncode, 0, '半角快捷键提示应让构建失败')
+            self.assertIn('全角', r.stderr + r.stdout)
+
+            shutil.copytree(ROOT / 'build', td / 'build2')
+            practice = td / 'build2' / 'modules' / 'practice.js'
+            src = practice.read_text(encoding='utf-8')
+            self.assertIn("{s:'<kbd>ｓ</kbd>', d:'<kbd>ｄ</kbd>'}", src)
+            practice.write_text(src.replace("{s:'<kbd>ｓ</kbd>', d:'<kbd>ｄ</kbd>'}",
+                                            "{s:'<kbd>s</kbd>', d:'<kbd>ｄ</kbd>'}"),
+                                encoding='utf-8')
+            r = subprocess.run([sys.executable, str(td / 'build2' / 'build.py'), 'site',
+                                '--data', str(ROOT / 'data'), '--out', str(td / 'dist2')],
+                               capture_output=True, text=True, timeout=180)
+            self.assertNotEqual(r.returncode, 0, 'howTip 半角 kbd 应让构建失败')
+            self.assertIn('全角', r.stderr + r.stdout)
+
     def test_a_redundant_title_makes_the_build_fail(self):
         """变异验证：注入 title 与 aria-label 同值（或与可见文本同值）的元素后构建必须失败。"""
         with tempfile.TemporaryDirectory() as td:

@@ -262,7 +262,7 @@ ${Q.length ? (askRestart ? `<section class="card-emph resume-card resume-confirm
       <li>${msg('howStep2')}</li>
       <li>${msg('howStep3')}</li>
     </ol>
-    <p class="hint">${fmt('howTip', {s:'<kbd>s</kbd>', d:'<kbd>d</kbd>'})}</p>
+    <p class="hint">${fmt('howTip', {s:'<kbd>ｓ</kbd>', d:'<kbd>ｄ</kbd>'})}</p>
   </div>
 </details>`;
 }

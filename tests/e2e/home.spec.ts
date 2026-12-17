@@ -65,6 +65,8 @@ test.describe('中文首页（设置）', () => {
     const tip = page.locator('.how .hint');
     await expect(tip).toContainText('跳过');
     await expect(tip).toContainText('进度会自动保存');
+    await expect(tip.locator('kbd').nth(0), '跳过键提示应为日文输入法可直接打出的全角 ｓ').toHaveText('ｓ');
+    await expect(tip.locator('kbd').nth(1), '不再出现键提示应为日文输入法可直接打出的全角 ｄ').toHaveText('ｄ');
   });
 
   test('引导卡只出现在练习设置页，不进入答题、判定、结算与自由挑战', async ({ page }) => {

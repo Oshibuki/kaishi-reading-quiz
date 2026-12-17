@@ -704,6 +704,34 @@ def check_ui_no_redundant_titles(files):
                 raise ValueError(f'{rel} 的元素 title 与可见文本语义重复：{title}')
 
 
+SKIP_HINT_RE = re.compile(r"\b(skip|drop):'([^']*)'")
+
+
+def check_skip_hint_glyphs(files):
+    """跳过 / 不再出现的快捷键提示必须写日文输入法输出的全角 ｓ / ｄ。
+
+    用户用日文输入法（如 mozc）答题时，半角 s / d 需要切回英文输入法；按钮与提示
+    统一写全角 ｓ / ｄ 后可直接用日文输入法输入。判定侧经 NFKC 归一化，半角仍兼容。
+    """
+    i18n = files[f'{MODULES_TARGET}/i18n.js'].decode('utf-8')
+    hints = SKIP_HINT_RE.findall(i18n)
+    if len(hints) < 4:
+        raise ValueError(f'i18n.js 缺少跳过 / 不再出现的快捷键文案：只找到 {len(hints)} 条')
+    want = {'skip': ('ｓ', 's'), 'drop': ('ｄ', 'd')}
+    for key, text in hints:
+        full, half = want[key]
+        if full not in text:
+            raise ValueError(f'快捷键提示应使用全角 {full}（日文输入法可直接输入）：{key}:{text!r}')
+        if re.search(rf'(?<![A-Za-z]){half}(?![A-Za-z])', text):
+            raise ValueError(f'快捷键提示不应再写半角 {half}：{key}:{text!r}')
+    practice = files[f'{MODULES_TARGET}/practice.js'].decode('utf-8')
+    m = re.search(r"howTip',\s*\{s:'<kbd>([^<]*)</kbd>',\s*d:'<kbd>([^<]*)</kbd>'\}", practice)
+    if not m:
+        raise ValueError('practice.js 的 howTip 缺少 s / d 的 kbd 快捷键提示')
+    if m.groups() != ('ｓ', 'ｄ'):
+        raise ValueError(f'怎么练的快捷键提示应使用全角 ｓ / ｄ，实际：{m.groups()}')
+
+
 def check_css_no_comments(files):
     """产物样式表不得含 CSS 注释：注释只留给源码，产物是给浏览器下载的。
 
@@ -820,6 +848,7 @@ def site_outputs(data_dir):
 
     check_placeholders(files)
     check_ui_no_redundant_titles(files)
+    check_skip_hint_glyphs(files)
     check_css_no_comments(files)
     check_module_layers(module_graph(files))
     check_gzip_budget(files)
