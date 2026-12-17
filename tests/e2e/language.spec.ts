@@ -108,7 +108,7 @@ test.describe('语言开关', () => {
     await expect(page.locator('#app h2.head')).toHaveAttribute('lang', 'ja');
     expect(await progress(page)).toEqual({ done: 0, total: 10, remaining: 10 });
     await expect(page.getByRole('button', { name: 'Submit' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Skip (type s)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Skip (type ｓ)' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to settings (progress is kept)' })).toBeVisible();
     await expect(page.locator('#in')).toHaveAttribute('aria-label', 'Reading');
 

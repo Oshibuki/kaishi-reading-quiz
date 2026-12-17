@@ -106,6 +106,21 @@ test.describe('答错、跳过与不再出现', () => {
     expect((await verdict(page)).kind).toBe('skip');
   });
 
+  test('日文输入法直接打出的全角 ｓ / ｄ 也能触发跳过与不再出现', async ({ page }) => {
+    await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
+    await startRound(page);
+
+    await submitAnswer(page, 'ｓ');
+    expect((await verdict(page)).kind).toBe('skip');
+
+    await nextCard(page);
+    const dropped = await currentHeadword(page);
+    await page.locator('#in').fill('ｄ');
+    await page.locator('#in').press('Enter');
+    await expectQuiz(page);
+    expect(await currentHeadword(page)).not.toBe(dropped);
+  });
+
   test('输入 d 让该词本轮不再出现，且不计入错词', async ({ page }) => {
     await openApp(page, { storage: { [STORAGE.settings]: settings({ count: 3 }) } });
     await startRound(page);
